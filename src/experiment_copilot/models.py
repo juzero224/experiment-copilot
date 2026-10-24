@@ -98,6 +98,15 @@ class Duration(_Model):
     recommended_days: int
 
 
+class MdeOption(_Model):
+    """One row of stats.mde_tradeoff() (§6.4)."""
+
+    relative_mde: float
+    sample_size: SampleSize
+    duration: Duration | None  # None when daily_eligible_users is not known
+    exceeds_max_days: bool  # recommended_days > MAX_RECOMMENDED_DAYS
+
+
 class SampleSizePlan(_Model):
     """Derived values. Only design.recompute() writes these."""
 

@@ -11,7 +11,7 @@ from typing import Literal
 from scipy.stats import norm
 
 from experiment_copilot import config
-from experiment_copilot.models import Duration, SampleSize
+from experiment_copilot.models import Duration, MdeOption, SampleSize
 
 SAMPLE_SIZE_METHOD = "two-sided two-proportion z-test, unpooled variance"
 
@@ -92,6 +92,48 @@ def duration(n_total: int, daily_eligible_users: int, traffic_fraction: float) -
     rounding = config.DURATION_ROUNDING_DAYS
     recommended = max(config.MIN_DURATION_DAYS, math.ceil(required / rounding) * rounding)
     return Duration(daily_in_experiment=daily, required_days=required, recommended_days=recommended)
+
+
+def mde_tradeoff(
+    p_control: float,
+    direction: Literal["increase", "decrease"],
+    alpha: float,
+    power: float,
+    treatment_share: float,
+    daily_eligible_users: int | None = None,
+    traffic_fraction: float = 1.0,
+) -> list[MdeOption]:
+    """Sample size and duration for each relative MDE in MDE_GRID_RELATIVE (§6.4).
+
+    Candidates come from config, never from the LLM. Rows whose target rate falls
+    outside (0, 1) are left out.
+    """
+    # Checked up front so a bad input raises instead of silently filtering every row.
+    _require_open_unit("p_control", p_control)
+    _require_open_unit("alpha", alpha)
+    _require_open_unit("power", power)
+    _require_open_unit("treatment_share", treatment_share)
+
+    options = []
+    for relative_mde in config.MDE_GRID_RELATIVE:
+        if not 0 < target_rate(p_control, relative_mde, "relative", direction) < 1:
+            continue
+        size = sample_size(
+            p_control, relative_mde, "relative", direction, alpha, power, treatment_share
+        )
+        days = None
+        if daily_eligible_users is not None:
+            days = duration(size.n_total, daily_eligible_users, traffic_fraction)
+        options.append(
+            MdeOption(
+                relative_mde=relative_mde,
+                sample_size=size,
+                duration=days,
+                exceeds_max_days=days is not None
+                and days.recommended_days > config.MAX_RECOMMENDED_DAYS,
+            )
+        )
+    return options
 
 
 def _require_open_unit(name: str, value: float) -> None:

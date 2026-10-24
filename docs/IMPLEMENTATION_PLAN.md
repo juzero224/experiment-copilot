@@ -356,7 +356,7 @@ class ExperimentSpec(BaseModel):
     assumptions: list[str]
 ```
 
-`stats.py`의 결과 모델도 `models.py`에 둔다. `SampleSize`(방법, 목표 전환율, 효과, 그룹별·전체 표본, §6.2)와 `Duration`(일일 실험 유입, 필요·권장 일수, §6.3)이다. `design.recompute()`가 이 둘과 종료 기준·가정 문구로 `SampleSizePlan`을 만든다.
+`stats.py`의 결과 모델도 `models.py`에 둔다. `SampleSize`(방법, 목표 전환율, 효과, 그룹별·전체 표본, §6.2)와 `Duration`(일일 실험 유입, 필요·권장 일수, §6.3), `MdeOption`(MDE 트레이드오프 표의 한 행, §6.4)이다. `design.recompute()`가 이 둘과 종료 기준·가정 문구로 `SampleSizePlan`을 만든다.
 
 ### 3.3 분석 결과 모델
 
@@ -704,7 +704,8 @@ recommended_days    = max(MIN_DURATION_DAYS,
 
 ### 6.4 MDE 트레이드오프 표
 
-- 후보: 상대 MDE ∈ `MDE_GRID_RELATIVE` = (0.02, 0.05, 0.10, 0.15, 0.20, 0.30). p_t ≥ 1인 행은 뺀다.
+- 후보: 상대 MDE ∈ `MDE_GRID_RELATIVE` = (0.02, 0.05, 0.10, 0.15, 0.20, 0.30). 목표 전환율이 (0, 1) 밖인 행은 뺀다(방향은 D-32를 따른다).
+- 시그니처: `mde_tradeoff(p_control, direction, alpha, power, treatment_share, daily_eligible_users=None, traffic_fraction=1.0) -> list[MdeOption]`. 행마다 `sample_size`·`duration` 결과와 `exceeds_max_days`(권장 기간 > `MAX_RECOMMENDED_DAYS`)를 담는다. 하루 대상 사용자 수가 없으면 기간은 비운다. 입력이 잘못되면 행을 모두 빼는 대신 `ValueError`를 낸다.
 - 열: 상대 MDE, 절대 MDE, p_t, n_c, n_t, required_days, recommended_days, 경고.
 - 후보 숫자는 config에 고정된 격자다. LLM이 고르지 않는다.
 
@@ -1123,7 +1124,7 @@ B,14760,1640,5390,151
 | W1-1 ✅ | uv 프로젝트(src 레이아웃), `pyproject.toml`(엔트리포인트 `expcopilot`), Typer 골격과 `--version`, ruff·pytest 설정, `.gitignore`, LICENSE(MIT, D-29), GitHub Actions CI(Ubuntu·Windows) | 0.5일 | Must |
 | W1-2 ✅ | `config.py` 상수(§6.8), `models.py`의 ExperimentSpec 관련 모델(§3.2), JSON 저장·로드 왕복 테스트 | 1일 | Must |
 | W1-3 ✅ | `stats`: 표본 크기·기간 + 참조값·교차 검증·성질 테스트 | 1.5일 | Must |
-| W1-4 | `stats`: MDE 트레이드오프 표 (§6.4) | 0.5일 | Should |
+| W1-4 ✅ | `stats`: MDE 트레이드오프 표 (§6.4) | 0.5일 | Should |
 | W1-5 | `sample-size` 명령: Rich 표, `--json`, `--decrease` (`--table`은 W1-4와 함께) | 0.5일 | Must |
 | — | 버퍼. 남으면 W2-1 → W3-1 순서로 앞당긴다 | 1일 | |
 
@@ -1131,7 +1132,8 @@ B,14760,1640,5390,151
 
 - W1-1 (2026-10-24): 로컬(Windows, Python 3.11.17)에서 `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest`가 통과했다. 첫 CI 실행은 두 OS 모두 실패했다. 원인은 GitHub Actions에서 Typer가 Rich 색상 출력을 강제해, `--help` 테스트의 문자열 비교가 ANSI 코드에 막힌 것이다. 테스트가 ANSI 코드를 지우고 비교하도록 고쳤고, Node 20 지원 종료 경고에 따라 `actions/checkout@v5`, `astral-sh/setup-uv@v7`로 올렸다. 로컬에서 `GITHUB_ACTIONS=true`로 실패를 재현하고 수정 후 통과를 확인했다. 수정 후 CI(커밋 `2d68902`)는 Ubuntu·Windows 모두 통과했다(사용자가 Actions에서 확인).
 - W1-2 (2026-10-24): `config.py`(§6.8 상수 17개), `models.py`(§3.2 모델) 작성. 테스트: 한국어 텍스트를 포함한 spec의 UTF-8 JSON 파일 왕복, 기본값 출처, 알 수 없는 필드·다른 schema_version·시간대 없는 시각 거부, §6.8 표와 `config.py` 일치. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. 이 변경의 CI(커밋 `e16498b`)는 통과했다(사용자가 Actions에서 확인).
-- W1-3 (2026-10-24): `stats.py`에 `target_rate`, `sample_size`, `duration` 작성. SciPy(런타임)와 statsmodels(개발) 추가. 테스트 113개: 참조값 6개 정수 일치(감소 방향, 30:70 배정, α 0.01·검정력 0.9 포함), 목표 검정력을 내는 최소 표본, statsmodels 교차 검증 72개 조합(D-33 범위), 단조성, 균등 배정 대칭, 잘못된 입력 거부, 기간 계산(부동소수점 경계 포함). 구현 중 MDE 방향(D-32)과 교차 검증 범위(D-33)를 정했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W1-3 (2026-10-24): `stats.py`에 `target_rate`, `sample_size`, `duration` 작성. SciPy(런타임)와 statsmodels(개발) 추가. 테스트 113개: 참조값 6개 정수 일치(감소 방향, 30:70 배정, α 0.01·검정력 0.9 포함), 목표 검정력을 내는 최소 표본, statsmodels 교차 검증 72개 조합(D-33 범위), 단조성, 균등 배정 대칭, 잘못된 입력 거부, 기간 계산(부동소수점 경계 포함). 구현 중 MDE 방향(D-32)과 교차 검증 범위(D-33)를 정했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `1b2bd7d`)는 통과했다(사용자가 Actions에서 확인).
+- W1-4 (2026-10-24): `stats.mde_tradeoff`와 결과 모델 `MdeOption` 작성. 각 행은 `sample_size`·`duration`을 그대로 재사용한다. 테스트 10개: PROJECT_OVERVIEW.md §7.1 예시 표 6행과 정확히 일치(개요의 예시 수치를 코드로 확인), 후보가 config 격자에서 옴, 직접 호출과 같은 결과, 목표 전환율이 1 이상인 행 제외, 감소 방향, 기간 없음, 트래픽 비율 반영, 잘못된 기준값 거부. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 완료 조건:
 
@@ -1324,3 +1326,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | 첫 CI 실패 원인(GitHub Actions의 강제 색상 출력)과 조치를 W1 진행 메모에 기록, §9.3에 CLI 출력 테스트 원칙 추가, CI 액션을 Node 24 버전으로 갱신 |
 | 2026-10-24 | CI 통과 기록(W1), W1-2 완료, §3.1에 모델 규칙(타입만 검사, 알 수 없는 필드 거부, 시간대 필수) 추가, §9.1에 문서 일치 테스트 추가 |
 | 2026-10-24 | W1-3 완료. MDE 방향(D-32)과 statsmodels 교차 검증 범위(D-33) 결정, §6.2·§6.3·§4.2·§9.2·§3.2 갱신 |
+| 2026-10-24 | W1-3 CI 통과 기록, W1-4 완료, §6.4에 시그니처·동작, §3.2에 `MdeOption` 추가 |
