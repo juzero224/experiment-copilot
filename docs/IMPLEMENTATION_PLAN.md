@@ -235,7 +235,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
 | `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
-| `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙), `primary_metric(spec)` | LLM 호출, 파일 저장 |
+| `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙), `primary_metric(spec)`, `out_of_range(field, value)`(입력 허용 범위, 도구와 공유) | LLM 호출, 파일 저장 |
 | `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계 | 통계 검정 |
 | `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 사용자 확인 질문 정의, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
 | `report.py` | `design.md`·`report.md` 렌더링(Python 문자열 템플릿), 판단별 기본 다음 행동, 표현 규칙(§10.4) | 계산, LLM |
@@ -619,6 +619,15 @@ for turn in 1..AGENT_MAX_TURNS:
 `record_inputs`의 `field`는 `baseline_rate, mde, mde_type, alpha, power, treatment_share, daily_eligible_users, traffic_fraction` 중 하나다.
 인자 스키마는 Pydantic 모델에서 생성하고, 받은 인자도 같은 모델로 검증한다.
 
+구현 세부 (W2-4, `agent/tools.py`):
+
+- 도구는 순수 함수다. `execute(spec, name, arguments, user_messages)`가 재계산된 새 spec과 LLM에 돌려줄 결과를 반환하고, draft 저장은 대화 루프(`design_agent.py`)가 한다.
+- 상태를 바꾸는 도구의 결과: `{ok, applied, rejected, missing_inputs, plan, issues}`. `rejected`에는 항목별 거부 사유가 들어가고, 통과한 항목은 그대로 반영된다.
+- `update_experiment`: 넘긴 필드만 바꾼다. `hypothesis`는 넘긴 항목만 합치고, `slug`는 `^[a-z0-9-]{3,40}$`를 통과하면 `id`를 `<created_at 날짜>-<slug>`로 바꾼다. 형식이 틀린 slug는 거부하고 나머지는 반영한다.
+- `mde_tradeoff`: spec을 바꾸지 않고 `{ok, direction, rows, note}`를 돌려준다. 방향은 Primary 지표를 따른다. baseline이나 Primary가 없으면 무엇이 필요한지 알려 준다.
+- `finalize_design`: ERROR가 있으면 `ok: false`와 이슈를, 없으면 `ok: true`와 CLI 확인 단계로 넘긴다는 표시를 돌려준다.
+- 없는 도구, 깨진 JSON, 스키마에 맞지 않는 인자는 spec을 바꾸지 않고 `{ok: false, error}`로 무엇이 틀렸는지 알려 준다. 계산 도구에 인자를 넘겨도 거부된다.
+
 ### 5.3 evidence 검증
 
 LLM이 사용자가 말하지 않은 숫자를 기록하지 못하게 하는 핵심 장치다.
@@ -632,6 +641,15 @@ LLM이 사용자가 말하지 않은 숫자를 기록하지 못하게 하는 핵
 4. 값 범위는 §7 D005와 같은 범위로 검사한다.
 5. 실패하면 거부 사유를 도구 결과로 돌려준다. LLM은 사용자에게 숫자로 다시 확인해야 한다.
 6. 기본값(`source=default`)은 시스템이 evidence 없이 설정한다. 기본값을 바꾸려면 사용자 발화 인용이 필요하다.
+
+구현 세부 (W2-4, `agent/tools.evidence_problem`). 위 규칙의 취지 안에서 다음을 정했다.
+
+- 정규화: 전각 문자를 반각으로 바꾸고(예: `１０％` → `10%`), 대소문자를 무시하고, 공백을 하나로 줄인다.
+- **숫자를 자르는 인용은 거부한다.** 예: "하루 2,000명"에서 `2`나 `2,`만 인용해 2명으로 기록하는 경우. 인용의 시작이나 끝이 숫자 중간이면 인용으로 인정하지 않는다.
+- 퍼센트 표시로 `%`·`%p` 외에 "퍼센트"·"프로"도 인정한다(한국어 사용자가 흔히 쓰는 표현).
+- 배수 단위: "천"·"만"이 붙은 숫자는 곱한 값만 인정하고(예: "2만"은 20000이며 2는 아니다), "k"는 숫자에 붙어 있을 때만 배수로 본다(예: "3k").
+- 한글로 쓴 수("이천 명")는 숫자로 읽지 않는다. 이때는 숫자로 다시 물어야 한다.
+- 검사 순서: 값의 형식(숫자·정수·`relative`/`absolute`) → 인용이 사용자 발화에 있는지 → 인용이 그 숫자를 말하는지 → 허용 범위(`design.out_of_range`, §7 D005와 같은 정의).
 
 **의도한 트레이드오프:** 사용자가 Agent의 제안에 "응"처럼 숫자 없이 동의하면 값이 기록되지 않는다. 명시성을 편의성보다 우선한다. 프롬프트는 사용자가 숫자로 답하도록 질문하게 한다.
 
@@ -994,6 +1012,7 @@ B,14760,1640,5390,151
 | 문서 일치 | `config` | §6.8 상수 표와 `config.py`의 이름·값 비교 (`tests/test_config.py`) | 기본 |
 | 판단 구조 | `analysis` | 판단표 전수 테스트와 시나리오 테스트 (§9.5) | 기본 |
 | 리포트 표현 | `report` | 사용자 진술·확인 불가 항목 표시 규칙, 단정 표현 금지 (§9.5, §10.4) | 기본 |
+| Agent 도구 | `agent/tools` | §5.3 evidence 규칙(통과 예시와 우회 시도), 도구별 동작, 잘못된 호출, 순수성, 스키마 (`tests/test_agent_tools.py`) | 기본 |
 | Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 | 기본 |
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 | 기본 |
 | E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
@@ -1183,7 +1202,7 @@ B,14760,1640,5390,151
 | W2-1 ✅ | `design.py`: `recompute`, `validate_design`(§7) + `validate` 명령(`--confirm`, `--yes`) | 1일 | Must |
 | W2-2 ✅ | `report.py`: `design.md` 렌더링(분석 시 확인 항목 포함, §10.1) + golden 테스트 | 0.5일 | Must |
 | W2-3 ✅ | `agent/client.py`, `tests/fakes.py`, 기본 모델 결정, API 키 없음 처리 | 0.5일 | Must |
-| W2-4 | `agent/tools.py`: 도구 스키마·핸들러, evidence 검증(§5.3) + 테스트 | 1일 | Must (`mde_tradeoff`는 Should) |
+| W2-4 ✅ | `agent/tools.py`: 도구 스키마·핸들러, evidence 검증(§5.3) + 테스트 | 1일 | Must (`mde_tradeoff`는 Should) |
 | W2-5 | `agent/design_agent.py`, `prompts.py`, `design` 명령: 루프, 한도, draft 저장·재개, 확정 단계 | 1일 | Must |
 | W2-6 | 실제 LLM으로 회원가입 시나리오 프롬프트 튜닝(`llm` 마커 테스트), 설계 경로 E2E, README 초안(설치와 설계 기능 사용법) | 1일 | Must |
 
@@ -1191,7 +1210,8 @@ B,14760,1640,5390,151
 
 - W2-1 (2026-10-24): `design.py`(`recompute`, `validate_design`, `primary_metric`), `storage.py`(spec 읽기·쓰기), `validate` 명령 작성. `sample-size`와 확정 전 요약이 같은 입력 표를 쓰도록 정리했다(동작 변화 없음). 테스트 48개: D001~D015 각 규칙과 심각도(28가지 상황, D015 경계 2개), 계획 계산 조건, 순수성·결정성, 낡은 plan 무시, 감소 방향, 기간 없음, 메시지의 수정 안내, `validate`의 읽기 전용 동작, ERROR 시 종료 코드 1, `--confirm` 확정·거절·차단, `--yes` 단독 사용, 읽을 수 없거나 형식이 틀린 파일, 알 수 없는 필드 이름 안내. LLM 없이 직접 작성한 spec을 `validate --confirm --yes`로 확정·저장하는 것까지 확인했다(`design.md`는 W2-2). 실제 명령도 실행해 출력과 저장 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `7ed794b`)는 통과했다(사용자가 Actions에서 확인).
 - W2-2 (2026-10-24): `report.render_design`과 분석 시 확인 항목 문구(`analysis.py`의 Q01~Q07·V01·V02, U01~U04, N01~N06) 작성, `validate --confirm`이 `design.md`도 저장하도록 연결. golden 파일(`tests/golden/design_signup.md`)은 생성 후 직접 검토했다. 검토 중 통계 가정 목록의 제목을 "Statistical assumptions"로 바꿔 아래쪽 설계 가정 섹션과 구분했다. 테스트 7개 추가와 `validate` 테스트 보강: golden 일치, 섹션 순서, 확인 항목 전부 포함, 오류가 있는 draft, 기간 없음, 표 깨짐 방지, 결정성, 확정 시에만 design.md 생성. 실제 명령도 실행해 생성된 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `2c67a91`)는 통과했다(사용자가 Actions에서 확인).
-- W2-3 (2026-10-24): `agent/client.py`(`OpenAIClient.complete`, `Reply`, `ToolCall`, `LLMError`, `MissingApiKeyError`), `tests/fakes.py`(`FakeLLMClient`), `config.DEFAULT_MODEL`·`LLM_REASONING_EFFORT`·`model_name` 작성, `openai` 의존성 추가. OpenAI 공식 문서를 확인해 보니 최신 모델은 tool calling에 Responses API가 필요해서, 사용자와 D-34(Chat Completions 유지, `gpt-6-luna`)를 정했다. 설치된 openai 3.37.0의 인터페이스를 직접 확인한 뒤 구현했다. 테스트 20개: 요청 형태, 도구가 없을 때 생략, 응답 변환, 대화 메시지 형식, 기본 모델, 키 없음, 키·`OPENAI_BASE_URL` 읽기, 오류 7가지의 안내 메시지, 가짜 클라이언트의 재생·기록·소진, 모델 이름 우선순위, 문자열 상수 문서 일치, §2.3 의존성 규칙. 실제 API 테스트(`-m llm`)는 이 컴퓨터에 `OPENAI_API_KEY`가 없어 실행하지 못했다(건너뜀 확인). 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W2-3 (2026-10-24): `agent/client.py`(`OpenAIClient.complete`, `Reply`, `ToolCall`, `LLMError`, `MissingApiKeyError`), `tests/fakes.py`(`FakeLLMClient`), `config.DEFAULT_MODEL`·`LLM_REASONING_EFFORT`·`model_name` 작성, `openai` 의존성 추가. OpenAI 공식 문서를 확인해 보니 최신 모델은 tool calling에 Responses API가 필요해서, 사용자와 D-34(Chat Completions 유지, `gpt-6-luna`)를 정했다. 설치된 openai 3.37.0의 인터페이스를 직접 확인한 뒤 구현했다. 테스트 20개: 요청 형태, 도구가 없을 때 생략, 응답 변환, 대화 메시지 형식, 기본 모델, 키 없음, 키·`OPENAI_BASE_URL` 읽기, 오류 7가지의 안내 메시지, 가짜 클라이언트의 재생·기록·소진, 모델 이름 우선순위, 문자열 상수 문서 일치, §2.3 의존성 규칙. 실제 API 테스트(`-m llm`)는 이 컴퓨터에 `OPENAI_API_KEY`가 없어 실행하지 못했다(건너뜀 확인). 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `b59aacf`)는 통과했다(사용자가 Actions에서 확인).
+- W2-4 (2026-10-24): `agent/tools.py`(도구 5개의 인자 모델·스키마·핸들러, `execute`, `evidence_problem`) 작성. 입력 허용 범위를 `design.out_of_range`로 꺼내 검증과 도구가 같은 정의를 쓰게 했다(검증 결과는 그대로). evidence 검증은 §5.3 규칙에 더해 잘린 숫자 인용 거부, 한국어 퍼센트 표현, 전각 숫자, 배수 단위 규칙을 정했다(§5.3 구현 세부). 테스트 45개: §5.3 예시를 포함한 통과 12가지와 우회 시도 9가지, 회원가입 시나리오 수치 기록 후 계획 계산, 부분 반영, 단위 혼동, 기본값 변경, 잘못된 값 4가지, 도구별 동작, 잘못된 호출 5가지(계산 도구에 숫자 전달 포함), 순수성, 스키마. 대화 루프 수준의 확인(누락 정보 질문, 한도 초과 시 draft 저장)은 W2-5에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 **M1 완료 조건 — 설계 기능만으로 사용할 수 있다.** 분석 기능 없이도 이 상태로 쓸 수 있어야 한다.
 
@@ -1372,3 +1392,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | W1-5 CI 통과 기록, W2-1 완료, §4.2에 `validate` 동작, §7에 recompute·검증 원칙, §3.5에 저장 형식, §2.2에 `primary_metric` 추가 |
 | 2026-10-24 | W2-1 CI 통과 기록, W2-2 완료(M1 조건 2개 충족), §10.1 렌더링 규칙, §6.7.2 문구 정본 위치, §9.1 golden 갱신 절차, §4.2 design.md 저장 |
 | 2026-10-24 | W2-2 CI 통과 기록, W2-3 완료. 기본 모델·tool calling 방식(D-34) 결정, §6.8에 모델 상수, §4.3·§5.5·§13 R5·§15 갱신, §2.3의 `stats.py` 규칙을 실제(`models`·`config`)에 맞게 수정, §9.1에 클라이언트·구조 테스트 추가 |
+| 2026-10-24 | W2-3 CI 통과 기록, W2-4 완료. §5.2에 도구 구현 세부, §5.3에 evidence 검증 구현 세부, §2.2에 `out_of_range`, §9.1에 도구 테스트 추가 |

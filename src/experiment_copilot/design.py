@@ -8,6 +8,25 @@ so a hand-edited spec with a stale plan is still judged correctly.
 from experiment_copilot import __version__, config, report, stats
 from experiment_copilot.models import ExperimentSpec, Metric, SampleSizePlan, ValidationIssue
 
+_ALPHA_LOW, _ALPHA_HIGH = config.ALPHA_RANGE
+_POWER_LOW, _POWER_HIGH = config.POWER_RANGE
+# Allowed range of each numeric input (D005): (check, rule shown to the user).
+_INPUT_RANGES = {
+    "baseline_rate": (lambda v: 0 < v < 1, "(0, 1)"),
+    "mde": (lambda v: v > 0, "> 0"),
+    "alpha": (lambda v: _ALPHA_LOW < v <= _ALPHA_HIGH, f"({_ALPHA_LOW:g}, {_ALPHA_HIGH:g}]"),
+    "power": (lambda v: _POWER_LOW <= v <= _POWER_HIGH, f"[{_POWER_LOW:g}, {_POWER_HIGH:g}]"),
+    "treatment_share": (lambda v: 0 < v < 1, "(0, 1)"),
+    "daily_eligible_users": (lambda v: v >= 1, ">= 1"),
+    "traffic_fraction": (lambda v: 0 < v <= 1, "(0, 1]"),
+}
+
+
+def out_of_range(field: str, value: float) -> str | None:
+    """The allowed range of a numeric input if value is outside it (D005), else None."""
+    in_range, rule = _INPUT_RANGES[field]
+    return None if in_range(value) else rule
+
 
 def recompute(spec: ExperimentSpec) -> ExperimentSpec:
     """Return a copy of the spec with plan and validation recomputed from its inputs."""
@@ -137,20 +156,10 @@ def _input_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
         if getattr(inputs, name) is None
     ]
 
-    alpha_low, alpha_high = config.ALPHA_RANGE
-    power_low, power_high = config.POWER_RANGE
-    ranges = [
-        ("baseline_rate", lambda v: 0 < v < 1, "(0, 1)"),
-        ("mde", lambda v: v > 0, "> 0"),
-        ("alpha", lambda v: alpha_low < v <= alpha_high, f"({alpha_low:g}, {alpha_high:g}]"),
-        ("power", lambda v: power_low <= v <= power_high, f"[{power_low:g}, {power_high:g}]"),
-        ("treatment_share", lambda v: 0 < v < 1, "(0, 1)"),
-        ("daily_eligible_users", lambda v: v >= 1, ">= 1"),
-        ("traffic_fraction", lambda v: 0 < v <= 1, "(0, 1]"),
-    ]
-    for name, in_range, rule in ranges:
+    for name in _INPUT_RANGES:
         value = getattr(inputs, name)
-        if value is not None and not in_range(value.value):
+        rule = None if value is None else out_of_range(name, value.value)
+        if rule is not None:
             issues.append(
                 _issue(
                     "D005",
