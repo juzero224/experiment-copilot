@@ -7,6 +7,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "juyeonglbox" }]
 requires-python = ">=3.11"
 dependencies = [
+    "openai>=3.37.0",
     "pydantic>=2.14.1",
     "rich>=15.0.0",
     "scipy>=1.17.1",

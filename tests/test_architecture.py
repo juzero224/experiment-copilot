@@ -1,0 +1,44 @@
+"""Dependency rules from docs/IMPLEMENTATION_PLAN.md §2.3, checked on the source files."""
+
+import re
+from pathlib import Path
+
+PACKAGE = Path(__file__).resolve().parents[1] / "src" / "experiment_copilot"
+IMPORT = re.compile(r"^\s*(?:from|import)\s+([\w.]+)", re.MULTILINE)
+PROJECT_IMPORT = re.compile(r"^from experiment_copilot(\.\w+)? import (.+)$", re.MULTILINE)
+
+
+def imports(path: Path) -> set[str]:
+    return set(IMPORT.findall(path.read_text(encoding="utf-8")))
+
+
+def project_modules(path: Path) -> set[str]:
+    """Project modules a file uses, e.g. {'config', 'models'}."""
+    used = set()
+    for submodule, names in PROJECT_IMPORT.findall(path.read_text(encoding="utf-8")):
+        if submodule:
+            used.add(submodule.lstrip("."))
+        else:
+            used.update(name.strip() for name in names.split(","))
+    return used
+
+
+def test_only_the_agent_client_imports_openai():
+    importers = {
+        path.relative_to(PACKAGE).as_posix()
+        for path in PACKAGE.rglob("*.py")
+        if any(name == "openai" or name.startswith("openai.") for name in imports(path))
+    }
+
+    assert importers == {"agent/client.py"}
+
+
+def test_core_modules_do_not_import_the_agent_layer():
+    core = [p for p in PACKAGE.glob("*.py") if p.stem not in ("cli", "__init__")]
+
+    for path in core:
+        assert "agent" not in project_modules(path), path.name
+
+
+def test_stats_uses_only_models_and_config_from_the_project():
+    assert project_modules(PACKAGE / "stats.py") <= {"config", "models"}

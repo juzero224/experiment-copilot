@@ -1,8 +1,10 @@
-"""Defaults and thresholds.
+"""Defaults, thresholds and environment settings.
 
 Values must match the constants table in docs/IMPLEMENTATION_PLAN.md §6.8.
 tests/test_config.py checks that they do.
 """
+
+import os
 
 DEFAULT_ALPHA = 0.05
 DEFAULT_POWER = 0.80
@@ -27,3 +29,12 @@ AGENT_MAX_TURNS = 30
 AGENT_MAX_TOOL_CALLS_PER_TURN = 8
 AGENT_MAX_CONSECUTIVE_TOOL_ERRORS = 3
 LLM_OUTPUT_MAX_RETRIES = 1
+
+# Chat Completions supports tool calling for this model only without reasoning (D-34).
+DEFAULT_MODEL = "gpt-6-luna"
+LLM_REASONING_EFFORT = "none"
+
+
+def model_name(override: str | None = None) -> str:
+    """The model to use: an explicit choice, then EXPCOPILOT_MODEL, then DEFAULT_MODEL."""
+    return override or os.environ.get("EXPCOPILOT_MODEL") or DEFAULT_MODEL

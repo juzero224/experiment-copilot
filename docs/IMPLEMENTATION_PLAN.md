@@ -95,6 +95,7 @@
 | D-31 | Python 버전 (O-5) | 지원 최소 버전은 3.11(`requires-python = ">=3.11"`). 개발 환경도 `.python-version`으로 3.11에 고정해, 최소 버전에서 테스트한다 | 사용자 결정 (2026-10-24). 로컬에서 더 높은 버전으로만 개발하면 3.11에서 깨지는 코드를 놓칠 수 있다 |
 | D-32 | MDE를 적용하는 방향 (§6.2에 없던 부분) | 목표 전환율은 Primary 지표의 `desired_direction`을 따른다. increase면 `p_c×(1+MDE)`·`p_c+MDE`, decrease면 `p_c×(1−MDE)`·`p_c−MDE`. `sample-size` 명령에는 `--decrease` 옵션을 둔다 | 사용자 결정 (2026-10-24). 낮을수록 좋은 지표(오류율 등)에서 목표값과 표본이 지표 의미에 맞는다. 예: 기준 10%, 상대 10%에서 증가 14,749명, 감소 13,493명 |
 | D-33 | statsmodels 교차 검증의 적용 범위 | 가정이 다른 statsmodels(귀무가설 합동 분산)와의 "상대 오차 2% 이내" 비교는 배정 40~60%, 상대 MDE 10% 이하에서만 한다. 그 밖의 범위는 같은 가정의 독립 계산(참조값 정수 일치, 목표 검정력을 내는 최소 표본)으로 확인한다 | W1-3에서 측정한 두 공식의 차이: 40~60% 배정에서 상대 MDE 10%까지 최대 1.45%, 20%에서 3.1%, 30%에서 6.2%, 30:70 배정에서 2.4%. 구현 오류가 아니라 분산 가정의 차이이며, 우리 공식은 실제로 쓰는 비합동 분산 검정의 검정력을 맞춘다 |
+| D-34 | 기본 모델과 tool calling 방식 | Chat Completions(D-01)를 유지한다. 기본 모델은 `gpt-6-luna`, 요청마다 `reasoning_effort: "none"`을 보낸다. 다른 모델은 `EXPCOPILOT_MODEL`로 고를 수 있지만, Chat Completions에서 tool calling을 지원해야 한다 | 사용자 결정 (2026-10-24). 2026-10-24 OpenAI 문서 기준으로 `gpt-6-astra`·`gpt-6.1-sol`은 tool calling에 Responses API가 필요하고, `gpt-6-luna`·`gpt-6-sol`만 `reasoning_effort: "none"`일 때 Chat Completions에서 tool calling을 지원한다. 계산·판정은 코드가 하므로 가장 빠르고 저렴한 모델로 시작하고, W2-6 실제 시나리오에서 품질이 부족하면 다시 정한다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -247,11 +248,13 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 
 ### 2.3 의존성 규칙
 
-1. `stats.py`는 프로젝트 모듈 중 `models.py`만 import한다.
+1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만 import한다.
 2. `openai`는 `agent/client.py`에서만 import한다.
 3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `storage`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
+
+1~3은 `tests/test_architecture.py`가 소스 파일을 읽어 검사한다.
 
 ---
 
@@ -557,7 +560,10 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 |---|---|---|
 | `OPENAI_API_KEY` | OpenAI 인증 (SDK가 직접 읽음) | `design`, LLM 해석 |
 | `OPENAI_BASE_URL` | OpenAI 호환 엔드포인트 (SDK가 직접 읽음, best-effort) | 선택 |
-| `EXPCOPILOT_MODEL` | 사용할 모델 이름 | 선택. 기본 모델은 W2-3에서 tool calling을 지원하는 모델로 정해 `config.py`에 둔다 |
+| `EXPCOPILOT_MODEL` | 사용할 모델 이름 | 선택. 기본 `gpt-6-luna`(D-34). Chat Completions에서 tool calling을 지원하는 모델이어야 한다 |
+
+- 요청에는 항상 `reasoning_effort: "none"`을 보낸다(D-34). OpenAI 호환 서버는 이 값을 받아들여야 한다(best-effort, D-01).
+- `agent/client.py`는 키가 없으면 요청 전에 `MissingApiKeyError`를 낸다. 명령은 이때 LLM 없이 쓸 수 있는 명령을 안내한다(W2-5).
 
 `.env` 파일 자동 로딩은 하지 않는다(의존성 추가 없음).
 
@@ -650,7 +656,7 @@ LLM이 사용자가 말하지 않은 숫자를 기록하지 못하게 하는 핵
 |---|---|
 | 도구 인자 검증 실패 | 오류 메시지를 도구 결과로 돌려줘 LLM이 고치게 한다. 연속 `AGENT_MAX_CONSECUTIVE_TOOL_ERRORS`(3)회 실패하면 사용자에게 알리고 다음 입력을 받는다 |
 | 턴·도구 호출 한도 초과 | draft 저장 후 종료, 이어서 진행하는 방법 안내 |
-| API 오류·네트워크 오류 | SDK 기본 재시도 후에도 실패하면 draft 저장, 오류 메시지 출력, 종료 코드 1 |
+| API 오류·네트워크 오류 | SDK 기본 재시도 후에도 실패하면 draft 저장, 오류 메시지 출력, 종료 코드 1. `agent/client.py`가 오류를 할 일을 알려 주는 메시지로 바꾼다: 키 거부 → `OPENAI_API_KEY` 확인, 한도 초과 → 대기·요금제 확인, 연결 실패 → 네트워크·`OPENAI_BASE_URL` 확인, 모델 없음 → `EXPCOPILOT_MODEL` 확인, 요청 거부 → tool calling을 지원하는 모델 사용 |
 | API 키 없음 | 시작 전에 확인하고, LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내 |
 | Ctrl+C | draft 저장 후 종료 |
 
@@ -892,6 +898,8 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `AGENT_MAX_TOOL_CALLS_PER_TURN` | 8 | 턴당 최대 도구 호출 |
 | `AGENT_MAX_CONSECUTIVE_TOOL_ERRORS` | 3 | 연속 도구 오류 허용 횟수 |
 | `LLM_OUTPUT_MAX_RETRIES` | 1 | LLM 해석이 검사(§5.6)에 실패했을 때 다시 요청하는 횟수 |
+| `DEFAULT_MODEL` | `gpt-6-luna` | 기본 모델(D-34). `EXPCOPILOT_MODEL`이나 `--model`로 바꾼다 |
+| `LLM_REASONING_EFFORT` | `none` | Chat Completions에서 tool calling을 쓰려면 필요한 값(D-34) |
 
 ---
 
@@ -989,7 +997,9 @@ B,14760,1640,5390,151
 | Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 | 기본 |
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 | 기본 |
 | E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
-| 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행 | 수동 |
+| LLM 클라이언트 | `agent/client` | SDK를 흉내 낸 stub으로 요청 형태(`reasoning_effort` 포함), 응답 변환, 오류 메시지, 키 없음, 환경 변수 읽기 확인 (`tests/test_llm_client.py`) | 기본 |
+| 구조 | 전체 | §2.3 의존성 규칙 (`tests/test_architecture.py`) | 기본 |
+| 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행. 키가 없으면 건너뛴다. 기본 모델이 Chat Completions에서 tool calling을 하는지 확인 (`tests/test_llm_live.py`) | 수동 |
 
 ### 9.2 허용 오차
 
@@ -1172,7 +1182,7 @@ B,14760,1640,5390,151
 |---|---|---|---|
 | W2-1 ✅ | `design.py`: `recompute`, `validate_design`(§7) + `validate` 명령(`--confirm`, `--yes`) | 1일 | Must |
 | W2-2 ✅ | `report.py`: `design.md` 렌더링(분석 시 확인 항목 포함, §10.1) + golden 테스트 | 0.5일 | Must |
-| W2-3 | `agent/client.py`, `tests/fakes.py`, 기본 모델 결정, API 키 없음 처리 | 0.5일 | Must |
+| W2-3 ✅ | `agent/client.py`, `tests/fakes.py`, 기본 모델 결정, API 키 없음 처리 | 0.5일 | Must |
 | W2-4 | `agent/tools.py`: 도구 스키마·핸들러, evidence 검증(§5.3) + 테스트 | 1일 | Must (`mde_tradeoff`는 Should) |
 | W2-5 | `agent/design_agent.py`, `prompts.py`, `design` 명령: 루프, 한도, draft 저장·재개, 확정 단계 | 1일 | Must |
 | W2-6 | 실제 LLM으로 회원가입 시나리오 프롬프트 튜닝(`llm` 마커 테스트), 설계 경로 E2E, README 초안(설치와 설계 기능 사용법) | 1일 | Must |
@@ -1180,7 +1190,8 @@ B,14760,1640,5390,151
 진행 메모:
 
 - W2-1 (2026-10-24): `design.py`(`recompute`, `validate_design`, `primary_metric`), `storage.py`(spec 읽기·쓰기), `validate` 명령 작성. `sample-size`와 확정 전 요약이 같은 입력 표를 쓰도록 정리했다(동작 변화 없음). 테스트 48개: D001~D015 각 규칙과 심각도(28가지 상황, D015 경계 2개), 계획 계산 조건, 순수성·결정성, 낡은 plan 무시, 감소 방향, 기간 없음, 메시지의 수정 안내, `validate`의 읽기 전용 동작, ERROR 시 종료 코드 1, `--confirm` 확정·거절·차단, `--yes` 단독 사용, 읽을 수 없거나 형식이 틀린 파일, 알 수 없는 필드 이름 안내. LLM 없이 직접 작성한 spec을 `validate --confirm --yes`로 확정·저장하는 것까지 확인했다(`design.md`는 W2-2). 실제 명령도 실행해 출력과 저장 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `7ed794b`)는 통과했다(사용자가 Actions에서 확인).
-- W2-2 (2026-10-24): `report.render_design`과 분석 시 확인 항목 문구(`analysis.py`의 Q01~Q07·V01·V02, U01~U04, N01~N06) 작성, `validate --confirm`이 `design.md`도 저장하도록 연결. golden 파일(`tests/golden/design_signup.md`)은 생성 후 직접 검토했다. 검토 중 통계 가정 목록의 제목을 "Statistical assumptions"로 바꿔 아래쪽 설계 가정 섹션과 구분했다. 테스트 7개 추가와 `validate` 테스트 보강: golden 일치, 섹션 순서, 확인 항목 전부 포함, 오류가 있는 draft, 기간 없음, 표 깨짐 방지, 결정성, 확정 시에만 design.md 생성. 실제 명령도 실행해 생성된 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W2-2 (2026-10-24): `report.render_design`과 분석 시 확인 항목 문구(`analysis.py`의 Q01~Q07·V01·V02, U01~U04, N01~N06) 작성, `validate --confirm`이 `design.md`도 저장하도록 연결. golden 파일(`tests/golden/design_signup.md`)은 생성 후 직접 검토했다. 검토 중 통계 가정 목록의 제목을 "Statistical assumptions"로 바꿔 아래쪽 설계 가정 섹션과 구분했다. 테스트 7개 추가와 `validate` 테스트 보강: golden 일치, 섹션 순서, 확인 항목 전부 포함, 오류가 있는 draft, 기간 없음, 표 깨짐 방지, 결정성, 확정 시에만 design.md 생성. 실제 명령도 실행해 생성된 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `2c67a91`)는 통과했다(사용자가 Actions에서 확인).
+- W2-3 (2026-10-24): `agent/client.py`(`OpenAIClient.complete`, `Reply`, `ToolCall`, `LLMError`, `MissingApiKeyError`), `tests/fakes.py`(`FakeLLMClient`), `config.DEFAULT_MODEL`·`LLM_REASONING_EFFORT`·`model_name` 작성, `openai` 의존성 추가. OpenAI 공식 문서를 확인해 보니 최신 모델은 tool calling에 Responses API가 필요해서, 사용자와 D-34(Chat Completions 유지, `gpt-6-luna`)를 정했다. 설치된 openai 3.37.0의 인터페이스를 직접 확인한 뒤 구현했다. 테스트 20개: 요청 형태, 도구가 없을 때 생략, 응답 변환, 대화 메시지 형식, 기본 모델, 키 없음, 키·`OPENAI_BASE_URL` 읽기, 오류 7가지의 안내 메시지, 가짜 클라이언트의 재생·기록·소진, 모델 이름 우선순위, 문자열 상수 문서 일치, §2.3 의존성 규칙. 실제 API 테스트(`-m llm`)는 이 컴퓨터에 `OPENAI_API_KEY`가 없어 실행하지 못했다(건너뜀 확인). 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 **M1 완료 조건 — 설계 기능만으로 사용할 수 있다.** 분석 기능 없이도 이 상태로 쓸 수 있어야 한다.
 
@@ -1262,7 +1273,7 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 | R2 | Agent 루프 불안정 (도구 반복 호출, 질문 누락, 흐름 이탈) | 중간 | 높음 | 도구 5개 제한, 반복 한도, spec을 상태로 사용, 자동 재계산, 스크립트 테스트, 위저드 폴백(§12.5) | W2-6에서 시나리오 완주율 저조 |
 | R3 | 통계 구현 오류 | 중간 | 매우 높음 | 참조값·교차 검증·시뮬레이션·성질 테스트(§9), 공식 문서화, 리포트에 방법 명시 | 허용 오차 초과 |
 | R4 | LLM 해석이 과장되거나 판단과 모순 | 중간 | 높음 | 판단은 코드가 결정(§6.7), `decision_echo`·`validity_echo` 검사, 판단·수치 섹션은 템플릿, "AI 해석 (검토 필요)" 표시 | 해석 폐기 비율 증가 |
-| R5 | OpenAI 의존 (비용, 키, 호환성) | 높음 | 중간 | LLM 없는 경로, `OPENAI_BASE_URL`, Fake 테스트, 지원 범위 명시 | 이슈에서 키 관련 문의 |
+| R5 | OpenAI 의존 (비용, 키, 호환성). OpenAI가 tool calling을 Responses API로 옮기는 중이라 Chat Completions에서 쓸 수 있는 모델이 줄어들 수 있다(D-34) | 높음 | 중간 | LLM 없는 경로, `OPENAI_BASE_URL`, `EXPCOPILOT_MODEL`, Fake 테스트, 지원 범위 명시, 모델 거부 시 안내 메시지. 기본 모델이 tool calling을 못 하게 되면 Responses API 전환을 결정한다 | `pytest -m llm` 실패, 이슈에서 키·모델 관련 문의 |
 | R6 | CSV 다양성 (인코딩, 컬럼명, 이벤트 단위 데이터) | 높음 | 중간 | 명시적 스키마, 매핑 옵션, 원인과 수정 방법을 알려 주는 오류, 예제 파일 | 실제 데이터로 시험 시 실패 |
 | R7 | 범위 확장 압력 (매출 지표, A/B/n 등) | 중간 | 중간 | Out of Scope 명시, `unsupported` 지표는 기록만, 새 요구는 §16에 적고 v0.1에 넣지 않음 | 작업 중 "이것도 하면 좋겠다" |
 | R8 | 일정 (1인, 투입 시간 불확실, 3주 차 버퍼 없음) | 중간 | 높음 | 기능마다 결정론적 부분 우선, M1 마일스톤, 체크포인트, Should를 버퍼로 사용, W1 버퍼로 W3-1 선행 | 주차 완료 조건 미달 |
@@ -1308,7 +1319,7 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 | 런타임 | `typer` | CLI (0.27부터 click에 의존하지 않는다) |
 | 런타임 | `rich` | 표 출력 (Typer와 함께 설치되지만 직접 쓰므로 명시) |
 | 런타임 | `pydantic` (v2) | 데이터 모델, 도구 스키마 |
-| 런타임 | `openai` | LLM 호출 |
+| 런타임 | `openai` | LLM 호출 (3.x, HTTP 라이브러리 `httpx2`를 함께 설치한다) |
 | 런타임 | `numpy`, `scipy` | 통계 계산 |
 | 런타임 | `pandas` | CSV 로딩·집계 |
 | 개발 | `pytest` | 테스트 |
@@ -1360,3 +1371,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | W1-4 CI 통과 기록, W1-5 완료로 1주 차 마무리, §4.2에 `sample-size` 동작 규칙, §10.3에 형식 함수, §15에 `rich` 추가 |
 | 2026-10-24 | W1-5 CI 통과 기록, W2-1 완료, §4.2에 `validate` 동작, §7에 recompute·검증 원칙, §3.5에 저장 형식, §2.2에 `primary_metric` 추가 |
 | 2026-10-24 | W2-1 CI 통과 기록, W2-2 완료(M1 조건 2개 충족), §10.1 렌더링 규칙, §6.7.2 문구 정본 위치, §9.1 golden 갱신 절차, §4.2 design.md 저장 |
+| 2026-10-24 | W2-2 CI 통과 기록, W2-3 완료. 기본 모델·tool calling 방식(D-34) 결정, §6.8에 모델 상수, §4.3·§5.5·§13 R5·§15 갱신, §2.3의 `stats.py` 규칙을 실제(`models`·`config`)에 맞게 수정, §9.1에 클라이언트·구조 테스트 추가 |
