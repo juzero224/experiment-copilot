@@ -1,0 +1,40 @@
+[project]
+name = "experiment-copilot"
+version = "0.1.0.dev0"
+description = "An AI agent that guides you through designing and analyzing statistically sound A/B tests."
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "juyeonglbox" }]
+requires-python = ">=3.11"
+dependencies = [
+    "typer>=0.27.3",
+]
+
+[project.scripts]
+expcopilot = "experiment_copilot.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+# docs/ holds pseudo-code sketches in Markdown, not source code.
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-m", "not llm"]
+markers = [
+    "llm: calls a real LLM API (needs OPENAI_API_KEY); excluded by default, run with -m llm",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.17.2",
+]

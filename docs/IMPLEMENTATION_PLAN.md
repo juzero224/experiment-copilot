@@ -1,0 +1,1308 @@
+# Experiment Copilot — 구현 계획
+
+> **문서 성격: 구현 계획 (살아 있는 문서)** · 대상 버전: v0.1 MVP · 최종 갱신: 2026-10-24
+> 관련 문서: [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) (기준 문서: 목표·범위·원칙) · [CLAUDE.md](../CLAUDE.md) (작업 규칙과 문서 지도)
+>
+> 구현 방법(공식, 기본값, 임계값, 판단 규칙, 명령 인터페이스, 일정)의 기준이다. 구현하면서 계속 고친다.
+> 목표·범위·원칙의 기준은 PROJECT_OVERVIEW.md다.
+
+## 이 문서의 운영 규칙
+
+이 문서는 구현하면서 계속 개선한다. **계획과 실제 구현이 다르면 문서가 틀린 것으로 보고 고친다.**
+
+**범위.** PROJECT_OVERVIEW.md의 목표·범위·원칙 안에서만 구현 방법을 정한다. 그 밖으로 나가는 변경(핵심 범위 제외, Out of Scope 기술 도입, 원칙 완화 등)은 PROJECT_OVERVIEW.md §0.2 변경 절차를 먼저 거친다.
+
+**언제 무엇을 고치는가**
+
+| 상황 | 고칠 곳 |
+|---|---|
+| 새 결정을 내리거나 기존 결정을 바꿈 | §0.1 결정 기록 |
+| 정해지지 않은 질문이 생김 / 답을 얻음 | §0.2에 추가 / 답을 얻으면 §0.1로 옮김 |
+| 구현이 계획과 달라짐 (공식, 필드, 옵션, 임계값 등) | 해당 섹션을 실제 구현에 맞게 고친다. 코드와 같은 변경에 포함한다 |
+| 작업을 끝냄 | §12의 작업 ID에 ✅ 표시, 주차 완료 조건 체크박스 |
+| 추정·일정·확장 범위를 조정함 | §12, 조정 사유는 §0.1 |
+| 새 위험을 발견함 / 위험이 해소됨 | §13 |
+| v0.1에 넣지 않을 아이디어가 생김 | §16 |
+
+**어떻게 고치는가**
+
+- 내부 함수명처럼 사소한 세부는 구현과 함께 고친다. 동작·인터페이스·수치·범위에 영향을 주는 변경은 먼저 사용자 확인을 받고 §0.1에 기록한다.
+- 결정을 뒤집을 때 기존 행은 지우지 않는다. 쟁점 칸 앞에 `[대체됨 → D-xx]`를 붙이고 새 결정을 추가한다.
+- 최상위 섹션(§0~§17)의 번호와 제목은 유지한다. CLAUDE.md가 이 번호와 제목으로 참조한다. 바꿔야 하면 CLAUDE.md의 참조도 함께 고친다.
+- 의미 있는 변경(결정, 범위, 일정, 구조)은 §17 변경 이력에 한 줄 남기고 위의 "최종 갱신" 날짜를 바꾼다. 오탈자 같은 사소한 수정은 git 기록으로 충분하다.
+
+## 목차
+
+0. [요구사항 해석과 결정 기록](#0-요구사항-해석과-결정-기록)
+1. [아키텍처](#1-아키텍처)
+2. [저장소 구조와 모듈 책임](#2-저장소-구조와-모듈-책임)
+3. [데이터 모델](#3-데이터-모델)
+4. [CLI 인터페이스](#4-cli-인터페이스)
+5. [LLM Agent](#5-llm-agent)
+6. [통계 엔진 명세](#6-통계-엔진-명세)
+7. [설계 검증 규칙](#7-설계-검증-규칙)
+8. [데이터 입력과 품질 검증](#8-데이터-입력과-품질-검증)
+9. [테스트·검증 전략](#9-테스트검증-전략)
+10. [산출물 형식](#10-산출물-형식)
+11. [단계별 구현 순서](#11-단계별-구현-순서)
+12. [4주 로드맵](#12-4주-로드맵)
+13. [기술적 위험과 대응](#13-기술적-위험과-대응)
+14. [완료 조건](#14-완료-조건)
+15. [의존성](#15-의존성)
+16. [후속 버전 후보](#16-후속-버전-후보)
+17. [변경 이력](#17-변경-이력)
+
+---
+
+## 0. 요구사항 해석과 결정 기록
+
+### 0.1 확정한 결정
+
+요구사항에서 모호하거나 서로 충돌하는 부분을 다음과 같이 정했다.
+
+| ID | 쟁점 | 결정 | 근거 |
+|---|---|---|---|
+| D-01 | OpenAI SDK 의존과 "특정 회사에 종속되지 않음" 조건의 충돌 | OpenAI SDK의 **Chat Completions API**를 쓴다. `OPENAI_BASE_URL`로 OpenAI 호환 엔드포인트를 지정할 수 있지만 공식 지원은 OpenAI뿐이다(그 외는 best-effort). LLM 없이 계산·검증·분석이 동작하는 경로를 제공한다 | 오픈소스 사용자의 API 키 부담 완화, 테스트 용이성. Chat Completions가 호환 엔드포인트에서 가장 널리 지원됨 |
+| D-02 | "Agent"의 범위 | 대화형 tool-calling 루프는 `design`에만 쓴다. `analyze`는 결정론적 파이프라인이고, LLM은 해석을 위해 한 번만 호출한다 | 예측 가능성과 테스트 가능성. 모호함이 있는 곳(설계)에만 Agent를 쓴다 |
+| D-03 | LLM의 추천 역할과 "숫자 생성 금지" 원칙의 경계 | 수치 입력은 출처(`user`/`default`)와 **사용자 발화 원문 인용(evidence)** 을 반드시 기록한다. 인용이 실제 사용자 발화에 없거나 값과 맞지 않으면 거부한다. 계산 도구는 LLM에게서 숫자를 받지 않고 spec만 읽는다 | 원칙 3을 프롬프트가 아닌 구조로 보장 |
+| D-04 | α·검정력 기본값이 "임의 생성"에 해당하는가 | α=0.05, 검정력=0.80, 배정 50:50, 트래픽 포함 비율 100%는 **시스템 기본값**이다. `source=default`로 표기해 사용자에게 보여 준다. LLM은 사용자 발화 인용 없이 바꿀 수 없다 | 업계 관례값을 투명하게 사용 |
+| D-05 | MDE가 상대값인지 절대값인지 모호 | `mde_type`(`relative`/`absolute`)은 필수이며 기본값이 없다. 출력할 때는 항상 두 표현을 함께 보여 준다 | 가장 흔한 입력 오류 |
+| D-06 | 검정 방법이 정해지지 않음 | 양측 **2-비율 z-검정(비합동 분산, unpooled)** + 같은 표준오차를 쓰는 **Wald 신뢰구간**. 표본 크기 공식도 같은 분산 가정을 쓴다 | 설계·검정·신뢰구간이 일관된다. "p<α인데 CI가 0을 포함" 같은 모순이 생기지 않아 초보자가 덜 혼란스럽다. 대표본에서 합동 분산 방식과 차이는 무시할 만하다(예: 14,749 vs 14,751) |
+| D-07 | "양측 검정을 기본값"이 단측 검정 허용을 뜻하는가 | v0.1은 양측만 지원한다 | 결과를 본 뒤 단측으로 바꾸는 오남용 방지, 범위 축소 |
+| D-08 | [Guardrail 처리 대체됨 → D-22] 지표가 여러 개일 때 표본 크기와 의사결정 | 표본 크기는 Primary 기준으로만 계산한다. 의사결정도 Primary로만 한다. Secondary는 "탐색적(다중 비교 보정 없음)"으로 표기하고, Guardrail은 바람직하지 않은 방향으로 유의하게 변하면 플래그를 단다 | 다중 비교 문제를 단순한 규칙으로 통제 |
+| D-09 | Secondary/Guardrail로 연속형 지표를 추천할 수 있음 | 설계서에 기록은 하되 `type=unsupported`(v0.1 분석 미지원, 수동 확인 필요)로 표시한다. Primary는 반드시 `binary` | 추천 범위와 분석 범위의 불일치 해소 |
+| D-10 | CSV 형식이 정해지지 않음 | 정본은 **사용자 단위 행**(`user_id, variant, <지표 컬럼…>`). 보조로 **그룹별 집계형**(`variant, users, <지표 컬럼…>`)을 지원한다(Should). 컬럼 매핑은 CLI 옵션과 spec으로 하며 LLM을 쓰지 않는다 | 품질 검증은 사용자 단위 데이터에서만 가능. 집계 수치만 가진 마케터도 지원 |
+| D-11 | [교차 배정 예외 대체됨 → D-20] 결측·중복 데이터 처리 | **추측하지 않는다.** 결측, 같은 그룹 안의 중복, 알 수 없는 그룹 값은 FAIL로 분석을 막고 수정 방법을 안내한다. 예외: 두 그룹에 동시에 속한 사용자는 전체의 1% 이하일 때만 제외하고 경고한다 | "모르는 값을 만들지 않는다" 원칙을 데이터에도 적용 |
+| D-12 | 일일 트래픽의 정의 | "하루에 새로 실험에 들어오는 고유 대상 사용자 수"로 정의한다. 재방문자가 많으면 실제 기간이 늘어난다는 가정을 결과에 명시한다 | 사용자 단위 배정에서 흔한 기간 과소추정 |
+| D-13 | 실험 기간 산정 | 필요 일수를 올림한 뒤 **7일 단위로 올림**한다(최소 7일). 권장 기간이 56일을 넘으면 경고한다 | 요일 효과 반영, 지나치게 긴 실험 방지 |
+| D-14 | [분석 시 처리 대체됨 → D-21, D-23] 종료 기준 | 고정 표본: "두 그룹 모두 계획 표본에 도달하고 권장 기간이 지난 뒤 한 번 분석한다." 분석 시 표본이 부족하면 `SAMPLE_NOT_REACHED` 플래그와 peeking 경고를 붙인다 | 고정 표본 설계의 전제 |
+| D-15 | LLM에 보내는 데이터 | 집계 통계와 설계 텍스트만 보낸다. 원시 행과 `user_id`는 보내지 않는다 | 개인정보 보호, 비용 |
+| D-16 | statsmodels의 위치 | 런타임 계산은 SciPy·NumPy로 직접 구현한다. statsmodels는 테스트에서 교차 검증용으로만 쓴다(dev 의존성) | 설치 경량화, 리포트에 공식을 그대로 명시 가능 |
+| D-17 | [대체됨 → D-24] 로드맵 조정 | 추론 통계(z-검정, 신뢰구간, SRM) 순수 함수를 3주 차에서 **1주 차로 앞당긴다**. 3주 차는 데이터 입출력·품질 검증·리포트에 집중한다 | LLM 없는 핵심을 먼저 완성하면 2주 차 Agent가 늦어져도 쓸 수 있는 도구가 남는다. 3주 차 부담도 줄어든다 |
+| D-18 | 산출물 형식과 위치 | `experiments/<id>/` 아래 `spec.json`(정본), `design.md`, `analysis.json`, `report.md` | DB 없이 리뷰·버전 관리 가능 |
+| D-19 | 문서 운영 방식 | PROJECT_OVERVIEW.md는 쉽게 바뀌지 않는 기준 문서(승인 후 변경), IMPLEMENTATION_PLAN.md는 구현하면서 계속 고치는 문서, CLAUDE.md는 지켜야 할 규칙과 읽어야 할 문서만 담고 구현 세부를 옮겨 적지 않는다 | 사용자 결정 (2026-10-24). 중복을 없애 문서 간 불일치를 막는다 |
+| D-20 | 두 그룹에 동시 배정된 사용자 처리 | 1명이라도 있으면 FAIL(Q06)로 분석을 막는다. 자동으로 제외하지 않고, 원인(배정 로직, ID 매핑, 로그 결합 오류)을 확인해 원본 데이터를 고치도록 안내한다 | 사용자 리뷰 반영. 원인을 모르는 교차 배정은 배정 자체의 결함일 수 있다. 일부를 빼고 분석하면 편향된 결과가 믿을 만한 결과처럼 보인다 |
+| D-21 | 계획 표본 미달 시 판단 | 의사결정 가이드는 항상 `HOLD`다. 관측 결과는 "중간 관측 결과 (참고용, 의사결정 근거 아님)"으로만 보여 준다. 유의하지 않은 결과도 "효과 없음"으로 결론 내지 않는다 | 사용자 리뷰 반영. 고정 표본 설계에서 계획 표본 전 결과는 1종 오류가 α보다 커지고(peeking), 유의하지 않은 결과는 검정력이 부족하다 |
+| D-22 | 판단 구조 | 분석 결과를 ① 통계 결과(지표별 outcome 4값) ② 실험 타당성(충족/미완료/무효) ③ 의사결정 가이드(`LAUNCH_CANDIDATE`, `NO_CLEAR_BENEFIT`, `DO_NOT_LAUNCH`, `HOLD`)로 나눈다(§6.7). 기존 판정 코드 6개와 플래그 4개를 대체한다. Guardrail은 보정 없이 각각 α로 검정하고, 하나라도 유의하게 악화되면 `DO_NOT_LAUNCH`다. 유의하지 않은 Guardrail은 안전의 증거로 쓰지 않는다 | 사용자 리뷰 반영. "유의함", "믿을 수 있음", "출시해도 됨"을 분리해 단정을 막는다. 코드를 늘리지 않고 층으로 나눠 규칙을 표 하나로 표현한다 |
+| D-23 | 종료 조건과 운영 조건의 검증 가능성 | 확인 항목을 (a) 데이터로 확인, (b) 사용자 진술, (c) 확인 불가로 나눈다(§6.7.2). (b)는 `analyze`가 고정 질문으로 묻고, "아니요"는 무효, "모름"은 미완료로 처리한다. (c)는 판단에 쓰지 않고 리포트에 항상 표시한다. (b)·(c)를 "확인됨"으로 표현하지 않는다(§10.4) | 사용자 리뷰 반영. CSV에는 기간과 운영 이력이 없다. 확인하지 않은 사실을 확인한 것처럼 보이지 않게 한다 |
+| D-24 | 로드맵 | 주차 목표를 W1 구조·ExperimentSpec·표본 크기, W2 설계 Agent·설계서(M1: 설계 기능만으로 사용 가능), W3 CSV 검증·통계 분석·리포트, W4 E2E·안정화·공개로 맞춘다. 추론 통계는 W3로 되돌리고, W1 버퍼가 남으면 앞당긴다 | 사용자 결정. 2주 차 끝에 독립적으로 쓸 수 있는 결과물을 확보한다 |
+| D-25 | 사전 설계 없는 분석 | v0.1에서 제외한다(Could). `analyze`는 `status=designed`인 spec만 받는다 | 사후 분석은 계획 표본과 종료 조건을 판단할 수 없어 항상 `HOLD`가 된다. 판단 경로와 CLI 옵션이 줄어든다 |
+| D-26 | LLM 해석의 숫자 | 해석 텍스트에 숫자를 쓰지 못하게 한다(지표 이름·variant key 안의 숫자는 예외). 위반하면 1회 다시 요청하고, 그래도 있으면 해석 섹션을 생략한다. 기존 "수치 근거 검사(Should)"를 대체한다 | 숫자 집합 대조보다 단순하고 빠짐없이 검사할 수 있다. 수치는 바로 위 결정론적 섹션에 이미 있다 |
+| D-27 | 정규 근사 조건 미충족 | Fisher 정확 검정 참고값을 없앤다. 해당 지표의 outcome은 `not_testable`이고, Primary면 `HOLD`다 | 판단에 쓰지 않는 다른 검정의 p-value를 보여 주면 혼란을 준다. 정확 검정은 후속 버전 |
+| D-28 | 프로젝트 이름 (O-4 일부) | 배포명과 GitHub 저장소 이름은 `experiment-copilot`, Python 모듈 이름은 `experiment_copilot`이다(모듈 이름에는 하이픈을 쓸 수 없음). 로컬 폴더 이름은 저장소 이름과 달라도 된다 | 사용자 결정 (2026-10-24). 2026-10-24 기준 PyPI에 같은 이름이 등록돼 있지 않음(배포 전에는 예약되지 않음) |
+| D-29 | 라이선스 (O-3) | MIT. 저작권자 표기는 `Experiment Copilot contributors` | 사용자 결정 (2026-10-24). 가장 단순하고 허용적이며, 1인 프로젝트라 특허 조항의 필요성이 낮다 |
+| D-30 | CLI 명령 이름 (O-4) | `expcopilot` | 사용자 결정 (2026-10-24). 짧게 입력할 수 있다 |
+| D-31 | Python 버전 (O-5) | 지원 최소 버전은 3.11(`requires-python = ">=3.11"`). 개발 환경도 `.python-version`으로 3.11에 고정해, 최소 버전에서 테스트한다 | 사용자 결정 (2026-10-24). 로컬에서 더 높은 버전으로만 개발하면 3.11에서 깨지는 코드를 놓칠 수 있다 |
+
+### 0.2 사용자 확인이 필요한 결정
+
+아래는 제안안을 기본 가정으로 두고 문서를 작성했다. 다르게 정하면 해당 부분만 고치면 된다.
+
+| ID | 질문 | 제안 (기본 가정) |
+|---|---|---|
+| O-1 | 주당 투입 시간 | 주 5일, 하루 5~6시간 수준을 가정한다. 주 10~15시간이면 §12.5의 Must 범위만 목표로 한다 |
+| O-2 | 언어 정책 | 코드·식별자·CLI 메시지·README·리포트 고정 문구는 영어, `README.ko.md`를 따로 둔다. 대화와 LLM 해석은 사용자 언어를 따른다. 한국어 리포트 템플릿은 Could |
+| O-6 | 배포 경로 | v0.1은 `uv tool install git+https://github.com/<owner>/experiment-copilot`와 저장소 clone 후 `uv run`을 기준으로 한다. PyPI 배포는 Could |
+
+### 0.3 4주 타당성 요약
+
+- **판단: 조건부 가능.** 주 5일 기준 20 작업일 = Must 17.5일 + Should 0.5일(W1-4) + 버퍼 2일(W1 1일, W4 1일)이다. 나머지 Should(약 1일)는 버퍼가 남을 때만 한다(§12.5).
+- **위험한 구간은 두 곳이다.**
+  - 2주 차(Agent): 프롬프트 튜닝은 추정이 어렵다. M1 체크포인트와 위저드 폴백(§12.5)으로 대응한다.
+  - 3주 차: Must만으로 5일이 차서 버퍼가 없다. W1 버퍼로 W3-1을 앞당길 수 있고, Should는 3주 차에서 먼저 뺀다.
+- **원래 요구사항에서 축소한 점:** 단측 검정 제외(D-07), Agent는 `design`에만 사용(D-02), 연속형 Secondary·Guardrail은 기록만(D-09), 다중 비교 보정 없음(D-08, D-22), 사전 설계 없는 분석 제외(D-25), 소표본 정확 검정 제외(D-27), 리포트는 Markdown만, PyPI 배포는 선택.
+- **축소하지 않은 점:** 통계적 정확성 검증(참조값·교차 검증·시뮬레이션), 데이터 품질 검사, 판단 3층 구조와 단정 금지 규칙.
+
+---
+
+## 1. 아키텍처
+
+### 1.1 개요
+
+- 단일 Python 패키지, 단일 프로세스 CLI다. 서버, DB, 백그라운드 작업이 없다.
+- 세 층으로 나뉜다.
+  - **CLI 층** (`cli.py`): 인자 파싱, 출력, 종료 코드
+  - **Core 층** (결정론적, LLM 없음): 데이터 모델, 통계, 설계 검증, 데이터 로딩·품질, 분석, 리포트 렌더링, 저장
+  - **LLM 층** (`agent/`): 설계 대화 루프, 결과 해석
+- 의존 방향은 `cli → agent → core`, `cli → core`뿐이다. Core는 `agent/`와 `openai`를 import하지 않는다.
+
+```text
+┌──────────────────────────── CLI (Typer + Rich) ────────────────────────────┐
+│  sample-size        validate         design (대화형)          analyze       │
+└──────┬─────────────────┬─────────────────┬─────────────────────────┬───────┘
+       │                 │                 │                         │
+       │                 │       ┌─────────▼─────────┐      ┌────────▼───────┐
+       │                 │       │ agent/design_agent│      │ agent/interpret│
+       │                 │       │  loop + 5 tools   │      │  (해석 1회 호출) │
+       │                 │       └─────────┬─────────┘      └────────┬───────┘
+       │                 │                 │   ▲ OpenAI SDK (LLM 경계)  │
+       ▼                 ▼                 ▼                         ▼
+┌──────────────────────── Core (결정론적, 네트워크·LLM 없음) ──────────────────┐
+│ models · config · stats · design · data · analysis · report · storage       │
+└──────────────────────────────────────────────────────────────────────────────┘
+                                   │
+                          experiments/<id>/*.json, *.md
+```
+
+### 1.2 데이터 흐름
+
+**설계 (`design`)**
+
+```text
+사용자 요청 → design_agent 루프 → LLM이 도구 호출
+  → tools 핸들러가 spec 갱신 (수치는 evidence 검증 통과 시에만)
+  → design.recompute(spec)   # 파생값(목표 전환율, 표본, 기간, 종료 기준) 재계산
+  → design.validate_design(spec)
+  → draft 저장 → 도구 결과(누락 항목, 계획, 검증 이슈)를 LLM에 반환
+  → finalize_design → ERROR가 없으면 CLI가 요약을 보여 주고 사용자 확인(y/N)
+  → status=designed, spec.json + design.md 저장
+```
+
+**분석 (`analyze`)**
+
+```text
+spec.json(designed) + CSV → data.load (인코딩·형식·컬럼 매핑) → data.check_quality (Q01~Q07)
+  → [품질 FAIL이 없으면] 지표별 검정 → ① 통계 결과
+  → SRM(V01)·계획 표본(V02) 검사 + CLI의 사용자 확인 질문(U01~U04) → ② 실험 타당성
+  → 판단 규칙(§6.7.3) → ③ 의사결정 가이드
+  → AnalysisResult → report.render_report (결정론적 섹션)
+  → [--no-llm이 아니고 키가 있으면] interpret: 해석 생성 → 판단 일치·숫자 금지 검사
+  → analysis.json + report.md 저장
+```
+
+### 1.3 LLM 경계
+
+| LLM이 할 수 있는 것 | LLM이 할 수 없는 것 |
+|---|---|
+| spec의 텍스트 필드(제목, 가설, 변형 설명, 지표 정의) 작성 | 계산 도구에 숫자 전달 (계산 도구는 인자가 없다) |
+| 지표 추천과 역할·유형 분류 | 파생값(목표 전환율, 표본 크기, 기간)과 분석 판단(통계 결과·실험 타당성·의사결정 가이드) 쓰기 |
+| 사용자 발화를 인용해 수치 기록 요청 | 인용 없이 수치 기록, 기본값(α·검정력 등) 변경 |
+| 다음에 호출할 도구 선택, 사용자에게 질문 | 사용자 확인 없이 설계 확정, 분석 시 사용자 확인 질문에 대신 답하기 |
+| 판단 범위 안에서 결과 해석·한계·다음 행동을 숫자 없이 작성 | 판단 변경, 해석에 숫자 쓰기, 원시 데이터 열람 |
+
+---
+
+## 2. 저장소 구조와 모듈 책임
+
+### 2.1 디렉터리 구조
+
+```text
+experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
+├── pyproject.toml            # uv 관리, 엔트리포인트 expcopilot
+├── uv.lock
+├── README.md / README.ko.md / LICENSE / CHANGELOG.md / CONTRIBUTING.md
+├── CLAUDE.md
+├── .github/workflows/ci.yml  # Ubuntu + Windows, ruff + pytest
+├── docs/
+│   ├── PROJECT_OVERVIEW.md
+│   └── IMPLEMENTATION_PLAN.md
+├── src/experiment_copilot/
+│   ├── __init__.py           # __version__
+│   ├── cli.py
+│   ├── config.py
+│   ├── models.py
+│   ├── stats.py
+│   ├── design.py
+│   ├── data.py
+│   ├── analysis.py
+│   ├── report.py
+│   ├── storage.py
+│   └── agent/
+│       ├── __init__.py
+│       ├── client.py
+│       ├── prompts.py
+│       ├── tools.py
+│       ├── design_agent.py
+│       └── interpret.py
+├── tests/
+│   ├── conftest.py
+│   ├── fakes.py              # FakeLLMClient: 스크립트된 응답 재생
+│   ├── golden/               # Markdown 스냅샷
+│   └── test_*.py
+└── examples/
+    ├── generate_data.py      # 고정 seed 합성 데이터 생성
+    └── signup-button/        # 예제 spec, CSV, 산출물
+```
+
+### 2.2 모듈 책임
+
+| 모듈 | 책임 | 하지 않는 것 |
+|---|---|---|
+| `cli.py` | Typer 명령 정의, 인자 파싱, Rich 출력, 사용자 확인 질문 입력 받기, 예외 → 메시지·종료 코드 변환 | 계산, 비즈니스 규칙 |
+| `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
+| `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
+| `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
+| `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙) | LLM 호출, 파일 저장 |
+| `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계 | 통계 검정 |
+| `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 사용자 확인 질문 정의, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
+| `report.py` | `design.md`·`report.md` 렌더링(Python 문자열 템플릿), 판단별 기본 다음 행동, 표현 규칙(§10.4) | 계산, LLM |
+| `storage.py` | 실험 디렉터리 경로, JSON·MD 읽기/쓰기, 입력 파일 SHA-256 | 데이터 해석 |
+| `agent/client.py` | OpenAI SDK 얇은 래퍼 `complete(messages, tools, tool_choice)`, 응답을 내부 타입으로 변환, API 오류 매핑 | 프로바이더 추상화 계층 |
+| `agent/prompts.py` | 설계·해석 시스템 프롬프트 문자열 | 로직 |
+| `agent/tools.py` | 도구 JSON Schema(Pydantic 모델에서 생성), 핸들러, evidence 검증(§5.3) | 대화 흐름 제어 |
+| `agent/design_agent.py` | 대화 루프, 반복 한도, draft 저장·재개, 확정 단계 연결 | 통계 계산 |
+| `agent/interpret.py` | 해석 호출, 출력 스키마 검증, 판단 일치·숫자 금지 검사(§5.6) | 판단 결정 |
+
+### 2.3 의존성 규칙
+
+1. `stats.py`는 프로젝트 모듈 중 `models.py`만 import한다.
+2. `openai`는 `agent/client.py`에서만 import한다.
+3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `storage`)은 `agent/`를 import하지 않는다.
+4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
+5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
+
+---
+
+## 3. 데이터 모델
+
+### 3.1 원칙
+
+- `spec.json`이 설계의 단일 진실 원천이다. `design.md`는 spec을 렌더링한 결과이며 직접 고치지 않는다.
+- 필드는 세 종류다.
+  - **입력값:** 출처(`Sourced`)를 함께 기록한다.
+  - **텍스트:** LLM이 제안하고 사용자가 확정 단계에서 검토한다.
+  - **파생값:** 코드가 계산하며 직접 수정하지 않는다. 입력이 바뀔 때마다 `design.recompute()`가 다시 계산하므로 spec 안에서 입력과 결과가 어긋날 수 없다.
+- `schema_version`으로 형식을 관리한다. v0.1은 마이그레이션 코드를 두지 않고, 버전이 다르면 명확한 오류를 낸다.
+
+### 3.2 ExperimentSpec
+
+아래는 구조를 보여 주는 의사 코드다. 필드명과 타입은 구현 시 이 구조를 따른다.
+
+```python
+class Source(StrEnum):
+    USER = "user"          # 사용자 발화(Agent) 또는 사용자가 작성한 값(CLI 옵션, 수동 spec)
+    DEFAULT = "default"    # config.py의 시스템 기본값
+
+class Sourced(BaseModel, Generic[T]):
+    value: T
+    source: Source
+    evidence: str | None   # USER: 사용자 발화 원문 인용 또는 "CLI --baseline" 등
+
+class Variant(BaseModel):
+    key: str               # CSV의 variant 값과 같아야 함 (예: "A", "B")
+    role: Literal["control", "treatment"]
+    description: str
+
+class Metric(BaseModel):
+    name: str              # 예: "signup" (영문 snake_case)
+    role: Literal["primary", "secondary", "guardrail"]
+    type: Literal["binary", "unsupported"]
+                           # binary = 사용자별 0/1, 분모는 실험 대상 사용자
+    definition: str        # 예: "가입 페이지 방문 사용자 중 가입을 완료한 사용자 비율"
+    desired_direction: Literal["increase", "decrease"]
+    column: str | None     # CSV 컬럼명. None이면 name과 같다고 본다
+    note: str | None       # unsupported 사유, 수동 확인 방법 등
+
+class Hypothesis(BaseModel):
+    change: str            # 무엇을 바꾸는가
+    population: str        # 실험 대상
+    exposure_trigger: str  # 언제부터 실험에 포함되는가 (예: 가입 페이지 첫 방문)
+    expected_effect: str
+    null_hypothesis: str
+    alternative_hypothesis: str   # v0.1은 양측
+
+class DesignInputs(BaseModel):
+    baseline_rate: Sourced[float] | None
+    mde: Sourced[float] | None
+    mde_type: Sourced[Literal["relative", "absolute"]] | None
+    alpha: Sourced[float]                   # 기본 0.05, source=default
+    power: Sourced[float]                   # 기본 0.80
+    treatment_share: Sourced[float]         # 기본 0.5
+    daily_eligible_users: Sourced[int] | None
+    traffic_fraction: Sourced[float]        # 기본 1.0
+
+class SampleSizePlan(BaseModel):            # 파생값 — recompute()만 쓴다
+    method: str            # "two-sided two-proportion z-test, unpooled variance"
+    p_control: float
+    p_treatment: float
+    absolute_effect: float
+    relative_effect: float
+    n_control: int
+    n_treatment: int
+    n_total: int
+    required_days: int | None               # daily_eligible_users가 없으면 None
+    recommended_days: int | None
+    stopping_rule: str
+    assumptions: list[str]
+    computed_with: str     # "experiment-copilot 0.1.0"
+
+class ValidationIssue(BaseModel):
+    code: str              # "D001" … (§7)
+    severity: Literal["error", "warning", "info"]
+    message: str
+    field: str | None
+
+class ExperimentSpec(BaseModel):
+    schema_version: Literal["0.1"]
+    id: str                # "20261024-signup-button"
+    title: str
+    status: Literal["draft", "designed"]
+    created_at: datetime
+    updated_at: datetime
+    confirmed_at: datetime | None
+    request: str           # 최초 사용자 요청 원문
+    hypothesis: Hypothesis | None
+    variants: list[Variant]
+    randomization_unit: Literal["user"] = "user"
+    metrics: list[Metric]
+    inputs: DesignInputs
+    plan: SampleSizePlan | None             # 파생
+    validation: list[ValidationIssue]       # 파생
+    open_questions: list[str]
+    assumptions: list[str]
+```
+
+### 3.3 분석 결과 모델
+
+```python
+class GroupStats(BaseModel):
+    variant: str
+    users: int
+    conversions: int
+    rate: float
+
+class MetricResult(BaseModel):              # ① 통계 결과 (§6.7.1)
+    metric: str
+    role: Literal["primary", "secondary", "guardrail"]
+    control: GroupStats
+    treatment: GroupStats
+    abs_diff: float
+    abs_ci: tuple[float, float]
+    rel_lift: float | None
+    rel_ci: tuple[float, float] | None
+    z: float | None
+    p_value: float | None
+    alpha: float
+    outcome: Literal["improvement", "degradation", "not_significant", "not_testable"]
+    worst_case_degradation: float | None    # Guardrail: 배제할 수 없는 최대 악화 폭 (§6.5)
+    method: str
+
+class SRMResult(BaseModel):
+    observed: dict[str, int]
+    expected_share: dict[str, float]
+    chi2: float
+    p_value: float
+    threshold: float
+    detected: bool
+
+class Check(BaseModel):                     # ② 실험 타당성의 확인 항목 (§6.7.2)
+    code: str              # "Q01"…"Q07", "V01", "V02", "U01"…"U05", "N01"…"N06"
+    kind: Literal["data", "user", "unverifiable"]
+    status: Literal["pass", "fail", "unknown", "skipped", "not_checked"]
+                           # data: pass / fail / skipped(집계형 입력)
+                           # user: pass(예) / fail(아니요) / unknown(모름)
+                           # unverifiable: 항상 not_checked
+    effect: Literal["none", "incomplete", "invalid"]   # 이 항목이 타당성 상태에 준 영향
+    message: str
+
+class Validity(BaseModel):
+    status: Literal["valid", "incomplete", "invalid"]  # 충족 / 미완료 / 무효
+    checks: list[Check]
+
+class Decision(BaseModel):                  # ③ 의사결정 가이드 (§6.7.3)
+    code: Literal["LAUNCH_CANDIDATE", "NO_CLEAR_BENEFIT", "DO_NOT_LAUNCH", "HOLD"]
+    reasons: list[str]
+    before_launch: list[str]                # LAUNCH_CANDIDATE일 때 "출시 전 확인 필요" 목록
+    next_actions: list[str]                 # §6.7.5 기본 다음 행동
+
+class Interpretation(BaseModel):            # LLM 출력 (§5.6 검사를 통과한 경우만 저장)
+    summary: str
+    interpretation: str
+    limitations: list[str]
+    next_actions: list[str]
+    model: str
+
+class AnalysisResult(BaseModel):
+    schema_version: Literal["0.1"]
+    spec_id: str
+    analyzed_at: datetime
+    tool_version: str
+    input: InputInfo       # path, sha256, format, encoding, rows
+    planned: dict[str, int]                 # spec의 계획 표본 (n_c, n_t)
+    srm: SRMResult | None                   # 품질 FAIL이면 None
+    metrics: list[MetricResult]             # 품질 FAIL이면 빈 목록
+    validity: Validity
+    decision: Decision
+    interpretation: Interpretation | None   # --no-llm이거나 검사 실패면 None
+```
+
+### 3.4 생명주기
+
+```text
+draft ──(ERROR 없음 + 사용자 확인)──► designed
+  ▲                                     │
+  └── design --spec 으로 이어서 진행      └── analyze (analysis.json, report.md 생성)
+```
+
+- `draft`: 설계 진행 중. Agent는 상태를 바꾸는 도구 호출마다 저장한다.
+- `designed`: 확정됨. `design` Agent의 확정 단계 또는 `validate --confirm`으로만 바뀐다.
+- `analyze`는 `designed` spec만 받는다. `draft`면 분석하지 않고 `validate --confirm`을 안내한다(D-25).
+
+### 3.5 저장 구조
+
+```text
+experiments/20261024-signup-button/
+├── spec.json        # 정본
+├── design.md        # spec 렌더링
+├── analysis.json    # 마지막 분석 결과 (다시 분석하면 덮어씀)
+└── report.md
+```
+
+- `id` = `YYYYMMDD-<slug>`. slug는 LLM이 제안하고 `^[a-z0-9-]{3,40}$`로 검증한다. `--name`으로 직접 지정할 수 있고, 검증에 실패하면 `experiment`를 쓴다. 같은 이름의 디렉터리가 있으면 `-2`, `-3`을 붙인다.
+- JSON은 UTF-8, 들여쓰기 2칸으로 저장한다.
+
+---
+
+## 4. CLI 인터페이스
+
+### 4.1 명령 요약
+
+| 명령 | LLM | 설명 |
+|---|---|---|
+| `expcopilot sample-size` | 불필요 | 표본 크기·기간 계산기 |
+| `expcopilot design [REQUEST]` | 필요 | 대화형 실험 설계 → `spec.json`, `design.md` |
+| `expcopilot validate SPEC` | 불필요 | 설계 검증·재계산, `--confirm`으로 확정 |
+| `expcopilot analyze DATA` | 선택 | 확정된 spec 기반 결과 분석 → `analysis.json`, `report.md` |
+| `expcopilot --version` | 불필요 | 버전 출력 |
+
+### 4.2 명령 상세
+
+**`sample-size`**
+
+```text
+expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000
+
+  --baseline FLOAT          [필수] 대조군 기준 전환율 (0~1, 예: 0.10)
+  --mde-rel FLOAT           상대 MDE (예: 0.10 = +10%)    ┐ 둘 중 하나 필수
+  --mde-abs FLOAT           절대 MDE (예: 0.01 = +1%p)    ┘ (--table이면 생략)
+  --alpha FLOAT             [기본 0.05]
+  --power FLOAT             [기본 0.80]
+  --treatment-share FLOAT   [기본 0.5] 처리군 배정 비율
+  --daily-users INT         하루 신규 대상 사용자 수 (주면 기간도 계산)
+  --traffic-fraction FLOAT  [기본 1.0] 대상 사용자 중 실험에 포함할 비율
+  --table                   MDE 후보별 표본·기간 표 출력 (§6.4)
+  --json                    JSON 출력
+```
+
+출력에는 입력값과 출처(사용자 지정/기본값), 목표 전환율(상대·절대 표현), 그룹별·전체 표본, 필요·권장 기간, 사용한 방법과 가정을 표시한다.
+
+**`design`**
+
+```text
+expcopilot design "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?"
+
+  REQUEST                   최초 요청 문장 (생략하면 입력 프롬프트)
+  --spec PATH               기존 draft spec에서 이어서 진행
+  --out DIR                 [기본 ./experiments]
+  --name SLUG               실험 id의 slug 지정
+  --model TEXT              [기본: 환경 변수 EXPCOPILOT_MODEL, 없으면 config 기본 모델]
+
+  대화 중 명령:  /show  현재 spec 요약 출력      /quit  draft 저장 후 종료
+```
+
+**`validate`**
+
+```text
+expcopilot validate experiments/20261024-signup-button/spec.json [--confirm] [--yes]
+
+  --confirm                 ERROR가 없으면 요약을 보여 주고 확인 후 status=designed로 확정,
+                            파생값을 다시 계산해 spec.json·design.md 저장
+  --yes                     확인 프롬프트 생략 (--confirm과 함께, 스크립트·테스트용)
+```
+
+`--confirm` 없이 실행하면 파일을 바꾸지 않고 검증 이슈와 재계산 결과만 출력한다.
+
+**`analyze`**
+
+```text
+expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.json
+
+  DATA                      결과 CSV 경로
+  --spec PATH               [필수] 확정된(status=designed) 설계서
+  --format [auto|user|aggregate]   [기본 auto] (aggregate는 Should)
+  --user-col TEXT           [기본 user_id]
+  --variant-col TEXT        [기본 variant]
+  --encoding TEXT           [기본: utf-8-sig → cp949 순서로 시도]
+  --no-input                사용자 확인 질문(§6.7.2 (b))을 묻지 않고 모두 "모름"으로 기록
+  --no-llm                  LLM 해석 생략
+  --out DIR                 [기본: spec이 있는 디렉터리]
+```
+
+- `draft` spec이면 분석하지 않고 종료 코드 1과 함께 `validate --confirm`을 안내한다.
+- 사용자 확인 질문은 CLI가 고정 문구로 묻는다(LLM을 쓰지 않는다). 표준 입력으로 답을 넘길 수 있다.
+- 품질 검사(Q)에서 FAIL이 나면 질문하지 않는다.
+
+### 4.3 환경 변수
+
+| 변수 | 용도 | 필요 시점 |
+|---|---|---|
+| `OPENAI_API_KEY` | OpenAI 인증 (SDK가 직접 읽음) | `design`, LLM 해석 |
+| `OPENAI_BASE_URL` | OpenAI 호환 엔드포인트 (SDK가 직접 읽음, best-effort) | 선택 |
+| `EXPCOPILOT_MODEL` | 사용할 모델 이름 | 선택. 기본 모델은 W2-3에서 tool calling을 지원하는 모델로 정해 `config.py`에 둔다 |
+
+`.env` 파일 자동 로딩은 하지 않는다(의존성 추가 없음).
+
+### 4.4 종료 코드
+
+| 코드 | 의미 |
+|---|---|
+| 0 | 명령 수행 완료. 경고가 있거나, 타당성이 무효이거나, 의사결정 가이드가 `HOLD`여도 리포트를 만들었다면 0 |
+| 1 | 입력·실행 오류로 산출물을 만들지 못함, `validate`에서 ERROR 이슈 발견, `draft` spec으로 `analyze` 실행 |
+| 2 | CLI 사용법 오류 (Typer 기본) |
+
+---
+
+## 5. LLM Agent
+
+### 5.1 설계 대화 루프 (`design_agent.py`)
+
+```text
+spec = 새 draft (기본값은 source=default) 또는 --spec으로 불러온 draft
+messages = [system_prompt, spec_요약(context), 사용자_최초_요청]
+
+for turn in 1..AGENT_MAX_TURNS:
+    for step in 1..AGENT_MAX_TOOL_CALLS_PER_TURN:
+        reply = client.complete(messages, tools=TOOLS)
+        if reply에 tool_calls가 있으면:
+            각 도구 실행 → 결과를 messages에 추가 → spec 변경 시 draft 저장
+            finalize가 승인되면 저장하고 종료
+            continue
+        reply.text를 출력 (사용자에게 하는 질문 또는 설명)
+        break
+    user_input = 입력 받기   # /show, /quit 처리
+    messages에 user_input 추가, 최신 spec 요약을 context로 갱신
+
+한도 초과 → draft 저장, "--spec으로 이어서 진행하세요" 안내 후 종료
+```
+
+- **spec이 상태다.** 대화 기록은 메모리에만 두고 저장하지 않는다. 이어서 진행할 때는 spec 요약을 context로 넣어 시작한다.
+- 확정은 LLM이 아니라 CLI가 한다. `finalize_design`이 ERROR 없이 통과하면 CLI가 설계 요약(입력값 ← 인용, 출처 표시)을 보여 주고 `y/N`을 묻는다. 사용자가 거절하면 그 사유를 사용자 메시지로 대화에 추가한다.
+
+### 5.2 도구
+
+도구는 5개로 제한한다. 상태를 바꾸는 도구는 실행 후 항상 `recompute → validate_design → draft 저장`을 거치고,
+결과로 `{ok, rejected, missing_inputs, plan, issues}`를 돌려준다. 그래서 LLM이 계산 도구 호출을 잊을 수 없다.
+
+| 도구 | 인자 | 동작 | 우선순위 |
+|---|---|---|---|
+| `update_experiment` | `title?`, `slug?`, `hypothesis?`, `variants?`, `open_questions?`, `assumptions?` | 텍스트 필드 갱신 | Must |
+| `set_metrics` | `metrics[]` (`name, role, type, definition, desired_direction, column?, note?`) | 지표 목록 교체 | Must |
+| `record_inputs` | `items[]` (`field, value, evidence`) | 수치·범주 입력 기록. 항목별 evidence 검증(§5.3) | Must |
+| `mde_tradeoff` | 없음 | 현재 baseline·트래픽으로 MDE 후보 표 계산(§6.4) | Should |
+| `finalize_design` | 없음 | 검증 후 ERROR가 없으면 CLI 확인 단계로 넘김 | Must |
+
+`record_inputs`의 `field`는 `baseline_rate, mde, mde_type, alpha, power, treatment_share, daily_eligible_users, traffic_fraction` 중 하나다.
+인자 스키마는 Pydantic 모델에서 생성하고, 받은 인자도 같은 모델로 검증한다.
+
+### 5.3 evidence 검증
+
+LLM이 사용자가 말하지 않은 숫자를 기록하지 못하게 하는 핵심 장치다.
+
+1. `evidence`는 이번 세션의 사용자 메시지 중 하나에 부분 문자열로 들어 있어야 한다(공백 정규화, 대소문자 무시 후 비교).
+2. 수치 필드는 evidence에서 숫자를 추출해(쉼표 제거, `천`·`만`·`k` 배수 해석) 값이 그중 하나와 같아야 한다. 비율 필드(`baseline_rate`, `mde`, `alpha`, `power`, `treatment_share`, `traffic_fraction`)는 숫자 뒤에 `%`나 `%p`가 붙어 있으면 그 수의 1/100과 같아도 된다.
+   - 예: `"전환율은 10% 정도고"` → `baseline_rate=0.10` 통과, `0.01` 거부
+   - 예: `"하루 방문자는 2,000명쯤"` → `daily_eligible_users=2000` 통과
+   - 예: `"2만 명"` → `20000` 통과
+3. 범주 필드(`mde_type`)는 규칙 1만 적용한다.
+4. 값 범위는 §7 D005와 같은 범위로 검사한다.
+5. 실패하면 거부 사유를 도구 결과로 돌려준다. LLM은 사용자에게 숫자로 다시 확인해야 한다.
+6. 기본값(`source=default`)은 시스템이 evidence 없이 설정한다. 기본값을 바꾸려면 사용자 발화 인용이 필요하다.
+
+**의도한 트레이드오프:** 사용자가 Agent의 제안에 "응"처럼 숫자 없이 동의하면 값이 기록되지 않는다. 명시성을 편의성보다 우선한다. 프롬프트는 사용자가 숫자로 답하도록 질문하게 한다.
+
+**한계:** 의미를 잘못 이해하는 경우(예: 전체 방문자를 신규 방문자로 착각)는 막지 못한다. 그래서 확정 전 요약에 `값 ← "인용"` 형태로 근거를 보여 주고 사용자가 검토한다.
+
+**적용 범위:** evidence 검증은 Agent 경로에만 적용한다. CLI 옵션이나 사람이 직접 작성한 spec의 값은 작성자가 책임진다(`source=user`, evidence는 `"CLI --baseline"` 등 또는 생략).
+
+### 5.4 설계 프롬프트 원칙
+
+- v0.1 지원 범위(두 그룹, 사용자 단위, 이항 Primary, 양측, 고정 표본)를 명시한다.
+- 숫자는 추정하거나 가정하지 않는다. "업계 평균" 같은 수치를 제시하지 않는다. 필요한 값은 묻고 `record_inputs`로 기록한다.
+- 한 번에 질문은 2개까지 한다.
+- MDE는 상대인지 절대인지 반드시 확인한다. 사용자가 MDE를 모르면 `mde_tradeoff`를 호출한다.
+- 트래픽은 "하루에 새로 들어오는 고유 대상 사용자 수"(D-12)인지 확인한다. 사용자가 "방문자", "PV"처럼 다른 기준으로 말하면 그대로 기록하지 않고 다시 묻는다.
+- 지표 정의는 "누구 중 몇 %가 무엇을 했는가"(분모 = 실험 대상 사용자) 형태로 쓴다. 이 형태가 아니면 `unsupported`로 분류하고 이유를 `note`에 쓴다.
+- 지원 범위 밖 요청(세 그룹 이상, 매출 평균을 Primary로 등)은 이유를 설명하고 대안(이진 대체 지표 등)을 제안한다.
+- 매 턴마다 시스템이 최신 spec 요약을 context로 넣는다.
+
+### 5.5 실패 처리
+
+| 상황 | 처리 |
+|---|---|
+| 도구 인자 검증 실패 | 오류 메시지를 도구 결과로 돌려줘 LLM이 고치게 한다. 연속 `AGENT_MAX_CONSECUTIVE_TOOL_ERRORS`(3)회 실패하면 사용자에게 알리고 다음 입력을 받는다 |
+| 턴·도구 호출 한도 초과 | draft 저장 후 종료, 이어서 진행하는 방법 안내 |
+| API 오류·네트워크 오류 | SDK 기본 재시도 후에도 실패하면 draft 저장, 오류 메시지 출력, 종료 코드 1 |
+| API 키 없음 | 시작 전에 확인하고, LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내 |
+| Ctrl+C | draft 저장 후 종료 |
+
+### 5.6 결과 해석 (`interpret.py`)
+
+- **입력:** `AnalysisResult`의 세 층 결과(집계 수치 포함), spec의 가설·지표 텍스트. 원시 데이터와 `user_id`는 넣지 않는다.
+- **출력:** 강제 함수 호출(`tool_choice`)로 구조화한다. 필드는 `decision_echo, validity_echo, summary, interpretation, limitations[], next_actions[]`이며 Pydantic으로 검증한다.
+- **판단 일치 검사:** `decision_echo`·`validity_echo`가 실제 코드와 다르면 출력을 버린다.
+- **숫자 금지 검사 (D-26):** 해석 텍스트에는 숫자(0–9)가 없어야 한다. 지표 이름과 variant key 안의 숫자만 예외다. 수치는 바로 위 결정론적 섹션에 이미 있으므로 해석은 의미·한계·다음 행동만 말한다. 한계: "세 배"처럼 글자로 쓴 수는 잡지 못한다.
+- **재시도:** 검사에 실패하면 `LLM_OUTPUT_MAX_RETRIES`(1)회 다시 요청하고, 그래도 실패하면 해석 섹션을 생략한다.
+- **프롬프트 원칙:** 판단 코드를 바꾸거나 강화하지 않는다. `HOLD`이면 결론을 말하지 않는다. 유의하지 않은 결과를 "효과 없음"이나 "안전함"으로 말하지 않는다. `LAUNCH_CANDIDATE`여도 출시를 단정하지 않는다.
+- **실패 시:** 해석 섹션 없이 리포트를 만들고 경고를 출력한다. 분석 자체는 실패로 처리하지 않는다.
+- 리포트에서 해석 섹션은 "AI 해석 (검토 필요)"로 표시하고, 판단·수치 섹션과 분리한다.
+
+---
+
+## 6. 통계 엔진 명세
+
+모든 함수는 `stats.py`의 순수 함수다. 입력은 기본 타입, 출력은 `models.py`의 결과 모델이다.
+
+### 6.1 표기
+
+| 기호 | 뜻 |
+|---|---|
+| p_c | 대조군 전환율 (설계: baseline, 분석: 관측값) |
+| p_t | 처리군 전환율 (설계: 목표값, 분석: 관측값) |
+| Δ | p_t − p_c |
+| r | 처리군 배정 비율 `treatment_share` |
+| k | r / (1 − r). n_t = k · n_c |
+| z_q | 표준정규분포의 q 분위수 |
+
+### 6.2 표본 크기
+
+```text
+목표 전환율:  p_t = p_c × (1 + mde)   (relative)
+              p_t = p_c + mde         (absolute)
+              0 < p_t < 1 이어야 한다 (아니면 D005 오류)
+
+n_c* = (z_{1−α/2} + z_{1−β})² · [ p_c(1−p_c) + p_t(1−p_t)/k ] / Δ²
+n_c  = ⌈ n_c* ⌉,   n_t = ⌈ k · n_c* ⌉,   n_total = n_c + n_t
+```
+
+- 가정: 독립 관측, 정규 근사, 양측 검정, 사용자 단위 이항 지표, 고정 표본, 비합동 분산(§6.5 검정과 같은 가정).
+- 기준값: p_c=0.10, 상대 MDE 10%, α=0.05, 검정력 0.80, 50:50 → **n_c = n_t = 14,749** (합동 분산 공식은 14,751).
+- 시그니처 예: `sample_size(p_control, mde, mde_type, alpha, power, treatment_share) -> SampleSize`
+
+### 6.3 기간
+
+```text
+daily_in_experiment = daily_eligible_users × traffic_fraction
+required_days       = ⌈ n_total / daily_in_experiment ⌉
+recommended_days    = max(MIN_DURATION_DAYS,
+                          ⌈ required_days / DURATION_ROUNDING_DAYS ⌉ × DURATION_ROUNDING_DAYS)
+```
+
+- `recommended_days > MAX_RECOMMENDED_DAYS`(56)이면 경고(D009)한다.
+- 가정(결과에 표시): `daily_eligible_users`는 하루에 새로 들어오는 고유 대상 사용자 수다. 재방문자가 많으면 실제 기간이 더 길어진다.
+- 종료 기준 문구: "두 그룹 모두 계획 표본(n_c, n_t)에 도달하고 권장 기간(recommended_days일)이 지난 뒤 한 번 분석한다. 중간 결과로 결론 내리지 않는다."
+
+### 6.4 MDE 트레이드오프 표
+
+- 후보: 상대 MDE ∈ `MDE_GRID_RELATIVE` = (0.02, 0.05, 0.10, 0.15, 0.20, 0.30). p_t ≥ 1인 행은 뺀다.
+- 열: 상대 MDE, 절대 MDE, p_t, n_c, n_t, required_days, recommended_days, 경고.
+- 후보 숫자는 config에 고정된 격자다. LLM이 고르지 않는다.
+
+### 6.5 결과 검정
+
+```text
+p̂ = x / n (그룹별)
+Δ̂  = p̂_t − p̂_c
+SE = √( p̂_c(1−p̂_c)/n_c + p̂_t(1−p̂_t)/n_t )
+z  = Δ̂ / SE,     p = 2 · (1 − Φ(|z|))
+(1−α) 신뢰구간:  Δ̂ ± z_{1−α/2} · SE
+
+상대 개선:  L̂ = p̂_t / p̂_c − 1
+SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
+신뢰구간:   exp( ln(p̂_t/p̂_c) ± z_{1−α/2} · SE_log ) − 1
+```
+
+- 신뢰수준은 1−α를 따른다(α=0.05 → 95%). 검정과 신뢰구간이 같은 SE를 쓰므로 "p < α ⇔ 신뢰구간이 0을 포함하지 않음"이 항상 성립한다.
+- 한쪽 그룹의 전환 수가 0이면 상대 개선 신뢰구간은 계산하지 않는다(`None`).
+- SE = 0(두 그룹 모두 0% 또는 100%)이면 검정할 수 없으므로 `z`, `p_value`는 `None`이고 outcome은 `not_testable`이다.
+- **근사 조건:** 각 그룹의 전환 수와 비전환 수가 모두 `MIN_CELL_COUNT`(10) 이상이어야 한다. 미충족이면 outcome은 `not_testable`이고, 다른 검정으로 대체하지 않는다(D-27).
+- **outcome:** §6.7.1 규칙으로 정한다. 방향은 `desired_direction` 기준이다. increase 지표에서 Δ̂ > 0, decrease 지표에서 Δ̂ < 0이면 improvement 쪽, 반대면 degradation 쪽이다.
+- **최대 악화 폭 (Guardrail):** 신뢰구간에서 악화 방향 끝값이다. increase 지표는 하한이 0보다 작을 때 그 값, decrease 지표는 상한이 0보다 클 때 그 값이다. 신뢰구간이 악화 쪽에 걸치지 않으면 `None`이다. "이만큼 나빠졌을 가능성을 배제할 수 없다"는 뜻으로만 표시한다.
+- 기준값(시나리오 B, Primary): A 1,480/14,800, B 1,640/14,760 → Δ̂ = +1.111%p, 95% CI (+0.411%p, +1.812%p), z = 3.109, p = 0.00188, 상대 개선 +11.1% (95% CI +4.0%, +18.7%).
+- 기준값(시나리오 B, Guardrail `had_error`, decrease): A 148/14,800, B 151/14,760 → Δ̂ = +0.023%p, 95% CI (−0.205%p, +0.251%p), p = 0.843 → `not_significant`, 최대 악화 폭 +0.251%p.
+- 기준값(중간 관측): A 900/9,000, B 1,000/9,000 → Δ̂ = +1.111%p, 95% CI (+0.214%p, +2.009%p), p = 0.0153.
+
+### 6.6 SRM 검사
+
+- 관측값: 그룹별 사용자 수. 품질 검사(Q01~Q07)를 모두 통과한 데이터에서만 계산하므로 제외되는 사용자는 없다.
+- 기대 비율: spec의 `treatment_share`.
+- 방법: 카이제곱 적합도 검정(자유도 1), `scipy.stats.chisquare`.
+- `p < SRM_P_THRESHOLD`(0.001)이면 SRM으로 판단한다. 확인 항목 V01이 실패하고 타당성은 무효가 된다(§6.7.2).
+- 기준값: 14,800 vs 14,760, 50:50 → χ² = 0.0541, p = 0.816 (통과).
+
+### 6.7 판단 구조
+
+분석 결과는 세 층으로 나눈다(D-22). 각 층은 앞 층의 결과로만 정해지고, 모두 코드가 결정한다. LLM은 어느 층도 바꿀 수 없다.
+
+```text
+① 통계 결과 (Statistical Result)    지표별: 효과 추정, 신뢰구간, p-value, outcome
+② 실험 타당성 (Experiment Validity)  실험 전체: 충족(valid) / 미완료(incomplete) / 무효(invalid) + 확인 항목 목록
+③ 의사결정 가이드 (Decision Guidance) LAUNCH_CANDIDATE / NO_CLEAR_BENEFIT / DO_NOT_LAUNCH / HOLD
+```
+
+기존 판정 코드 6개와 플래그 4개를 대체한다. 열거값은 outcome 4개, 타당성 3개, 의사결정 4개다.
+
+#### 6.7.1 통계 결과
+
+지표마다 §6.5 계산 결과로 `outcome`을 하나 정한다.
+
+| outcome | 조건 |
+|---|---|
+| `not_testable` | 근사 조건 미충족 또는 SE = 0 |
+| `improvement` | p < α이고 `desired_direction` 쪽으로 변화 |
+| `degradation` | p < α이고 반대 방향으로 변화 |
+| `not_significant` | 그 외 |
+
+- 통계 결과는 "데이터에서 무엇이 관측됐는가"만 말한다. 실험을 믿을 수 있는지, 출시해도 되는지는 말하지 않는다.
+- 리포트의 통계 결과 제목은 타당성에 따라 바뀐다.
+  - 충족: "분석 결과"
+  - 미완료: "중간 관측 결과 (참고용, 의사결정 근거 아님)"
+  - 무효: "신뢰할 수 없는 결과 (참고용)"
+  - 품질 검사 FAIL이면 통계 결과를 계산하지 않는다.
+- Secondary는 "탐색적, 다중 비교 보정 없음"으로 표시하고 판단에 쓰지 않는다.
+- `unsupported` 지표는 "v0.1 분석 미지원 — 수동 확인 필요"로 표시한다.
+
+#### 6.7.2 실험 타당성
+
+확인 항목을 **누가 확인했는지**에 따라 세 종류로 나눈다(D-23). 리포트도 이 구분대로 표시한다(§10.4).
+
+**(a) 데이터로 확인하는 항목:** CSV와 spec만으로 코드가 검사한다.
+
+| 코드 | 항목 | 실패 시 |
+|---|---|---|
+| Q01~Q07 | 데이터 품질 (§8.3) | 무효 |
+| V01 | SRM 없음 (§6.6) | 무효 |
+| V02 | 두 그룹 모두 계획 표본 이상 (실제 사용자 수 ≥ spec의 n_c, n_t) | 미완료 |
+
+**(b) 사용자 확인 항목:** CSV로는 알 수 없어서 `analyze`가 사용자에게 묻는다. 답은 "예 / 아니요 / 모름"이고, 검증이 아니라 **사용자 진술**로 기록한다.
+
+| 코드 | 질문 ("예" = 조건을 지킴) | 아니요 | 모름 |
+|---|---|---|---|
+| U01 | 실험을 권장 기간(spec의 recommended_days일, 없으면 최소 7일) 이상, 7일 단위로 운영했나요? | 무효 | 미완료 |
+| U02 | 계획 표본에 도달하기 전에 결과를 보고 실험을 멈추거나 결론을 내리지 않았나요? | 무효 | 미완료 |
+| U03 | 실험 중에 변형, 배정 비율, 실험 대상 조건을 바꾸지 않았나요? | 무효 | 미완료 |
+| U04 | CSV의 지표 값이 설계서의 지표 정의대로(노출 이후의 행동, 사용자 단위) 집계되었나요? | 무효 | 미완료 |
+| U05 | (집계형 입력만) 집계하기 전 원본에서 중복 사용자와 두 그룹에 동시 배정된 사용자가 없음을 확인했나요? | 무효 | 미완료 |
+
+- 질문은 고정 템플릿이며 LLM이 만들거나 대신 답하지 않는다.
+- 같은 질문을 `design.md`의 "분석 시 확인 항목"에 미리 적어, 실험 전에 준비하게 한다.
+- `--no-input`이거나 입력을 받을 수 없으면 모든 답을 "모름"으로 기록한다.
+
+**(c) v0.1에서 확인할 수 없는 항목:** 판단에 쓰지 않는다. 리포트의 "이 분석이 확인하지 못한 것"에 항상 표시한다.
+
+| 코드 | 항목 |
+|---|---|
+| N01 | 배정이 실제로 무작위였는지 (SRM은 비율만 확인한다) |
+| N02 | `user_id`가 실제 사람 단위로 고유한지 (기기·로그인 변경으로 한 사람이 여러 ID를 가질 수 있다) |
+| N03 | 그룹 간 간섭, 다른 실험과의 중첩 |
+| N04 | 노출 로깅이 정확한지 (실제로 변형을 본 사용자만 포함됐는지) |
+| N05 | 봇·내부 트래픽이 걸러졌는지 |
+| N06 | 일시적 반응(novelty), 계절성, 외부 이벤트의 영향 |
+
+**타당성 상태:** 무효에 해당하는 항목이 하나라도 있으면 `invalid`, 없고 미완료에 해당하는 항목이 있으면 `incomplete`, 모두 통과하면 `valid`다. (c) 항목은 상태에 영향을 주지 않는다.
+
+#### 6.7.3 의사결정 가이드
+
+위에서부터 처음 해당하는 규칙 하나로 정한다.
+
+| 순서 | 조건 | 코드 | 표시 문구 |
+|---|---|---|---|
+| 1 | 타당성 ≠ 충족, 또는 Primary outcome = `not_testable` | `HOLD` | 판단 보류 — 이 결과로 의사결정하지 않는다 |
+| 2 | Primary = `degradation`, 또는 binary Guardrail 중 하나라도 `degradation` | `DO_NOT_LAUNCH` | 출시 비권장 |
+| 3 | Primary = `improvement` | `LAUNCH_CANDIDATE` | 출시 검토 후보 — 최종 결정은 사용자 |
+| 4 | 그 외 (Primary = `not_significant`) | `NO_CLEAR_BENEFIT` | 개선 근거 없음 — 효과가 없다는 증명은 아니다 |
+
+불변 조건 (§9.5 테스트로 보장):
+
+- `LAUNCH_CANDIDATE` ⇒ 타당성 충족 ∧ Primary `improvement` ∧ Guardrail `degradation` 없음
+- 계획 표본 미달(V02 실패)이면 Primary 결과와 상관없이 `HOLD`
+- 사용자 확인 항목에 "모름"이 하나라도 있으면 `HOLD`
+- 어떤 판단도 "성공", "출시하라", "효과 입증" 같은 단정 표현으로 렌더링하지 않는다
+
+`NO_CLEAR_BENEFIT`의 근거: 신뢰구간 전체가 (−MDE_abs, +MDE_abs) 안이면 "MDE 이상의 효과가 있을 가능성은 낮다", 아니면 "효과가 없다는 증거가 아니다"를 넣는다.
+
+#### 6.7.4 Guardrail 해석 원칙
+
+- **유의하지 않음 ≠ 안전함.** 표본 크기는 Primary 기준이라 Guardrail에는 충분한 검정력이 없다. 리포트는 Guardrail마다 최대 악화 폭(§6.5)을 보여 주고, 그 폭을 받아들일 수 있는지는 사용자가 판단하게 한다.
+- **다중 비교:** Guardrail k개를 각각 α로 검정하면, 실제 차이가 없어도 하나 이상이 우연히 유의하게 나올 확률이 최대 k×α까지 커진다. v0.1은 보정하지 않는다. 악화를 놓치는 것보다 거짓 경보가 덜 위험하므로 출시 비권장 쪽으로 기우는 것을 택한다. 리포트에 k와 k×α를 표시한다. binary Guardrail이 `GUARDRAIL_WARN_COUNT`(3)개를 넘으면 설계 단계에서 경고한다(D015).
+- **검정할 수 없는 Guardrail**(근사 조건 미충족)과 **분석 미지원 Guardrail**(`unsupported`)은 `LAUNCH_CANDIDATE`의 "출시 전 확인 필요" 목록에 올린다.
+- 비열등성 검정은 후속 버전이다(§16).
+
+#### 6.7.5 기본 다음 행동
+
+`report.py`가 LLM 없이도 출력한다. 해당하는 행을 모두 보여 준다.
+
+| 상황 | 기본 다음 행동 |
+|---|---|
+| `HOLD` — 품질 검사 FAIL | 표시된 데이터 문제를 원본에서 고친 뒤 다시 분석한다 |
+| `HOLD` — SRM | 배정·로깅 로직을 점검한다. 이 결과는 쓰지 않는다 |
+| `HOLD` — 사용자 확인 "아니요" | 설계대로 실행되지 않은 실험이다. 재실험을 검토한다 |
+| `HOLD` — 계획 표본 미달 | 계획 표본까지 실험을 계속한다. 중간 결과로 결론 내리지 않는다(peeking) |
+| `HOLD` — 사용자 확인 "모름" | 해당 항목을 확인한 뒤 다시 분석한다 |
+| `HOLD` — Primary 검정 불가 | 표본이 작아 검정을 신뢰할 수 없다. 데이터가 더 필요하다 |
+| `HOLD` + 중간 관측에서 `degradation` | 요약에 악화 신호를 강조한다. 중간 결과는 거짓 경보일 수 있지만, 피해가 우려되면 실험 중단 여부는 사용자가 판단한다 |
+| `DO_NOT_LAUNCH` | 출시하지 않는다. 원인을 분석한다. Guardrail 악화가 원인이라면 트레이드오프를 감수할지 명시적으로 결정하고 기록한다 |
+| `LAUNCH_CANDIDATE` | "출시 전 확인 필요" 목록(Guardrail 최대 악화 폭, 검정 불가·미지원 Guardrail, 확인하지 못한 항목, 신뢰구간 하한의 비즈니스적 의미)을 검토한 뒤 사용자가 결정한다 |
+| `NO_CLEAR_BENEFIT` | 신뢰구간 범위를 확인한다. MDE보다 작은 효과는 감지하지 못했을 수 있다. 가설을 다시 검토한다 |
+
+### 6.8 상수 (`config.py`)
+
+임계값과 기본값은 이 표와 `config.py`에만 둔다. 코드에 숫자를 직접 쓰지 않는다.
+
+| 상수 | 값 | 용도 |
+|---|---|---|
+| `DEFAULT_ALPHA` | 0.05 | 유의수준 기본값 |
+| `DEFAULT_POWER` | 0.80 | 검정력 기본값 |
+| `DEFAULT_TREATMENT_SHARE` | 0.5 | 배정 비율 기본값 |
+| `DEFAULT_TRAFFIC_FRACTION` | 1.0 | 실험 포함 비율 기본값 |
+| `ALPHA_RANGE` | (0, 0.2] | 허용 범위 |
+| `POWER_RANGE` | [0.5, 0.99] | 허용 범위 |
+| `MIN_DURATION_DAYS` | 7 | 최소 권장 기간 |
+| `DURATION_ROUNDING_DAYS` | 7 | 기간 올림 단위 |
+| `MAX_RECOMMENDED_DAYS` | 56 | 이보다 길면 경고 |
+| `MDE_GRID_RELATIVE` | (0.02, 0.05, 0.10, 0.15, 0.20, 0.30) | MDE 트레이드오프 표 |
+| `SRM_P_THRESHOLD` | 0.001 | SRM 판정 기준 |
+| `MIN_CELL_COUNT` | 10 | 정규 근사 조건 |
+| `GUARDRAIL_WARN_COUNT` | 3 | binary Guardrail이 이보다 많으면 다중 비교 경고(D015) |
+| `AGENT_MAX_TURNS` | 30 | 설계 대화 최대 턴 |
+| `AGENT_MAX_TOOL_CALLS_PER_TURN` | 8 | 턴당 최대 도구 호출 |
+| `AGENT_MAX_CONSECUTIVE_TOOL_ERRORS` | 3 | 연속 도구 오류 허용 횟수 |
+| `LLM_OUTPUT_MAX_RETRIES` | 1 | LLM 해석이 검사(§5.6)에 실패했을 때 다시 요청하는 횟수 |
+
+---
+
+## 7. 설계 검증 규칙
+
+`design.validate_design(spec)`이 결정론적으로 검사한다. ERROR가 하나라도 있으면 확정할 수 없고 `validate`는 종료 코드 1을 낸다.
+
+| 코드 | 심각도 | 조건 |
+|---|---|---|
+| D001 | error | 변형이 control 1개 + treatment 1개가 아님 |
+| D002 | error | Primary 지표가 정확히 1개가 아님 |
+| D003 | error | Primary 지표의 `type`이 `binary`가 아님 |
+| D004 | error | 필수 입력 누락: `baseline_rate`, `mde`, `mde_type` |
+| D005 | error | 입력값 범위 위반: baseline ∈ (0,1), α ∈ `ALPHA_RANGE`, 검정력 ∈ `POWER_RANGE`, treatment_share ∈ (0,1), traffic_fraction ∈ (0,1], daily_eligible_users ≥ 1, p_t ∈ (0,1), mde > 0 |
+| D006 | error | 지표 이름 또는 variant key 중복 |
+| D007 | warning | `daily_eligible_users` 미입력 → 기간을 계산할 수 없음 |
+| D008 | info | 필요 기간이 최소 기간보다 짧아 권장 기간을 7일로 늘림 |
+| D009 | warning | 권장 기간 > `MAX_RECOMMENDED_DAYS` → MDE 또는 트래픽 재검토 권장 |
+| D010 | warning | Guardrail 지표 없음 |
+| D011 | warning | 가설 필드(`change`, `population`, `exposure_trigger`)가 비어 있음 |
+| D012 | info | `unsupported` 지표 있음 → 수동 확인 필요 |
+| D013 | info | α 또는 검정력이 기본값과 다름 |
+| D014 | info | treatment_share ≠ 0.5 → 같은 검정력에 필요한 총 표본이 늘어남 |
+| D015 | warning | binary Guardrail이 `GUARDRAIL_WARN_COUNT`개 초과 → 다중 비교로 거짓 경보가 늘어남(§6.7.4) |
+
+---
+
+## 8. 데이터 입력과 품질 검증
+
+### 8.1 입력 형식
+
+**사용자 단위 (정본):** 사용자 1명당 1행. 지표 컬럼 값은 `0/1` 또는 `true/false`(대소문자 무시).
+
+```csv
+user_id,variant,signup,clicked_button,had_error
+u00001,A,0,1,0
+u00002,B,1,1,0
+```
+
+**집계형 (Should):** 그룹당 1행. `users`는 그룹 사용자 수, 지표 컬럼은 전환한 사용자 수.
+
+```csv
+variant,users,signup,clicked_button,had_error
+A,14800,1480,5210,148
+B,14760,1640,5390,151
+```
+
+- 형식 판별(`--format auto`): `users` 컬럼이 있고 사용자 컬럼이 없으면 집계형, 그 외는 사용자 단위.
+- 지표 컬럼: spec의 `metric.column`(없으면 `metric.name`).
+
+### 8.2 로딩
+
+- 인코딩: `--encoding`이 없으면 `utf-8-sig`(BOM 처리)로 읽고, 실패하면 `cp949`로 다시 읽은 뒤 경고한다. 둘 다 실패하면 `--encoding`을 안내한다(한국어 Windows Excel의 CSV 저장 기본값 대응).
+- 모든 컬럼을 문자열로 읽은 뒤 명시적으로 변환한다. pandas의 타입 추론에 맡기지 않는다.
+- 입력 파일의 SHA-256, 행 수, 인코딩, 형식을 `AnalysisResult.input`에 기록한다.
+
+### 8.3 품질 검사
+
+| 코드 | 검사 | 결과 |
+|---|---|---|
+| Q01 | 필수 컬럼 존재 (사용자·그룹·지표 컬럼) | 없으면 FAIL |
+| Q02 | `user_id`·`variant`·지표 컬럼 결측 | 하나라도 있으면 FAIL (0으로 간주하지 않음) |
+| Q03 | spec에 없는 variant 값 | 있으면 FAIL |
+| Q04 | 지표 값이 이진값이 아님 | 있으면 FAIL |
+| Q05 | 같은 그룹 안에서 `user_id` 중복 | 있으면 FAIL. 이벤트 단위 데이터로 보이며 사용자 단위로 집계해야 한다고 안내 |
+| Q06 | 두 그룹에 모두 속한 `user_id` (교차 배정) | 1명이라도 있으면 FAIL(D-20). 자동으로 제외하지 않는다. 해당 사용자 수와 가능한 원인(배정 로직, ID 매핑, 로그 결합 오류)을 알리고 원본 수정을 안내한다. 예시 ID는 터미널에만 최대 5개 보여 주고 리포트에는 수만 적는다 |
+| Q07 | 사용자가 0명인 그룹 | FAIL |
+
+- 품질 검사 결과는 FAIL이거나 통과뿐이다. 경고로 넘어가는 항목은 없다.
+- 정규 근사 조건은 품질 검사가 아니라 통계 결과의 outcome(§6.7.1)에서 다룬다.
+- 집계형 입력에는 Q01, Q03, Q07과 "값이 0 이상 정수이고 전환 수 ≤ 사용자 수"(아니면 FAIL)를 적용한다. Q02, Q05, Q06은 `skipped`로 기록하고, 대신 사용자 확인 항목 U05를 묻는다(§6.7.2).
+
+---
+
+## 9. 테스트·검증 전략
+
+### 9.1 테스트 계층
+
+| 계층 | 대상 | 방법 | 실행 |
+|---|---|---|---|
+| 단위 | 모든 모듈 | pytest | 기본 |
+| 참조값 | `stats` | 손계산·공개 예시 기준값을 고정 (§6.2, §6.5, §6.6 기준값 포함) | 기본 |
+| 교차 검증 | `stats` | statsmodels·SciPy의 대응 함수와 비교 (예: 합동 분산 z-검정, 2×2 카이제곱, 검정력 함수) | 기본 |
+| 시뮬레이션 | `stats` | NumPy 벡터화 Monte Carlo, seed 고정: A/A 1종 오류율, 계획 표본에서의 검정력, 신뢰구간 포함률 | 기본 (수 초 이내) |
+| 성질 | `stats` | 단조성(MDE↓ → n↑, 검정력↑ → n↑, α↓ → n↑), 그룹 대칭성 | 기본 |
+| 경계 | `stats`, `data` | p=0/1, p_t ≥ 1, 전환 0건, SE=0, 빈 그룹, UTF-8 BOM, CP949 | 기본 |
+| Golden | `report` | 고정 입력 → Markdown 스냅샷 비교 | 기본 |
+| 판단 구조 | `analysis` | 판단표 전수 테스트와 시나리오 테스트 (§9.5) | 기본 |
+| 리포트 표현 | `report` | 사용자 진술·확인 불가 항목 표시 규칙, 단정 표현 금지 (§9.5, §10.4) | 기본 |
+| Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 | 기본 |
+| 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 | 기본 |
+| E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
+| 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행 | 수동 |
+
+### 9.2 허용 오차
+
+| 검사 | 기준 |
+|---|---|
+| 같은 가정의 독립 계산과 표본 크기 비교 | 정수 일치 (올림 차이 ±1명) |
+| 가정이 다른 방법(합동 분산 등)과 표본 크기 비교 | 상대 오차 2% 이내 |
+| A/A 시뮬레이션 1종 오류율 (20,000회) | \|관측 − α\| ≤ 0.01 |
+| 계획 표본 시뮬레이션 검정력 (20,000회) | \|관측 − 목표 검정력\| ≤ 0.015 |
+| 신뢰구간 포함률 (20,000회) | \|관측 − (1−α)\| ≤ 0.01 |
+| p-value·신뢰구간 경계값 비교 | 절대 오차 1e-9 (같은 공식), 1e-6 (다른 라이브러리) |
+
+교차 검증에 쓸 statsmodels 함수와 그 가정은 W1-3(표본 크기)과 W3-1(검정)에서 확인해 테스트 docstring에 적는다. 시뮬레이션 검사는 검정 함수가 생기는 W3-1에서 한다. 위 기준을 바꾸면 이 표를 먼저 고친다.
+
+### 9.3 테스트 원칙
+
+- 테스트는 네트워크에 접근하지 않는다. 실제 LLM 테스트는 `llm` 마커로 분리해 기본 실행에서 제외한다.
+- 무작위성이 있는 테스트는 seed를 고정한다.
+- 모든 통계 함수는 참조값 테스트와 교차 검증 또는 시뮬레이션 테스트를 하나 이상 가진다.
+- 버그를 고치면 회귀 테스트를 먼저 추가한다.
+- 재현성 테스트: 같은 입력과 같은 사용자 확인 답으로 `analyze --no-llm`을 두 번 실행하면 `analysis.json`이 타임스탬프를 빼고 같아야 한다.
+
+### 9.4 CI
+
+- GitHub Actions, `ubuntu-latest`와 `windows-latest`, Python 3.11.
+- 단계: `uv sync --locked` → `uv run ruff check` → `uv run ruff format --check` → `uv run pytest`.
+- W1-1에서 설정해 처음부터 Windows 호환성을 확인한다.
+- ruff는 `docs/`를 검사하지 않는다. 문서 안의 Python 코드 블록은 실행되지 않는 의사 코드다.
+
+### 9.5 판단 구조 테스트
+
+**판단표 전수 테스트:** 타당성(충족·미완료·무효) × Primary outcome(4) × Guardrail 상태(Guardrail 없음·악화 없음·악화 있음·검정 불가) = 48개 조합을 모두 만든다. 그리고 §6.7.3 규칙과 불변 조건이 맞는지 확인한다.
+
+**시나리오 테스트:** 고정 fixture CSV와 사용자 확인 답으로 실행한다.
+
+| ID | 상황 | 기대 결과 |
+|---|---|---|
+| S01 | 계획 표본 도달, 사용자 확인 모두 "예", Primary 유의한 개선, Guardrail 악화 없음 | `LAUNCH_CANDIDATE`. "악화가 없다는 증거가 아님" 문구와 최대 악화 폭 표시 |
+| S02 | 계획 표본 미달 + Primary p < α (§6.5 중간 관측 기준값) | `HOLD`. 통계 결과 제목이 "중간 관측 결과 (참고용, 의사결정 근거 아님)"이고 출시 관련 문구 없음 |
+| S03 | 계획 표본 미달 + Primary 유의하지 않음 | `HOLD` (`NO_CLEAR_BENEFIT`이 아님) |
+| S04 | 표본 경계: 두 그룹이 정확히 계획값 / 한 그룹이 1명 부족 | V02 통과 / V02 실패 → `HOLD` |
+| S05 | 교차 배정 사용자 1명 | Q06 FAIL → 무효, 통계 결과 미계산, `HOLD` |
+| S06 | SRM (계획 50:50, 실제 52:48 수준) | V01 실패 → 무효, `HOLD`, "신뢰할 수 없는 결과 (참고용)" 표시 |
+| S07 | `--no-input` (모든 답 "모름") + Primary 유의한 개선 | 미완료 → `HOLD` |
+| S08 | U03에 "아니요" | 무효 → `HOLD` |
+| S09 | Primary 유의한 개선 + Guardrail 유의한 악화 | `DO_NOT_LAUNCH` |
+| S10 | Primary 유의한 악화 | `DO_NOT_LAUNCH` |
+| S11 | Primary 유의하지 않음, 타당성 충족 | `NO_CLEAR_BENEFIT`. "효과가 없다는 증거가 아님" 또는 MDE 배제 문구 |
+| S12 | Primary 근사 조건 미충족 | `HOLD` |
+| S13 | 중간 관측 + Guardrail 유의한 악화 | `HOLD` + 요약에 악화 신호 경고 |
+| S14 | 집계형 입력 (Should, 구현할 때만) | Q02·Q05·Q06 `skipped`, U05 질문 추가 |
+
+**리포트 표현 테스트:**
+
+- 사용자 진술(U) 항목이 "확인됨/검증/통과" 표현과 함께 렌더링되지 않는다.
+- 확인 불가(N01~N06) 항목이 모든 리포트에 나타난다.
+- 템플릿 출력에 단정 표현(목록은 테스트에 정의)이 없다.
+
+**해석 테스트:** 숫자가 들어 있는 해석은 다시 요청하고, 그래도 숫자가 있으면 해석 섹션을 생략한다. `decision_echo` 또는 `validity_echo`가 다르면 생략한다.
+
+---
+
+## 10. 산출물 형식
+
+### 10.1 `design.md`
+
+1. 제목, 실험 id, 상태(draft/designed), 확정 일시
+2. 최초 요청 원문
+3. 가설: 변경 내용, 대상, 노출 시점, 기대 효과, H0/H1
+4. 변형(A/B) 설명
+5. 지표: 역할·유형·정의·바람직한 방향, v0.1 분석 지원 여부
+6. 설계 입력값: 값, 출처(사용자 인용 / 시스템 기본값)
+7. 표본 크기와 기간: 결과, 방법, 가정
+8. 종료 기준
+9. 분석 시 확인 항목: 데이터로 확인할 항목(V01·V02), 분석 때 사용자에게 물을 질문(U01~U04), v0.1이 확인하지 못하는 항목(N01~N06)
+10. 검증 결과 (D 코드별)
+11. 미결 질문, 가정 목록
+12. 재현 정보: 도구 버전, schema_version
+
+### 10.2 `report.md`
+
+1. 요약: 의사결정 가이드 문구, 타당성 상태, Primary 결과 한 줄 (템플릿)
+2. 실험 정보: spec 요약, 계획 표본, 종료 기준
+3. 실험 타당성
+   - 데이터로 확인한 항목 (Q01~Q07, V01, V02)
+   - 사용자 진술 (U 코드, "검증 아님" 표시)
+   - 이 분석이 확인하지 못한 것 (N01~N06, 항상 표시)
+4. 통계 결과: 제목은 §6.7.1 규칙을 따른다. Primary, Guardrail(최대 악화 폭, k와 k×α), Secondary("탐색적"), 분석 미지원 지표
+5. 의사결정 가이드: 코드와 표시 문구, 근거, (`LAUNCH_CANDIDATE`이면) 출시 전 확인 필요 목록
+6. 방법과 가정: 검정 방법, α, 양측, 신뢰수준, 공식 요약, 고정 표본 설계의 해석 제한
+7. AI 해석 (검토 필요): LLM 출력 (`--no-llm`이거나 검사에 실패하면 생략)
+8. 다음 행동: §6.7.5 기본 행동 + LLM 제안
+9. 재현 정보: 도구 버전, 입력 파일 SHA-256, spec 경로, 실행 명령, 사용자 확인 답과 시각
+
+### 10.3 렌더링 원칙
+
+- Python 문자열 템플릿으로 렌더링한다(Jinja 등 템플릿 엔진을 쓰지 않는다).
+- 숫자 서식은 한 곳(`report.py`)에서 정한다. 전환율은 소수 둘째 자리 %, 차이는 %p, p-value는 유효숫자 2자리(0.0001 미만은 `< 0.0001`).
+
+### 10.4 표현 규칙
+
+확인하지 않은 사실을 확인한 것처럼 쓰지 않는다(D-23). 문구는 O-2에 따라 구현하되 의미는 이 규칙을 따른다.
+
+| 대상 | 쓰는 표현 | 쓰지 않는 표현 |
+|---|---|---|
+| (a) 데이터로 확인한 항목 | 확인됨 / 통과 / 실패 | — |
+| (b) 사용자 확인 항목 | "사용자 진술: 예 / 아니요 / 모름" | 확인됨, 검증됨, 통과 |
+| (c) 확인 불가 항목 | "확인하지 못함" (모든 리포트에 표시) | 생략, 문제없음 |
+| 의사결정 가이드 | §6.7.3의 표시 문구만 | 성공, 출시하라, 효과 입증 등 단정 표현 |
+| 유의하지 않은 결과 | 개선 근거 없음, 효과가 없다는 증거는 아님 | 효과 없음, 안전함 |
+| 미완료·무효일 때의 통계 결과 | §6.7.1의 참고용 제목 | 결론, 최종 결과 |
+
+---
+
+## 11. 단계별 구현 순서
+
+앞 단계가 끝나야 뒤 단계가 의미를 가지도록 순서를 정했다. 기능마다 결정론적 부분을 먼저 만들고 LLM을 나중에 붙인다(설계: 5 → 6~8, 분석: 9~12 → 13).
+
+| 순서 | 작업 | 선행 조건 | 주차 |
+|---|---|---|---|
+| 1 | 저장소 골격, CLI 골격, CI | — | W1 |
+| 2 | `config.py`, `models.py`의 ExperimentSpec 관련 모델 | 1 | W1 |
+| 3 | `stats`: 표본 크기, 기간, MDE 표 | 2 | W1 |
+| 4 | `sample-size` 명령 | 3 | W1 |
+| 5 | `design.py`(recompute, validate) + `validate` 명령 + `design.md` 렌더링 | 3 | W2 |
+| 6 | `agent/client.py` + `tests/fakes.py` | 2 | W2 |
+| 7 | `agent/tools.py` + evidence 검증 | 5, 6 | W2 |
+| 8 | `agent/design_agent.py` + `design` 명령 + 설계 경로 E2E → **M1** | 7 | W2 |
+| 9 | `stats`: z-검정, 신뢰구간, SRM, 근사 조건 | 2 | W3 |
+| 10 | `models.py`의 분석 결과 모델, `data.py`: 로딩, 품질 검사 | 2 | W3 |
+| 11 | `analysis.py`: 통계 결과 → 실험 타당성 → 의사결정 가이드 | 9, 10 | W3 |
+| 12 | `report.md` 렌더링 | 11 | W3 |
+| 13 | `agent/interpret.py` | 6, 11 | W3 |
+| 14 | `analyze` 명령 (사용자 확인 질문 포함) | 12, 13 | W3 |
+| 15 | 전체 E2E, 안정화 | 8, 14 | W4 |
+| 16 | 예제, 문서, 릴리스 | 15 | W4 |
+
+---
+
+## 12. 4주 로드맵
+
+추정은 작업일(1일 ≈ 5~6시간) 기준이다(O-1). 우선순위는 §12.5 기준을 따른다. 끝낸 작업은 ID 옆에 ✅를 붙이고, 확인하지 못한 부분은 표 아래 진행 메모에 적는다.
+
+### 12.1 1주 차 — 프로젝트 구조, ExperimentSpec, 표본 크기 계산
+
+| ID | 작업 | 추정 | 우선순위 |
+|---|---|---|---|
+| W1-1 ✅ | uv 프로젝트(src 레이아웃), `pyproject.toml`(엔트리포인트 `expcopilot`), Typer 골격과 `--version`, ruff·pytest 설정, `.gitignore`, LICENSE(MIT, D-29), GitHub Actions CI(Ubuntu·Windows) | 0.5일 | Must |
+| W1-2 | `config.py` 상수(§6.8), `models.py`의 ExperimentSpec 관련 모델(§3.2), JSON 저장·로드 왕복 테스트 | 1일 | Must |
+| W1-3 | `stats`: 표본 크기·기간 + 참조값·교차 검증·성질 테스트 | 1.5일 | Must |
+| W1-4 | `stats`: MDE 트레이드오프 표 (§6.4) | 0.5일 | Should |
+| W1-5 | `sample-size` 명령: Rich 표, `--json` (`--table`은 W1-4와 함께) | 0.5일 | Must |
+| — | 버퍼. 남으면 W2-1 → W3-1 순서로 앞당긴다 | 1일 | |
+
+진행 메모:
+
+- W1-1 (2026-10-24): 로컬(Windows, Python 3.11.17)에서 `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest`가 통과했다. CI 설정은 작성했지만 GitHub 원격 저장소가 없어 아직 실행하지 않았다(아래 CI 완료 조건은 미확인).
+
+완료 조건:
+
+- [ ] `uv run expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000`이 그룹당 14,749명, 필요 15일, 권장 21일을 출력한다
+- [ ] §6.2 기준값을 재현하고, §9.2의 표본 크기 교차 검증 허용 오차를 만족한다
+- [ ] ExperimentSpec을 JSON으로 저장했다 불러오면 같은 객체가 된다
+- [ ] CI가 Ubuntu·Windows에서 통과한다
+
+### 12.2 2주 차 — 실험 설계 Agent, 지표 추천, 설계서 생성 (마일스톤 M1)
+
+| ID | 작업 | 추정 | 우선순위 |
+|---|---|---|---|
+| W2-1 | `design.py`: `recompute`, `validate_design`(§7) + `validate` 명령(`--confirm`, `--yes`) | 1일 | Must |
+| W2-2 | `report.py`: `design.md` 렌더링(분석 시 확인 항목 포함, §10.1) + golden 테스트 | 0.5일 | Must |
+| W2-3 | `agent/client.py`, `tests/fakes.py`, 기본 모델 결정, API 키 없음 처리 | 0.5일 | Must |
+| W2-4 | `agent/tools.py`: 도구 스키마·핸들러, evidence 검증(§5.3) + 테스트 | 1일 | Must (`mde_tradeoff`는 Should) |
+| W2-5 | `agent/design_agent.py`, `prompts.py`, `design` 명령: 루프, 한도, draft 저장·재개, 확정 단계 | 1일 | Must |
+| W2-6 | 실제 LLM으로 회원가입 시나리오 프롬프트 튜닝(`llm` 마커 테스트), 설계 경로 E2E, README 초안(설치와 설계 기능 사용법) | 1일 | Must |
+
+**M1 완료 조건 — 설계 기능만으로 사용할 수 있다.** 분석 기능 없이도 이 상태로 쓸 수 있어야 한다.
+
+- [ ] 새로 clone한 저장소에서 README 초안대로 `uv sync` 후 `sample-size`, `design`, `validate`가 동작한다
+- [ ] 실제 LLM으로 회원가입 시나리오가 확정까지 진행되어 `spec.json`, `design.md`가 생성된다 (수동, 대화 기록 보관)
+- [ ] `design.md` 하나로 실험을 실행할 수 있다: 가설, 지표 정의, 표본 크기·기간, 종료 기준, 분석 시 확인 항목이 모두 들어 있다
+- [ ] 스크립트 테스트가 통과한다: 누락 정보 → 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장
+- [ ] 설계 경로 E2E(`CliRunner` + `FakeLLMClient`): `design` → `validate --confirm --yes`
+- [ ] LLM 없이 직접 작성한 spec으로 `validate --confirm --yes`가 `design.md`를 만든다
+- [ ] 기본 테스트가 네트워크 없이 통과하고 CI가 통과한다
+- 이 시점에는 `analyze` 명령을 등록하지 않는다(미완성 명령을 노출하지 않음). README에 "분석 기능은 개발 중"이라고 적는다.
+
+### 12.3 3주 차 — CSV 검증, 통계 분석, 결과 리포트
+
+| ID | 작업 | 추정 | 우선순위 |
+|---|---|---|---|
+| W3-1 | `stats`: z-검정, 절대 차이 신뢰구간, SRM, 근사 조건 + 참조값·교차 검증·시뮬레이션(A/A 1종 오류율, 계획 표본 검정력, 신뢰구간 포함률) 테스트 | 1일 | Must |
+| W3-2 | `stats`: 상대 개선 신뢰구간 | 0.25일 | Should |
+| W3-3 | `data.py` 로딩: 인코딩, 형식 판별, 컬럼 매핑 | 0.5일 | Must (집계형은 Should) |
+| W3-4 | `data.py` 품질 검사 Q01~Q07(교차 배정 FAIL 포함), 그룹별 집계 | 1일 | Must |
+| W3-5 | `models.py` 분석 결과 모델(§3.3), `analysis.py`: 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), `analysis.json` | 1일 | Must |
+| W3-6 | `report.py`: `report.md`(§10.2), 표현 규칙(§10.4), 기본 다음 행동, golden 테스트 | 0.5일 | Must |
+| W3-7 | `agent/interpret.py`: 해석 호출, 판단 일치·숫자 금지 검사(§5.6) | 0.5일 | Must |
+| W3-8 | `analyze` 명령: 사용자 확인 질문, `--no-input`, `--no-llm` | 0.5일 | Must |
+
+완료 조건:
+
+- [ ] §6.5·§6.6 기준값을 재현하고, §9.2의 시뮬레이션 허용 오차를 만족한다
+- [ ] §9.5 판단표 전수 테스트와 시나리오 S01~S13이 통과한다 (S14는 집계형을 구현한 경우)
+- [ ] §9.5 리포트 표현 테스트와 해석 테스트가 통과한다
+- [ ] 같은 입력과 답으로 `analyze --no-llm`을 두 번 실행하면 `analysis.json`이 타임스탬프를 빼고 같다
+- [ ] API 키가 없거나 LLM 해석이 실패해도 리포트가 생성된다
+- [ ] UTF-8 BOM, CP949 CSV를 읽는다
+- [ ] LLM payload에 `user_id`와 원시 행이 없다
+
+### 12.4 4주 차 — E2E 테스트, 안정화, 오픈소스 공개
+
+| ID | 작업 | 추정 | 우선순위 |
+|---|---|---|---|
+| W4-1 | 전체 E2E 테스트(`CliRunner` + `FakeLLMClient`): `design` → `validate` → `analyze`(사용자 확인 답 포함) | 1일 | Must |
+| W4-2 | 안정화: API 키 없음, 네트워크 오류, 잘못된 파일·경로, Ctrl+C, 오류 메시지 품질, Windows 경로·인코딩 점검 | 1일 | Must |
+| W4-3 | `examples/`: 고정 seed 데이터 생성 스크립트, 시나리오별 CSV(개선, 효과 없음, 표본 미달, SRM, 교차 배정, Guardrail 악화), 예제 spec과 산출물 | 0.5일 | Must |
+| W4-4 | README(빠른 시작, LLM 없이 쓰기, 통계 방법과 한계), `README.ko.md`, CONTRIBUTING, CHANGELOG | 1일 | Must (`README.ko.md`는 Should) |
+| W4-5 | 새 환경 설치 검증(Windows·Linux, 가능하면 macOS), `v0.1.0` 태그, GitHub Release | 0.5일 | Must |
+| — | 버퍼 | 1일 | |
+
+완료 조건: §14.2 릴리스 완료 조건을 모두 만족한다.
+
+### 12.5 범위 조정 기준
+
+Must는 PROJECT_OVERVIEW.md §8.1의 **핵심 범위**를 구현 단위로 나눈 것이다. Must를 빼려면 기준 문서 변경 절차(PROJECT_OVERVIEW.md §0.2)가 필요하다.
+Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에서 조정할 수 있다.
+
+| 등급 | 주차 | 항목 |
+|---|---|---|
+| **Must** (빠지면 v0.1이 아님) | W1 | 저장소·CI, ExperimentSpec, 표본 크기·기간, `sample-size` |
+| | W2 | 설계 검증 규칙·`validate`, `design.md`, Agent 도구 4개(`update_experiment`, `set_metrics`, `record_inputs`, `finalize_design`), evidence 검증, `design` 명령, 설계 경로 E2E (M1) |
+| | W3 | z-검정·절대 차이 신뢰구간·SRM·근사 조건, 사용자 단위 CSV 로딩, 품질 검사 Q01~Q07, 판단 3층(사용자 확인 질문 포함), `report.md`와 표현 규칙, LLM 해석(판단 일치·숫자 금지 검사), `analyze`(`--no-input`, `--no-llm`) |
+| | W4 | 전체 E2E, 안정화, 예제, README, 릴리스 |
+| **Should** (일정이 밀리면 이 순서로 뺀다) | — | ① `README.ko.md` → ② 집계형 CSV(+U05) → ③ 상대 개선 신뢰구간 → ④ MDE 트레이드오프 표(+`mde_tradeoff` 도구, `--table`) |
+| **Could** (v0.1에 넣지 않음) | — | 사전 설계 없는 분석(D-25), PyPI 배포, spec 템플릿 생성 명령(`init`), 한국어 리포트 템플릿, 분석 실행 이력, 확정 후 spec 변경 감지(해시), CSV 타임스탬프 기반 기간 검증, 원인이 확인된 교차 배정 사용자 제외 옵션, 소표본 정확 검정, M1 시점 pre-release 태그 |
+
+**축소 대상이 아닌 것:** 통계 테스트(참조값·교차 검증·시뮬레이션), 품질 검사 Q01~Q07, SRM과 계획 표본 검사, 판단 3층과 불변 조건(§6.7.3), 리포트 표현 규칙(§10.4), evidence 검증, `--no-llm` 경로.
+
+**체크포인트**
+
+1. **1주 차 종료:** 표본 크기 테스트가 통과하지 않으면 Agent 작업을 시작하지 않는다. 2주 차 첫날을 통계 마무리에 쓴다.
+2. **2주 차 종료 (M1):** 실제 LLM 시나리오가 안정적이지 않으면 폴백한다. `design` 명령 인터페이스는 그대로 두고, 고정 순서 질문(위저드) + 가설·지표 제안용 LLM 1회 호출로 바꾼다. evidence 검증과 확정 단계는 유지한다. M1을 채운 뒤 3주 차를 시작한다.
+3. **3주 차 중간:** 일정이 밀리면 Should를 위 순서대로 뺀다.
+4. **4주 차 시작:** Must가 남아 있으면 버퍼를 쓴다. 그래도 부족하면 릴리스 날짜를 미루는 것이 기본이다. Must를 빼려면 PROJECT_OVERVIEW.md §0.2 절차를 거치며, 통계적 정확성과 데이터 품질 검증 항목은 빼지 않는다.
+
+---
+
+## 13. 기술적 위험과 대응
+
+| ID | 위험 | 가능성 | 영향 | 대응 | 조기 신호 |
+|---|---|---|---|---|---|
+| R1 | LLM이 숫자를 지어내거나 단위를 잘못 바꿈 | 높음 | 높음 | evidence 검증(§5.3), 인자 없는 계산 도구, 출처 표시, 사용자 확정 단계, 해석의 숫자 금지 검사(§5.6) | 스크립트 테스트에서 거부 누락 |
+| R2 | Agent 루프 불안정 (도구 반복 호출, 질문 누락, 흐름 이탈) | 중간 | 높음 | 도구 5개 제한, 반복 한도, spec을 상태로 사용, 자동 재계산, 스크립트 테스트, 위저드 폴백(§12.5) | W2-6에서 시나리오 완주율 저조 |
+| R3 | 통계 구현 오류 | 중간 | 매우 높음 | 참조값·교차 검증·시뮬레이션·성질 테스트(§9), 공식 문서화, 리포트에 방법 명시 | 허용 오차 초과 |
+| R4 | LLM 해석이 과장되거나 판단과 모순 | 중간 | 높음 | 판단은 코드가 결정(§6.7), `decision_echo`·`validity_echo` 검사, 판단·수치 섹션은 템플릿, "AI 해석 (검토 필요)" 표시 | 해석 폐기 비율 증가 |
+| R5 | OpenAI 의존 (비용, 키, 호환성) | 높음 | 중간 | LLM 없는 경로, `OPENAI_BASE_URL`, Fake 테스트, 지원 범위 명시 | 이슈에서 키 관련 문의 |
+| R6 | CSV 다양성 (인코딩, 컬럼명, 이벤트 단위 데이터) | 높음 | 중간 | 명시적 스키마, 매핑 옵션, 원인과 수정 방법을 알려 주는 오류, 예제 파일 | 실제 데이터로 시험 시 실패 |
+| R7 | 범위 확장 압력 (매출 지표, A/B/n 등) | 중간 | 중간 | Out of Scope 명시, `unsupported` 지표는 기록만, 새 요구는 §16에 적고 v0.1에 넣지 않음 | 작업 중 "이것도 하면 좋겠다" |
+| R8 | 일정 (1인, 투입 시간 불확실, 3주 차 버퍼 없음) | 중간 | 높음 | 기능마다 결정론적 부분 우선, M1 마일스톤, 체크포인트, Should를 버퍼로 사용, W1 버퍼로 W3-1 선행 | 주차 완료 조건 미달 |
+| R9 | 사용자의 통계 오해 (peeking, "유의하지 않음 = 효과 없음", "Guardrail 비유의 = 안전") | 높음 | 중간 | 판단 3층 분리, 표본 미달 시 `HOLD`, Guardrail 최대 악화 폭 표시, 신뢰구간과 MDE 비교 문구, 표현 규칙(§10.4) | 사용 테스트 피드백 |
+| R10 | Windows 호환 (경로, 인코딩, 콘솔) | 중간 | 중간 | `pathlib`, 명시적 인코딩, 1주 차부터 Windows CI | CI 실패 |
+| R11 | 개인정보 노출 | 낮음 | 높음 | LLM에 집계값만 전송, payload 검사 테스트, 교차 배정 예시 ID는 터미널에만 표시 | — |
+| R12 | 사용자 확인 질문에 확인 없이 "예"로 답함 | 중간 | 중간 | 답을 "사용자 진술"로만 기록하고 검증으로 표시하지 않음(§10.4), 질문을 구체적으로 작성, `design.md`에 미리 공개해 실험 전에 준비하게 함 | — |
+| R13 | 판단이 보수적이라 `HOLD`가 잦아 쓸모없게 느껴짐 | 중간 | 중간 | `HOLD` 이유와 해결 방법을 항목별로 안내(§6.7.5), 분석 조건을 `design.md`에 미리 공개, 통계 결과는 참고용으로 계속 제공 | 사용 테스트 피드백 |
+
+---
+
+## 14. 완료 조건
+
+### 14.1 모든 작업 공통
+
+- [ ] 해당 기능의 테스트를 추가했고 `uv run pytest`가 통과한다
+- [ ] `uv run ruff check`, `uv run ruff format --check`가 통과한다
+- [ ] 새 임계값·기본값은 `config.py`와 이 문서 §6.8에 함께 반영했다
+- [ ] 사용자에게 보이는 출력이 바뀌었다면 golden 파일 변경을 검토했다
+- [ ] 결정이 바뀌었다면 §0을 갱신했다
+- [ ] 구현이 계획과 달라진 부분을 이 문서에 반영했다
+- [ ] 해당 주차 체크박스(§12)를 갱신했다
+
+### 14.2 v0.1.0 릴리스
+
+- [ ] §12의 모든 주차 완료 조건(M1 포함)을 만족한다
+- [ ] PROJECT_OVERVIEW.md §9의 성공 기준을 만족한다. 자동 기준은 테스트로, 수동 기준은 이 체크리스트로 확인한다
+- [ ] CI가 Ubuntu·Windows에서 통과한다
+- [ ] (수동) 새 환경 1곳 이상에서 README 빠른 시작을 재현했다 (목표 5분, 걸린 시간 기록)
+- [ ] (수동) 실제 LLM으로 회원가입 시나리오를 설계부터 분석까지 1회 완주하고 결과를 보관했다
+- [ ] 예제 데이터와 예제 산출물이 저장소에 있다
+- [ ] README에 v0.1의 통계 가정과 한계(§0.1, PROJECT_OVERVIEW.md §8.3)를 적었다
+- [ ] LICENSE, CHANGELOG가 있고 버전이 `0.1.0`이다
+
+---
+
+## 15. 의존성
+
+W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 적는다.
+
+| 구분 | 패키지 | 용도 |
+|---|---|---|
+| 런타임 | `typer` (Rich 포함) | CLI, 표 출력 |
+| 런타임 | `pydantic` (v2) | 데이터 모델, 도구 스키마 |
+| 런타임 | `openai` | LLM 호출 |
+| 런타임 | `numpy`, `scipy` | 통계 계산 |
+| 런타임 | `pandas` | CSV 로딩·집계 |
+| 개발 | `pytest` | 테스트 |
+| 개발 | `ruff` | lint, format |
+| 개발 | `statsmodels` | 교차 검증 |
+
+추가하지 않는 것: 템플릿 엔진(Jinja 등), `python-dotenv`, LangChain·LangGraph, 웹 프레임워크, ORM·DB 드라이버, 속성 기반 테스트 라이브러리. 새 의존성이 필요하면 이 표와 §0을 먼저 고친다.
+
+---
+
+## 16. 후속 버전 후보
+
+v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1에 넣지 않는다.
+
+- 연속형 지표 (Welch t-검정), 비율 지표 (delta method)
+- A/B/n 테스트와 다중 비교 보정
+- 단측·비열등성 검정 (Guardrail용)
+- 순차 검정, CUPED, Bayesian A/B 테스트
+- 세그먼트 분석, 이질적 효과 분석
+- 세션·클러스터 단위 배정
+- OpenAI 외 LLM 공식 지원
+- 차트, HTML 리포트, 한국어 리포트 템플릿
+- 분석 실행 이력과 peeking 경고 강화
+- PyPI 배포, `init` 명령
+- 사전 설계 없는 사후 분석 (D-25)
+- 원인이 확인된 교차 배정 사용자 제외 옵션 (D-20)
+- CSV 타임스탬프 기반 실험 기간·일별 유입 검증 (U01을 데이터 확인으로 전환)
+- 소표본 정확 검정 (D-27)
+
+---
+
+## 17. 변경 이력
+
+결정·범위·일정·구조가 바뀐 경우만 적는다. 사소한 수정은 git 기록으로 충분하다.
+
+| 날짜 | 변경 |
+|---|---|
+| 2026-10-24 | 초안 작성 (D-01~D-18) |
+| 2026-10-24 | 문서 운영 규칙 추가, 문서 역할 분리(D-19), §12.5를 기준 문서의 핵심·확장 범위와 연결, §17 신설 |
+| 2026-10-24 | 사용자 리뷰 반영: 교차 배정 FAIL(D-20), 표본 미달 시 `HOLD`(D-21), 판단 3층 구조(D-22, §6.7 재작성), 종료 조건 검증 가능성 3분류(D-23), 로드맵 재조정과 M1(D-24, §11·§12), 사전 설계 없는 분석 제외(D-25), 해석 숫자 금지(D-26), Fisher 참고값 제거(D-27), 판단 구조 테스트(§9.5), 표현 규칙(§10.4), Must/Should/Could 재분류 |
+| 2026-10-24 | 프로젝트 이름 확정(D-28), O-4를 CLI 명령 이름으로 좁힘 |
+| 2026-10-24 | 라이선스 MIT 확정(D-29), O-3 해소 |
+| 2026-10-24 | 저작권자 표기(D-29), CLI 이름 `expcopilot`(D-30), Python 3.11(D-31) 확정, O-4·O-5 해소 |
+| 2026-10-24 | W1-1 완료(CI 미실행), 작업 완료 표시 규칙(✅와 진행 메모) 추가, ruff의 `docs/` 제외를 §9.4에 기록 |
