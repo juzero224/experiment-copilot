@@ -93,6 +93,8 @@
 | D-29 | 라이선스 (O-3) | MIT. 저작권자 표기는 `Experiment Copilot contributors` | 사용자 결정 (2026-10-24). 가장 단순하고 허용적이며, 1인 프로젝트라 특허 조항의 필요성이 낮다 |
 | D-30 | CLI 명령 이름 (O-4) | `expcopilot` | 사용자 결정 (2026-10-24). 짧게 입력할 수 있다 |
 | D-31 | Python 버전 (O-5) | 지원 최소 버전은 3.11(`requires-python = ">=3.11"`). 개발 환경도 `.python-version`으로 3.11에 고정해, 최소 버전에서 테스트한다 | 사용자 결정 (2026-10-24). 로컬에서 더 높은 버전으로만 개발하면 3.11에서 깨지는 코드를 놓칠 수 있다 |
+| D-32 | MDE를 적용하는 방향 (§6.2에 없던 부분) | 목표 전환율은 Primary 지표의 `desired_direction`을 따른다. increase면 `p_c×(1+MDE)`·`p_c+MDE`, decrease면 `p_c×(1−MDE)`·`p_c−MDE`. `sample-size` 명령에는 `--decrease` 옵션을 둔다 | 사용자 결정 (2026-10-24). 낮을수록 좋은 지표(오류율 등)에서 목표값과 표본이 지표 의미에 맞는다. 예: 기준 10%, 상대 10%에서 증가 14,749명, 감소 13,493명 |
+| D-33 | statsmodels 교차 검증의 적용 범위 | 가정이 다른 statsmodels(귀무가설 합동 분산)와의 "상대 오차 2% 이내" 비교는 배정 40~60%, 상대 MDE 10% 이하에서만 한다. 그 밖의 범위는 같은 가정의 독립 계산(참조값 정수 일치, 목표 검정력을 내는 최소 표본)으로 확인한다 | W1-3에서 측정한 두 공식의 차이: 40~60% 배정에서 상대 MDE 10%까지 최대 1.45%, 20%에서 3.1%, 30%에서 6.2%, 30:70 배정에서 2.4%. 구현 오류가 아니라 분산 가정의 차이이며, 우리 공식은 실제로 쓰는 비합동 분산 검정의 검정력을 맞춘다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -354,6 +356,8 @@ class ExperimentSpec(BaseModel):
     assumptions: list[str]
 ```
 
+`stats.py`의 결과 모델도 `models.py`에 둔다. `SampleSize`(방법, 목표 전환율, 효과, 그룹별·전체 표본, §6.2)와 `Duration`(일일 실험 유입, 필요·권장 일수, §6.3)이다. `design.recompute()`가 이 둘과 종료 기준·가정 문구로 `SampleSizePlan`을 만든다.
+
 ### 3.3 분석 결과 모델
 
 ```python
@@ -482,6 +486,7 @@ expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000
   --treatment-share FLOAT   [기본 0.5] 처리군 배정 비율
   --daily-users INT         하루 신규 대상 사용자 수 (주면 기간도 계산)
   --traffic-fraction FLOAT  [기본 1.0] 대상 사용자 중 실험에 포함할 비율
+  --decrease                MDE를 감소 방향으로 적용 (낮을수록 좋은 지표, D-32)
   --table                   MDE 후보별 표본·기간 표 출력 (§6.4)
   --json                    JSON 출력
 ```
@@ -668,8 +673,9 @@ LLM이 사용자가 말하지 않은 숫자를 기록하지 못하게 하는 핵
 ### 6.2 표본 크기
 
 ```text
-목표 전환율:  p_t = p_c × (1 + mde)   (relative)
-              p_t = p_c + mde         (absolute)
+목표 전환율 (Primary 지표의 desired_direction을 따른다, D-32):
+              increase:  p_t = p_c × (1 + mde) (relative),  p_t = p_c + mde (absolute)
+              decrease:  p_t = p_c × (1 − mde) (relative),  p_t = p_c − mde (absolute)
               0 < p_t < 1 이어야 한다 (아니면 D005 오류)
 
 n_c* = (z_{1−α/2} + z_{1−β})² · [ p_c(1−p_c) + p_t(1−p_t)/k ] / Δ²
@@ -678,7 +684,8 @@ n_c  = ⌈ n_c* ⌉,   n_t = ⌈ k · n_c* ⌉,   n_total = n_c + n_t
 
 - 가정: 독립 관측, 정규 근사, 양측 검정, 사용자 단위 이항 지표, 고정 표본, 비합동 분산(§6.5 검정과 같은 가정).
 - 기준값: p_c=0.10, 상대 MDE 10%, α=0.05, 검정력 0.80, 50:50 → **n_c = n_t = 14,749** (합동 분산 공식은 14,751).
-- 시그니처 예: `sample_size(p_control, mde, mde_type, alpha, power, treatment_share) -> SampleSize`
+- 기준값(감소 방향): p_c=0.10, 상대 MDE 10% 감소 → p_t=0.09, **n_c = n_t = 13,493**.
+- 시그니처: `sample_size(p_control, mde, mde_type, direction, alpha, power, treatment_share) -> SampleSize`, `target_rate(p_control, mde, mde_type, direction) -> float`. 수학적으로 불가능한 입력(확률이 (0,1) 밖, mde ≤ 0 등)은 `ValueError`를 낸다. 정책 범위(`ALPHA_RANGE` 등)는 §7이 검사한다.
 
 ### 6.3 기간
 
@@ -690,6 +697,8 @@ recommended_days    = max(MIN_DURATION_DAYS,
 ```
 
 - `recommended_days > MAX_RECOMMENDED_DAYS`(56)이면 경고(D009)한다.
+- 부동소수점 오차로 정확히 떨어지는 일수가 하루 늘지 않도록, `n_total / daily_in_experiment`를 소수 9자리에서 반올림한 뒤 올림한다(예: `290 / (100 × 0.29)`는 `10.000000000000002`로 계산된다).
+- 시그니처: `duration(n_total, daily_eligible_users, traffic_fraction) -> Duration`.
 - 가정(결과에 표시): `daily_eligible_users`는 하루에 새로 들어오는 고유 대상 사용자 수다. 재방문자가 많으면 실제 기간이 더 길어진다.
 - 종료 기준 문구: "두 그룹 모두 계획 표본(n_c, n_t)에 도달하고 권장 기간(recommended_days일)이 지난 뒤 한 번 분석한다. 중간 결과로 결론 내리지 않는다."
 
@@ -969,13 +978,13 @@ B,14760,1640,5390,151
 | 검사 | 기준 |
 |---|---|
 | 같은 가정의 독립 계산과 표본 크기 비교 | 정수 일치 (올림 차이 ±1명) |
-| 가정이 다른 방법(합동 분산 등)과 표본 크기 비교 | 상대 오차 2% 이내 |
+| 가정이 다른 방법(statsmodels, 귀무가설 합동 분산)과 표본 크기 비교 | 상대 오차 2% 이내. 배정 40~60%, 상대 MDE 10% 이하에서만 적용(D-33) |
 | A/A 시뮬레이션 1종 오류율 (20,000회) | \|관측 − α\| ≤ 0.01 |
 | 계획 표본 시뮬레이션 검정력 (20,000회) | \|관측 − 목표 검정력\| ≤ 0.015 |
 | 신뢰구간 포함률 (20,000회) | \|관측 − (1−α)\| ≤ 0.01 |
 | p-value·신뢰구간 경계값 비교 | 절대 오차 1e-9 (같은 공식), 1e-6 (다른 라이브러리) |
 
-교차 검증에 쓸 statsmodels 함수와 그 가정은 W1-3(표본 크기)과 W3-1(검정)에서 확인해 테스트 docstring에 적는다. 시뮬레이션 검사는 검정 함수가 생기는 W3-1에서 한다. 위 기준을 바꾸면 이 표를 먼저 고친다.
+교차 검증에 쓸 statsmodels 함수와 그 가정은 W1-3(표본 크기)과 W3-1(검정)에서 확인해 테스트 docstring에 적는다. W1-3: `samplesize_proportions_2indep_onetail`(귀무가설 합동 분산, 대립가설 비합동 분산). 시뮬레이션 검사는 검정 함수가 생기는 W3-1에서 한다. 위 기준을 바꾸면 이 표를 먼저 고친다.
 
 ### 9.3 테스트 원칙
 
@@ -1113,20 +1122,21 @@ B,14760,1640,5390,151
 |---|---|---|---|
 | W1-1 ✅ | uv 프로젝트(src 레이아웃), `pyproject.toml`(엔트리포인트 `expcopilot`), Typer 골격과 `--version`, ruff·pytest 설정, `.gitignore`, LICENSE(MIT, D-29), GitHub Actions CI(Ubuntu·Windows) | 0.5일 | Must |
 | W1-2 ✅ | `config.py` 상수(§6.8), `models.py`의 ExperimentSpec 관련 모델(§3.2), JSON 저장·로드 왕복 테스트 | 1일 | Must |
-| W1-3 | `stats`: 표본 크기·기간 + 참조값·교차 검증·성질 테스트 | 1.5일 | Must |
+| W1-3 ✅ | `stats`: 표본 크기·기간 + 참조값·교차 검증·성질 테스트 | 1.5일 | Must |
 | W1-4 | `stats`: MDE 트레이드오프 표 (§6.4) | 0.5일 | Should |
-| W1-5 | `sample-size` 명령: Rich 표, `--json` (`--table`은 W1-4와 함께) | 0.5일 | Must |
+| W1-5 | `sample-size` 명령: Rich 표, `--json`, `--decrease` (`--table`은 W1-4와 함께) | 0.5일 | Must |
 | — | 버퍼. 남으면 W2-1 → W3-1 순서로 앞당긴다 | 1일 | |
 
 진행 메모:
 
 - W1-1 (2026-10-24): 로컬(Windows, Python 3.11.17)에서 `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest`가 통과했다. 첫 CI 실행은 두 OS 모두 실패했다. 원인은 GitHub Actions에서 Typer가 Rich 색상 출력을 강제해, `--help` 테스트의 문자열 비교가 ANSI 코드에 막힌 것이다. 테스트가 ANSI 코드를 지우고 비교하도록 고쳤고, Node 20 지원 종료 경고에 따라 `actions/checkout@v5`, `astral-sh/setup-uv@v7`로 올렸다. 로컬에서 `GITHUB_ACTIONS=true`로 실패를 재현하고 수정 후 통과를 확인했다. 수정 후 CI(커밋 `2d68902`)는 Ubuntu·Windows 모두 통과했다(사용자가 Actions에서 확인).
-- W1-2 (2026-10-24): `config.py`(§6.8 상수 17개), `models.py`(§3.2 모델) 작성. 테스트: 한국어 텍스트를 포함한 spec의 UTF-8 JSON 파일 왕복, 기본값 출처, 알 수 없는 필드·다른 schema_version·시간대 없는 시각 거부, §6.8 표와 `config.py` 일치. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. 이 변경의 CI 결과는 아직 확인하지 않았다.
+- W1-2 (2026-10-24): `config.py`(§6.8 상수 17개), `models.py`(§3.2 모델) 작성. 테스트: 한국어 텍스트를 포함한 spec의 UTF-8 JSON 파일 왕복, 기본값 출처, 알 수 없는 필드·다른 schema_version·시간대 없는 시각 거부, §6.8 표와 `config.py` 일치. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. 이 변경의 CI(커밋 `e16498b`)는 통과했다(사용자가 Actions에서 확인).
+- W1-3 (2026-10-24): `stats.py`에 `target_rate`, `sample_size`, `duration` 작성. SciPy(런타임)와 statsmodels(개발) 추가. 테스트 113개: 참조값 6개 정수 일치(감소 방향, 30:70 배정, α 0.01·검정력 0.9 포함), 목표 검정력을 내는 최소 표본, statsmodels 교차 검증 72개 조합(D-33 범위), 단조성, 균등 배정 대칭, 잘못된 입력 거부, 기간 계산(부동소수점 경계 포함). 구현 중 MDE 방향(D-32)과 교차 검증 범위(D-33)를 정했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 완료 조건:
 
 - [ ] `uv run expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000`이 그룹당 14,749명, 필요 15일, 권장 21일을 출력한다
-- [ ] §6.2 기준값을 재현하고, §9.2의 표본 크기 교차 검증 허용 오차를 만족한다
+- [x] §6.2 기준값을 재현하고, §9.2의 표본 크기 교차 검증 허용 오차를 만족한다 (W1-3, `tests/test_stats_sample_size.py`)
 - [x] ExperimentSpec을 JSON으로 저장했다 불러오면 같은 객체가 된다 (W1-2, `tests/test_models.py`)
 - [x] CI가 Ubuntu·Windows에서 통과한다 (2026-10-24, 커밋 `2d68902`, 사용자가 Actions에서 확인)
 
@@ -1313,3 +1323,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | W1-1 완료(CI 미실행), 작업 완료 표시 규칙(✅와 진행 메모) 추가, ruff의 `docs/` 제외를 §9.4에 기록 |
 | 2026-10-24 | 첫 CI 실패 원인(GitHub Actions의 강제 색상 출력)과 조치를 W1 진행 메모에 기록, §9.3에 CLI 출력 테스트 원칙 추가, CI 액션을 Node 24 버전으로 갱신 |
 | 2026-10-24 | CI 통과 기록(W1), W1-2 완료, §3.1에 모델 규칙(타입만 검사, 알 수 없는 필드 거부, 시간대 필수) 추가, §9.1에 문서 일치 테스트 추가 |
+| 2026-10-24 | W1-3 완료. MDE 방향(D-32)과 statsmodels 교차 검증 범위(D-33) 결정, §6.2·§6.3·§4.2·§9.2·§3.2 갱신 |

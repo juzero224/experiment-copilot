@@ -77,6 +77,27 @@ class DesignInputs(_Model):
     )
 
 
+class SampleSize(_Model):
+    """Result of stats.sample_size() (§6.2)."""
+
+    method: str
+    p_control: float
+    p_treatment: float
+    absolute_effect: float  # p_treatment - p_control; negative for a decrease
+    relative_effect: float
+    n_control: int
+    n_treatment: int
+    n_total: int
+
+
+class Duration(_Model):
+    """Result of stats.duration() (§6.3)."""
+
+    daily_in_experiment: float
+    required_days: int
+    recommended_days: int
+
+
 class SampleSizePlan(_Model):
     """Derived values. Only design.recompute() writes these."""
 

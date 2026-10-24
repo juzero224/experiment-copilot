@@ -8,6 +8,7 @@ authors = [{ name = "juyeonglbox" }]
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.14.1",
+    "scipy>=1.17.1",
     "typer>=0.27.3",
 ]
 
@@ -38,4 +39,5 @@ markers = [
 dev = [
     "pytest>=9.1.1",
     "ruff>=0.17.2",
+    "statsmodels>=0.15.0",
 ]
