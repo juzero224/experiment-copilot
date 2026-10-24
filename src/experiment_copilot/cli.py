@@ -2,20 +2,33 @@
 
 import json
 import math
-from typing import Annotated, Literal
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Literal, NoReturn
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
 
-from experiment_copilot import __version__, config, report, stats
-from experiment_copilot.models import DesignInputs, Duration, MdeOption, SampleSize, Sourced
+from experiment_copilot import __version__, config, design, report, stats, storage
+from experiment_copilot.models import (
+    DesignInputs,
+    Duration,
+    ExperimentSpec,
+    MdeOption,
+    SampleSize,
+    SampleSizePlan,
+    Sourced,
+)
 
 app = typer.Typer(
     help="Design and analyze statistically sound A/B tests.",
     add_completion=False,
     no_args_is_help=True,
 )
+
+SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 
 
 def _show_version(value: bool) -> None:
@@ -115,23 +128,22 @@ def sample_size_command(
         traffic_fraction=(traffic_fraction, "--traffic-fraction"),
     )
     direction: Literal["increase", "decrease"] = "decrease" if decrease else "increase"
-    design = (inputs.alpha.value, inputs.power.value, inputs.treatment_share.value)
+    settings = (inputs.alpha.value, inputs.power.value, inputs.treatment_share.value)
 
     try:
         if table:
             options = stats.mde_tradeoff(
-                baseline, direction, *design, daily_users, inputs.traffic_fraction.value
+                baseline, direction, *settings, daily_users, inputs.traffic_fraction.value
             )
         else:
             size = stats.sample_size(
-                baseline, inputs.mde.value, inputs.mde_type.value, direction, *design
+                baseline, inputs.mde.value, inputs.mde_type.value, direction, *settings
             )
             days = None
             if daily_users is not None:
                 days = stats.duration(size.n_total, daily_users, inputs.traffic_fraction.value)
     except ValueError as error:
-        typer.echo(f"Error: {error}", err=True)
-        raise typer.Exit(1) from error
+        _fail(str(error))
 
     assumptions = [*stats.SAMPLE_SIZE_ASSUMPTIONS, stats.DURATION_ASSUMPTION]
     if as_json:
@@ -153,10 +165,92 @@ def sample_size_command(
     if table:
         _print_tradeoff(console, inputs, direction, options)
     else:
-        _print_sample_size(console, inputs, direction, size, days)
+        direction_source = "user (CLI --decrease)" if decrease else "default"
+        console.print(
+            _inputs_table(f"Sample size: {size.method}", inputs, direction, direction_source, size)
+        )
+        console.print(
+            _result_table(
+                size,
+                days.required_days if days else None,
+                days.recommended_days if days else None,
+                "pass --daily-users to estimate the duration",
+            )
+        )
+        if _exceeds_max_days(days):
+            console.print(
+                f"Warning: the recommended duration is over {config.MAX_RECOMMENDED_DAYS} days. "
+                "Consider a larger MDE or more traffic."
+            )
     console.print("Assumptions:")
     for assumption in assumptions:
         console.print(f"  - {assumption}")
+
+
+@app.command("validate")
+def validate_command(
+    spec_path: Annotated[Path, typer.Argument(help="Path to spec.json.")],
+    confirm: Annotated[
+        bool,
+        typer.Option("--confirm", help="Mark the design as confirmed and save spec.json."),
+    ] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Skip the confirmation prompt (with --confirm).")
+    ] = False,
+) -> None:
+    """Check a design and recompute its derived values; --confirm also saves it."""
+    if yes and not confirm:
+        raise typer.BadParameter("--yes only works together with --confirm.")
+
+    spec = design.recompute(_load_spec(spec_path))
+    console = Console()
+    _print_design(console, spec)
+
+    if any(issue.severity == "error" for issue in spec.validation):
+        if confirm:
+            console.print("Cannot confirm: fix the errors above first. No files were changed.")
+        raise typer.Exit(1)
+    if not confirm:
+        return
+
+    primary = design.primary_metric(spec)
+    console.print(
+        _inputs_table(
+            "Design inputs",
+            spec.inputs,
+            primary.desired_direction,
+            f"primary metric '{primary.name}'",
+            spec.plan,
+        )
+    )
+    if not yes and not typer.confirm("Confirm this design?", default=False):
+        console.print("Not confirmed. No files were changed.")
+        return
+
+    now = datetime.now(UTC)
+    confirmed = spec.model_copy(
+        update={"status": "designed", "confirmed_at": now, "updated_at": now}
+    )
+    storage.save_spec(confirmed, spec_path)
+    console.print(f"Confirmed. Saved {spec_path}.")
+
+
+def _fail(message: str) -> NoReturn:
+    typer.echo(f"Error: {message}", err=True)
+    raise typer.Exit(1)
+
+
+def _load_spec(path: Path) -> ExperimentSpec:
+    try:
+        return storage.load_spec(path)
+    except OSError as error:
+        _fail(f"Cannot read {path}: {error.strerror or error}")
+    except ValidationError as error:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in e['loc']) or 'file'}: {e['msg']}"
+            for e in error.errors()
+        )
+        _fail(f"{path} is not a valid spec. {problems}")
 
 
 def _require_between(
@@ -190,70 +284,108 @@ def _source(value: Sourced | None) -> str:
     return f"{value.source} ({value.evidence})" if value.evidence else str(value.source)
 
 
-def _print_sample_size(
-    console: Console,
+def _shown(value: Sourced | None, fmt) -> str:
+    return "-" if value is None else fmt(value.value)
+
+
+def _inputs_table(
+    title: str,
     inputs: DesignInputs,
     direction: str,
-    size: SampleSize,
-    days: Duration | None,
-) -> None:
-    mde = inputs.mde.value
-    mde_text = report.relative(mde) if inputs.mde_type.value == "relative" else report.points(mde)
-    daily = inputs.daily_eligible_users
-    target = (
-        f"{report.rate(size.p_treatment)} ({report.points(size.absolute_effect)}, "
-        f"{report.relative(size.relative_effect)})"
+    direction_source: str,
+    target: SampleSize | SampleSizePlan | None,
+) -> Table:
+    mde, mde_type = inputs.mde, inputs.mde_type
+    mde_format = report.relative if mde_type and mde_type.value == "relative" else report.points
+    table = Table(title=title, title_justify="left")
+    table.add_column("Input")
+    table.add_column("Value", justify="right")
+    table.add_column("Source")
+    table.add_row(
+        "Baseline rate", _shown(inputs.baseline_rate, report.rate), _source(inputs.baseline_rate)
     )
-
-    given = Table(title=f"Sample size: {size.method}", title_justify="left")
-    given.add_column("Input")
-    given.add_column("Value", justify="right")
-    given.add_column("Source")
-    given.add_row("Baseline rate", report.rate(size.p_control), _source(inputs.baseline_rate))
-    given.add_row(f"MDE ({inputs.mde_type.value})", mde_text, _source(inputs.mde))
-    given.add_row(
-        "Direction", direction, "user (CLI --decrease)" if direction == "decrease" else "default"
+    table.add_row(
+        f"MDE ({mde_type.value if mde_type else '?'})", _shown(mde, mde_format), _source(mde)
     )
-    given.add_row("Target rate", target, "derived")
-    given.add_row("Significance level", f"{inputs.alpha.value:g}", _source(inputs.alpha))
-    given.add_row("Power", report.rate(inputs.power.value), _source(inputs.power))
-    given.add_row(
+    table.add_row("Direction", direction, direction_source)
+    if target is not None:
+        table.add_row(
+            "Target rate",
+            f"{report.rate(target.p_treatment)} ({report.points(target.absolute_effect)}, "
+            f"{report.relative(target.relative_effect)})",
+            "derived",
+        )
+    table.add_row("Significance level", f"{inputs.alpha.value:g}", _source(inputs.alpha))
+    table.add_row("Power", report.rate(inputs.power.value), _source(inputs.power))
+    table.add_row(
         "Treatment share",
         report.rate(inputs.treatment_share.value),
         _source(inputs.treatment_share),
     )
-    given.add_row(
-        "Daily eligible users", report.count(daily.value) if daily else "-", _source(daily)
+    table.add_row(
+        "Daily eligible users",
+        _shown(inputs.daily_eligible_users, report.count),
+        _source(inputs.daily_eligible_users),
     )
-    given.add_row(
+    table.add_row(
         "Traffic fraction",
         report.rate(inputs.traffic_fraction.value),
         _source(inputs.traffic_fraction),
     )
-    console.print(given)
+    return table
 
-    result = Table(title="Result", title_justify="left")
-    result.add_column("Item")
-    result.add_column("Value", justify="right")
-    result.add_column("Note")
-    result.add_row("Control group", f"{report.count(size.n_control)} users", "")
-    result.add_row("Treatment group", f"{report.count(size.n_treatment)} users", "")
-    result.add_row("Total", f"{report.count(size.n_total)} users", "")
-    if days is None:
-        result.add_row("Duration", "-", "pass --daily-users to estimate the duration")
+
+def _result_table(
+    size: SampleSize | SampleSizePlan,
+    required_days: int | None,
+    recommended_days: int | None,
+    missing_days_note: str,
+) -> Table:
+    table = Table(title="Result", title_justify="left")
+    table.add_column("Item")
+    table.add_column("Value", justify="right")
+    table.add_column("Note")
+    table.add_row("Control group", f"{report.count(size.n_control)} users", "")
+    table.add_row("Treatment group", f"{report.count(size.n_treatment)} users", "")
+    table.add_row("Total", f"{report.count(size.n_total)} users", "")
+    if required_days is None:
+        table.add_row("Duration", "-", missing_days_note)
     else:
-        result.add_row("Required duration", f"{days.required_days} days", "")
-        result.add_row(
+        table.add_row("Required duration", f"{required_days} days", "")
+        table.add_row(
             "Recommended duration",
-            f"{days.recommended_days} days",
+            f"{recommended_days} days",
             f"whole weeks, at least {config.MIN_DURATION_DAYS} days",
         )
-    console.print(result)
-    if _exceeds_max_days(days):
+    return table
+
+
+def _print_design(console: Console, spec: ExperimentSpec) -> None:
+    console.print(f"{spec.title} ({spec.id}), status: {spec.status}")
+    plan = spec.plan
+    if plan is None:
+        console.print("Plan: not computed until the errors below are fixed.")
+    else:
         console.print(
-            f"Warning: the recommended duration is over {config.MAX_RECOMMENDED_DAYS} days. "
-            "Consider a larger MDE or more traffic."
+            _result_table(
+                plan,
+                plan.required_days,
+                plan.recommended_days,
+                "set inputs.daily_eligible_users to estimate the duration",
+            )
         )
+        console.print(f"Stopping rule: {plan.stopping_rule}")
+
+    if not spec.validation:
+        console.print("Validation: no issues.")
+        return
+    issues = Table(title="Validation", title_justify="left")
+    issues.add_column("Code")
+    issues.add_column("Severity")
+    issues.add_column("Message")
+    for issue in sorted(spec.validation, key=lambda i: (SEVERITY_ORDER[i.severity], i.code)):
+        issues.add_row(issue.code, issue.severity, issue.message)
+    console.print(issues)
 
 
 def _print_tradeoff(

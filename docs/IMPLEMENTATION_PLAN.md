@@ -234,7 +234,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
 | `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
-| `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙) | LLM 호출, 파일 저장 |
+| `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙), `primary_metric(spec)` | LLM 호출, 파일 저장 |
 | `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계 | 통계 검정 |
 | `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 사용자 확인 질문 정의, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
 | `report.py` | `design.md`·`report.md` 렌더링(Python 문자열 템플릿), 판단별 기본 다음 행동, 표현 규칙(§10.4) | 계산, LLM |
@@ -455,7 +455,7 @@ experiments/20261024-signup-button/
 ```
 
 - `id` = `YYYYMMDD-<slug>`. slug는 LLM이 제안하고 `^[a-z0-9-]{3,40}$`로 검증한다. `--name`으로 직접 지정할 수 있고, 검증에 실패하면 `experiment`를 쓴다. 같은 이름의 디렉터리가 있으면 `-2`, `-3`을 붙인다.
-- JSON은 UTF-8, 들여쓰기 2칸으로 저장한다.
+- JSON은 UTF-8, 들여쓰기 2칸, LF 줄바꿈으로 저장한다(OS가 달라도 파일 내용이 같다). `storage.load_spec`·`storage.save_spec`.
 
 ---
 
@@ -524,6 +524,12 @@ expcopilot validate experiments/20261024-signup-button/spec.json [--confirm] [--
 ```
 
 `--confirm` 없이 실행하면 파일을 바꾸지 않고 검증 이슈와 재계산 결과만 출력한다.
+
+- 출력: 계획(그룹별·전체 표본, 필요·권장 기간), 종료 기준, 검증 이슈(error → warning → info 순). 계획을 계산할 수 없으면 그 이유를 이슈로 보여 준다.
+- `--confirm`: ERROR가 없을 때만 입력값과 출처(사용자 인용 또는 default)를 보여 주고 확인을 묻는다. 거절하면 파일을 바꾸지 않고 종료 코드 0이다. 확정하면 `status=designed`, `confirmed_at`·`updated_at`을 현재 UTC로 바꾸고 재계산한 spec.json을 저장한다.
+- ERROR가 있으면 종료 코드 1이다. `--confirm`과 함께여도 파일을 바꾸지 않는다. `--yes`를 `--confirm` 없이 쓰면 사용법 오류(종료 코드 2)다.
+- 읽을 수 없거나 형식이 틀린 파일은 종료 코드 1이며, 문제가 된 필드 경로(예: `inputs.baseline`)를 알려 준다.
+- `design.md` 저장은 W2-2에서 `--confirm`에 붙인다.
 
 **`analyze`**
 
@@ -892,6 +898,10 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 
 `design.validate_design(spec)`이 결정론적으로 검사한다. ERROR가 하나라도 있으면 확정할 수 없고 `validate`는 종료 코드 1을 낸다.
 
+- `validate_design`은 spec에 들어 있는 `plan`을 믿지 않고 입력값에서 직접 계산한다. 손으로 고친 spec에 낡은 계산 결과가 남아 있어도 잘못 판정하지 않는다.
+- `design.recompute(spec)`는 `plan`과 `validation`만 다시 계산하는 순수 함수다(시각은 바꾸지 않는다). 계획은 D002~D005 오류가 없을 때만 계산한다. D001·D006은 표본 크기와 무관하므로 계획은 계산하되 확정은 막는다.
+- 메시지는 무엇이 문제이고 어떻게 고치는지를 함께 쓴다(예: D005 목표 전환율 → "Use a smaller MDE"). 문구는 O-2 제안대로 영어다.
+
 | 코드 | 심각도 | 조건 |
 |---|---|---|
 | D001 | error | 변형이 control 1개 + treatment 1개가 아님 |
@@ -1141,7 +1151,7 @@ B,14760,1640,5390,151
 - W1-2 (2026-10-24): `config.py`(§6.8 상수 17개), `models.py`(§3.2 모델) 작성. 테스트: 한국어 텍스트를 포함한 spec의 UTF-8 JSON 파일 왕복, 기본값 출처, 알 수 없는 필드·다른 schema_version·시간대 없는 시각 거부, §6.8 표와 `config.py` 일치. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. 이 변경의 CI(커밋 `e16498b`)는 통과했다(사용자가 Actions에서 확인).
 - W1-3 (2026-10-24): `stats.py`에 `target_rate`, `sample_size`, `duration` 작성. SciPy(런타임)와 statsmodels(개발) 추가. 테스트 113개: 참조값 6개 정수 일치(감소 방향, 30:70 배정, α 0.01·검정력 0.9 포함), 목표 검정력을 내는 최소 표본, statsmodels 교차 검증 72개 조합(D-33 범위), 단조성, 균등 배정 대칭, 잘못된 입력 거부, 기간 계산(부동소수점 경계 포함). 구현 중 MDE 방향(D-32)과 교차 검증 범위(D-33)를 정했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `1b2bd7d`)는 통과했다(사용자가 Actions에서 확인).
 - W1-4 (2026-10-24): `stats.mde_tradeoff`와 결과 모델 `MdeOption` 작성. 각 행은 `sample_size`·`duration`을 그대로 재사용한다. 테스트 10개: PROJECT_OVERVIEW.md §7.1 예시 표 6행과 정확히 일치(개요의 예시 수치를 코드로 확인), 후보가 config 격자에서 옴, 직접 호출과 같은 결과, 목표 전환율이 1 이상인 행 제외, 감소 방향, 기간 없음, 트래픽 비율 반영, 잘못된 기준값 거부. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `0d296b1`)는 통과했다(사용자가 Actions에서 확인).
-- W1-5 (2026-10-24): `sample-size` 명령(`--json`, `--decrease`, `--table` 포함)과 `report.py`의 숫자 형식 함수 작성, `rich`를 직접 의존성으로 명시. Typer 0.27에는 열린 구간 옵션이 없어 열린 구간은 명령 안에서 검사한다(§4.2). 테스트 17개: 완료 조건 명령의 출력, JSON 결과와 입력 출처, 명시한 기본값의 출처, 절대 MDE, 감소 방향, 기간 없음, 56일 초과 경고, `--table` 6행, 사용법 오류 8가지(종료 코드 2), 불가능한 목표 전환율(종료 코드 1). 실제 명령도 실행해 출력을 확인했다. 오류 문구는 계산 쪽 문장이라 W4-2에서 다듬는다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W1-5 (2026-10-24): `sample-size` 명령(`--json`, `--decrease`, `--table` 포함)과 `report.py`의 숫자 형식 함수 작성, `rich`를 직접 의존성으로 명시. Typer 0.27에는 열린 구간 옵션이 없어 열린 구간은 명령 안에서 검사한다(§4.2). 테스트 17개: 완료 조건 명령의 출력, JSON 결과와 입력 출처, 명시한 기본값의 출처, 절대 MDE, 감소 방향, 기간 없음, 56일 초과 경고, `--table` 6행, 사용법 오류 8가지(종료 코드 2), 불가능한 목표 전환율(종료 코드 1). 실제 명령도 실행해 출력을 확인했다. 오류 문구는 계산 쪽 문장이라 W4-2에서 다듬는다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `c557d5c`)는 통과했다(사용자가 Actions에서 확인).
 - **1주 차 작업(W1-1~W1-5)을 모두 마쳤다.** 완료 조건 4개를 모두 채웠다.
 
 완료 조건:
@@ -1155,12 +1165,16 @@ B,14760,1640,5390,151
 
 | ID | 작업 | 추정 | 우선순위 |
 |---|---|---|---|
-| W2-1 | `design.py`: `recompute`, `validate_design`(§7) + `validate` 명령(`--confirm`, `--yes`) | 1일 | Must |
+| W2-1 ✅ | `design.py`: `recompute`, `validate_design`(§7) + `validate` 명령(`--confirm`, `--yes`) | 1일 | Must |
 | W2-2 | `report.py`: `design.md` 렌더링(분석 시 확인 항목 포함, §10.1) + golden 테스트 | 0.5일 | Must |
 | W2-3 | `agent/client.py`, `tests/fakes.py`, 기본 모델 결정, API 키 없음 처리 | 0.5일 | Must |
 | W2-4 | `agent/tools.py`: 도구 스키마·핸들러, evidence 검증(§5.3) + 테스트 | 1일 | Must (`mde_tradeoff`는 Should) |
 | W2-5 | `agent/design_agent.py`, `prompts.py`, `design` 명령: 루프, 한도, draft 저장·재개, 확정 단계 | 1일 | Must |
 | W2-6 | 실제 LLM으로 회원가입 시나리오 프롬프트 튜닝(`llm` 마커 테스트), 설계 경로 E2E, README 초안(설치와 설계 기능 사용법) | 1일 | Must |
+
+진행 메모:
+
+- W2-1 (2026-10-24): `design.py`(`recompute`, `validate_design`, `primary_metric`), `storage.py`(spec 읽기·쓰기), `validate` 명령 작성. `sample-size`와 확정 전 요약이 같은 입력 표를 쓰도록 정리했다(동작 변화 없음). 테스트 48개: D001~D015 각 규칙과 심각도(28가지 상황, D015 경계 2개), 계획 계산 조건, 순수성·결정성, 낡은 plan 무시, 감소 방향, 기간 없음, 메시지의 수정 안내, `validate`의 읽기 전용 동작, ERROR 시 종료 코드 1, `--confirm` 확정·거절·차단, `--yes` 단독 사용, 읽을 수 없거나 형식이 틀린 파일, 알 수 없는 필드 이름 안내. LLM 없이 직접 작성한 spec을 `validate --confirm --yes`로 확정·저장하는 것까지 확인했다(`design.md`는 W2-2). 실제 명령도 실행해 출력과 저장 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 **M1 완료 조건 — 설계 기능만으로 사용할 수 있다.** 분석 기능 없이도 이 상태로 쓸 수 있어야 한다.
 
@@ -1338,3 +1352,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | W1-3 완료. MDE 방향(D-32)과 statsmodels 교차 검증 범위(D-33) 결정, §6.2·§6.3·§4.2·§9.2·§3.2 갱신 |
 | 2026-10-24 | W1-3 CI 통과 기록, W1-4 완료, §6.4에 시그니처·동작, §3.2에 `MdeOption` 추가 |
 | 2026-10-24 | W1-4 CI 통과 기록, W1-5 완료로 1주 차 마무리, §4.2에 `sample-size` 동작 규칙, §10.3에 형식 함수, §15에 `rich` 추가 |
+| 2026-10-24 | W1-5 CI 통과 기록, W2-1 완료, §4.2에 `validate` 동작, §7에 recompute·검증 원칙, §3.5에 저장 형식, §2.2에 `primary_metric` 추가 |
