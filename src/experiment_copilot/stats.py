@@ -14,6 +14,15 @@ from experiment_copilot import config
 from experiment_copilot.models import Duration, MdeOption, SampleSize
 
 SAMPLE_SIZE_METHOD = "two-sided two-proportion z-test, unpooled variance"
+SAMPLE_SIZE_ASSUMPTIONS = (
+    "Users are independent and randomly assigned.",
+    "The normal approximation to the binomial holds.",
+    "Fixed sample: analyze once, after both groups reach the planned size.",
+)
+DURATION_ASSUMPTION = (
+    "Daily eligible users means new unique users per day; "
+    "returning users make the real duration longer."
+)
 
 
 def target_rate(

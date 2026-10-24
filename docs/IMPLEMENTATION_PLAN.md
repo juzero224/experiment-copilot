@@ -493,6 +493,12 @@ expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000
 
 출력에는 입력값과 출처(사용자 지정/기본값), 목표 전환율(상대·절대 표현), 그룹별·전체 표본, 필요·권장 기간, 사용한 방법과 가정을 표시한다.
 
+- 출처: 명령줄에서 준 값은 `user`(evidence `CLI --옵션`), 생략한 값은 `default`다. 기본값과 같은 값을 직접 줘도 `user`다.
+- `--mde-rel`과 `--mde-abs`는 정확히 하나만 받는다. `--table`은 둘과 함께 쓸 수 없다.
+- 범위: `--power`는 `POWER_RANGE`, `--alpha`는 `ALPHA_RANGE`, 확률 옵션은 (0, 1), `--traffic-fraction`은 (0, 1], `--daily-users`는 1 이상이다. 벗어나면 사용법 오류(종료 코드 2)다. 목표 전환율이 (0, 1)을 벗어나면 입력 오류(종료 코드 1)다.
+- `--json` 출력의 키: `inputs`(DesignInputs, 출처 포함), `direction`, `assumptions`, 그리고 `sample_size`·`duration`·`exceeds_max_days` 또는 `--table`이면 `options`.
+- 콘솔 출력은 Windows 기본 인코딩에서도 깨지지 않도록 ASCII 문자만 쓴다.
+
 **`design`**
 
 ```text
@@ -1072,6 +1078,7 @@ B,14760,1640,5390,151
 
 - Python 문자열 템플릿으로 렌더링한다(Jinja 등 템플릿 엔진을 쓰지 않는다).
 - 숫자 서식은 한 곳(`report.py`)에서 정한다. 전환율은 소수 둘째 자리 %, 차이는 %p, p-value는 유효숫자 2자리(0.0001 미만은 `< 0.0001`).
+- W1-5에서 만든 형식 함수: `rate`(0.1 → `10.00%`), `points`(0.01 → `+1.00 pp`), `relative`(0.1 → `+10.0%`), `count`(14749 → `14,749`). 영어 출력(O-2 제안)이라 %p 대신 `pp`를 쓴다.
 
 ### 10.4 표현 규칙
 
@@ -1125,7 +1132,7 @@ B,14760,1640,5390,151
 | W1-2 ✅ | `config.py` 상수(§6.8), `models.py`의 ExperimentSpec 관련 모델(§3.2), JSON 저장·로드 왕복 테스트 | 1일 | Must |
 | W1-3 ✅ | `stats`: 표본 크기·기간 + 참조값·교차 검증·성질 테스트 | 1.5일 | Must |
 | W1-4 ✅ | `stats`: MDE 트레이드오프 표 (§6.4) | 0.5일 | Should |
-| W1-5 | `sample-size` 명령: Rich 표, `--json`, `--decrease` (`--table`은 W1-4와 함께) | 0.5일 | Must |
+| W1-5 ✅ | `sample-size` 명령: Rich 표, `--json`, `--decrease` (`--table`은 W1-4와 함께) | 0.5일 | Must |
 | — | 버퍼. 남으면 W2-1 → W3-1 순서로 앞당긴다 | 1일 | |
 
 진행 메모:
@@ -1133,11 +1140,13 @@ B,14760,1640,5390,151
 - W1-1 (2026-10-24): 로컬(Windows, Python 3.11.17)에서 `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest`가 통과했다. 첫 CI 실행은 두 OS 모두 실패했다. 원인은 GitHub Actions에서 Typer가 Rich 색상 출력을 강제해, `--help` 테스트의 문자열 비교가 ANSI 코드에 막힌 것이다. 테스트가 ANSI 코드를 지우고 비교하도록 고쳤고, Node 20 지원 종료 경고에 따라 `actions/checkout@v5`, `astral-sh/setup-uv@v7`로 올렸다. 로컬에서 `GITHUB_ACTIONS=true`로 실패를 재현하고 수정 후 통과를 확인했다. 수정 후 CI(커밋 `2d68902`)는 Ubuntu·Windows 모두 통과했다(사용자가 Actions에서 확인).
 - W1-2 (2026-10-24): `config.py`(§6.8 상수 17개), `models.py`(§3.2 모델) 작성. 테스트: 한국어 텍스트를 포함한 spec의 UTF-8 JSON 파일 왕복, 기본값 출처, 알 수 없는 필드·다른 schema_version·시간대 없는 시각 거부, §6.8 표와 `config.py` 일치. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. 이 변경의 CI(커밋 `e16498b`)는 통과했다(사용자가 Actions에서 확인).
 - W1-3 (2026-10-24): `stats.py`에 `target_rate`, `sample_size`, `duration` 작성. SciPy(런타임)와 statsmodels(개발) 추가. 테스트 113개: 참조값 6개 정수 일치(감소 방향, 30:70 배정, α 0.01·검정력 0.9 포함), 목표 검정력을 내는 최소 표본, statsmodels 교차 검증 72개 조합(D-33 범위), 단조성, 균등 배정 대칭, 잘못된 입력 거부, 기간 계산(부동소수점 경계 포함). 구현 중 MDE 방향(D-32)과 교차 검증 범위(D-33)를 정했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `1b2bd7d`)는 통과했다(사용자가 Actions에서 확인).
-- W1-4 (2026-10-24): `stats.mde_tradeoff`와 결과 모델 `MdeOption` 작성. 각 행은 `sample_size`·`duration`을 그대로 재사용한다. 테스트 10개: PROJECT_OVERVIEW.md §7.1 예시 표 6행과 정확히 일치(개요의 예시 수치를 코드로 확인), 후보가 config 격자에서 옴, 직접 호출과 같은 결과, 목표 전환율이 1 이상인 행 제외, 감소 방향, 기간 없음, 트래픽 비율 반영, 잘못된 기준값 거부. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W1-4 (2026-10-24): `stats.mde_tradeoff`와 결과 모델 `MdeOption` 작성. 각 행은 `sample_size`·`duration`을 그대로 재사용한다. 테스트 10개: PROJECT_OVERVIEW.md §7.1 예시 표 6행과 정확히 일치(개요의 예시 수치를 코드로 확인), 후보가 config 격자에서 옴, 직접 호출과 같은 결과, 목표 전환율이 1 이상인 행 제외, 감소 방향, 기간 없음, 트래픽 비율 반영, 잘못된 기준값 거부. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `0d296b1`)는 통과했다(사용자가 Actions에서 확인).
+- W1-5 (2026-10-24): `sample-size` 명령(`--json`, `--decrease`, `--table` 포함)과 `report.py`의 숫자 형식 함수 작성, `rich`를 직접 의존성으로 명시. Typer 0.27에는 열린 구간 옵션이 없어 열린 구간은 명령 안에서 검사한다(§4.2). 테스트 17개: 완료 조건 명령의 출력, JSON 결과와 입력 출처, 명시한 기본값의 출처, 절대 MDE, 감소 방향, 기간 없음, 56일 초과 경고, `--table` 6행, 사용법 오류 8가지(종료 코드 2), 불가능한 목표 전환율(종료 코드 1). 실제 명령도 실행해 출력을 확인했다. 오류 문구는 계산 쪽 문장이라 W4-2에서 다듬는다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- **1주 차 작업(W1-1~W1-5)을 모두 마쳤다.** 완료 조건 4개를 모두 채웠다.
 
 완료 조건:
 
-- [ ] `uv run expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000`이 그룹당 14,749명, 필요 15일, 권장 21일을 출력한다
+- [x] `uv run expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000`이 그룹당 14,749명, 필요 15일, 권장 21일을 출력한다 (W1-5, 실제 실행과 `tests/test_cli_sample_size.py`)
 - [x] §6.2 기준값을 재현하고, §9.2의 표본 크기 교차 검증 허용 오차를 만족한다 (W1-3, `tests/test_stats_sample_size.py`)
 - [x] ExperimentSpec을 JSON으로 저장했다 불러오면 같은 객체가 된다 (W1-2, `tests/test_models.py`)
 - [x] CI가 Ubuntu·Windows에서 통과한다 (2026-10-24, 커밋 `2d68902`, 사용자가 Actions에서 확인)
@@ -1276,7 +1285,8 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 
 | 구분 | 패키지 | 용도 |
 |---|---|---|
-| 런타임 | `typer` (Rich 포함) | CLI, 표 출력 |
+| 런타임 | `typer` | CLI (0.27부터 click에 의존하지 않는다) |
+| 런타임 | `rich` | 표 출력 (Typer와 함께 설치되지만 직접 쓰므로 명시) |
 | 런타임 | `pydantic` (v2) | 데이터 모델, 도구 스키마 |
 | 런타임 | `openai` | LLM 호출 |
 | 런타임 | `numpy`, `scipy` | 통계 계산 |
@@ -1327,3 +1337,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | CI 통과 기록(W1), W1-2 완료, §3.1에 모델 규칙(타입만 검사, 알 수 없는 필드 거부, 시간대 필수) 추가, §9.1에 문서 일치 테스트 추가 |
 | 2026-10-24 | W1-3 완료. MDE 방향(D-32)과 statsmodels 교차 검증 범위(D-33) 결정, §6.2·§6.3·§4.2·§9.2·§3.2 갱신 |
 | 2026-10-24 | W1-3 CI 통과 기록, W1-4 완료, §6.4에 시그니처·동작, §3.2에 `MdeOption` 추가 |
+| 2026-10-24 | W1-4 CI 통과 기록, W1-5 완료로 1주 차 마무리, §4.2에 `sample-size` 동작 규칙, §10.3에 형식 함수, §15에 `rich` 추가 |
