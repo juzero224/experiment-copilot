@@ -11,6 +11,11 @@ def load_spec(path: Path) -> ExperimentSpec:
 
 
 def save_spec(spec: ExperimentSpec, path: Path) -> None:
-    """Write spec.json as UTF-8 with 2-space indentation and LF line endings on every OS."""
+    """Write spec.json with 2-space indentation."""
+    save_text(path, spec.model_dump_json(indent=2) + "\n")
+
+
+def save_text(path: Path, text: str) -> None:
+    """Write a file as UTF-8 with LF line endings on every OS."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(spec.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(text, encoding="utf-8", newline="\n")

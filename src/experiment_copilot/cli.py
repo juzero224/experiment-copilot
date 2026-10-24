@@ -28,8 +28,6 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
-SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
-
 
 def _show_version(value: bool) -> None:
     if value:
@@ -192,7 +190,9 @@ def validate_command(
     spec_path: Annotated[Path, typer.Argument(help="Path to spec.json.")],
     confirm: Annotated[
         bool,
-        typer.Option("--confirm", help="Mark the design as confirmed and save spec.json."),
+        typer.Option(
+            "--confirm", help="Mark the design as confirmed; save spec.json and design.md."
+        ),
     ] = False,
     yes: Annotated[
         bool, typer.Option("--yes", help="Skip the confirmation prompt (with --confirm).")
@@ -231,8 +231,10 @@ def validate_command(
     confirmed = spec.model_copy(
         update={"status": "designed", "confirmed_at": now, "updated_at": now}
     )
+    design_path = spec_path.with_name("design.md")
     storage.save_spec(confirmed, spec_path)
-    console.print(f"Confirmed. Saved {spec_path}.")
+    storage.save_text(design_path, report.render_design(confirmed))
+    console.print(f"Confirmed. Saved {spec_path} and {design_path}.")
 
 
 def _fail(message: str) -> NoReturn:
@@ -383,7 +385,7 @@ def _print_design(console: Console, spec: ExperimentSpec) -> None:
     issues.add_column("Code")
     issues.add_column("Severity")
     issues.add_column("Message")
-    for issue in sorted(spec.validation, key=lambda i: (SEVERITY_ORDER[i.severity], i.code)):
+    for issue in sorted(spec.validation, key=lambda i: (report.SEVERITY_ORDER[i.severity], i.code)):
         issues.add_row(issue.code, issue.severity, issue.message)
     console.print(issues)
 

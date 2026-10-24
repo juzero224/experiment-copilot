@@ -37,6 +37,7 @@ def test_validate_reports_the_plan_without_changing_the_file(tmp_path, spec_data
     assert "21 days" in out
     assert "Validation: no issues." in out
     assert path.read_bytes() == before
+    assert not (tmp_path / "design.md").exists()
 
 
 def test_validate_exits_1_on_errors_and_lists_them(tmp_path, spec_data):
@@ -76,6 +77,13 @@ def test_confirm_with_yes_marks_the_spec_designed_and_saves_it(tmp_path, spec_da
     assert saved.request == spec_data["request"]  # Korean text survives the round trip
     assert b"\r\n" not in path.read_bytes()
 
+    design_md = (tmp_path / "design.md").read_text(encoding="utf-8")
+    assert design_md.startswith("# Experiment design: Signup button redesign")
+    assert "| Status | designed |" in design_md
+    assert "14,749 users" in design_md
+    assert "회원가입 버튼 디자인을 바꾸면" in design_md
+    assert b"\r\n" not in (tmp_path / "design.md").read_bytes()
+
 
 def test_confirm_shows_inputs_with_their_sources_before_asking(tmp_path, spec_data):
     path = write_spec(tmp_path, spec_data)
@@ -99,6 +107,7 @@ def test_declining_the_prompt_changes_nothing(tmp_path, spec_data):
     assert result.exit_code == 0, out
     assert "Not confirmed" in out
     assert path.read_bytes() == before
+    assert not (tmp_path / "design.md").exists()
 
 
 def test_confirm_is_refused_while_errors_remain(tmp_path, spec_data):
@@ -112,6 +121,7 @@ def test_confirm_is_refused_while_errors_remain(tmp_path, spec_data):
     assert "D003" in out
     assert "Cannot confirm" in out
     assert path.read_bytes() == before
+    assert not (tmp_path / "design.md").exists()
 
 
 def test_yes_without_confirm_is_a_usage_error(tmp_path, spec_data):

@@ -529,7 +529,7 @@ expcopilot validate experiments/20261024-signup-button/spec.json [--confirm] [--
 - `--confirm`: ERROR가 없을 때만 입력값과 출처(사용자 인용 또는 default)를 보여 주고 확인을 묻는다. 거절하면 파일을 바꾸지 않고 종료 코드 0이다. 확정하면 `status=designed`, `confirmed_at`·`updated_at`을 현재 UTC로 바꾸고 재계산한 spec.json을 저장한다.
 - ERROR가 있으면 종료 코드 1이다. `--confirm`과 함께여도 파일을 바꾸지 않는다. `--yes`를 `--confirm` 없이 쓰면 사용법 오류(종료 코드 2)다.
 - 읽을 수 없거나 형식이 틀린 파일은 종료 코드 1이며, 문제가 된 필드 경로(예: `inputs.baseline`)를 알려 준다.
-- `design.md` 저장은 W2-2에서 `--confirm`에 붙인다.
+- 확정하면 spec.json과 같은 폴더에 `design.md`(§10.1)도 저장한다. 읽기만 하거나, 거절하거나, ERROR가 있으면 만들지 않는다.
 
 **`analyze`**
 
@@ -808,6 +808,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | U05 | (집계형 입력만) 집계하기 전 원본에서 중복 사용자와 두 그룹에 동시 배정된 사용자가 없음을 확인했나요? | 무효 | 미완료 |
 
 - 질문은 고정 템플릿이며 LLM이 만들거나 대신 답하지 않는다.
+- (a)·(b)·(c) 문구의 정본은 `analysis.py`(영어, O-2)이며, `design.md`와 `analyze`가 같은 문구를 쓴다. 이 절의 표는 의미를 설명한다.
 - 같은 질문을 `design.md`의 "분석 시 확인 항목"에 미리 적어, 실험 전에 준비하게 한다.
 - `--no-input`이거나 입력을 받을 수 없으면 모든 답을 "모름"으로 기록한다.
 
@@ -981,7 +982,7 @@ B,14760,1640,5390,151
 | 시뮬레이션 | `stats` | NumPy 벡터화 Monte Carlo, seed 고정: A/A 1종 오류율, 계획 표본에서의 검정력, 신뢰구간 포함률 | 기본 (수 초 이내) |
 | 성질 | `stats` | 단조성(MDE↓ → n↑, 검정력↑ → n↑, α↓ → n↑), 그룹 대칭성 | 기본 |
 | 경계 | `stats`, `data` | p=0/1, p_t ≥ 1, 전환 0건, SE=0, 빈 그룹, UTF-8 BOM, CP949 | 기본 |
-| Golden | `report` | 고정 입력 → Markdown 스냅샷 비교 | 기본 |
+| Golden | `report` | 고정 입력 → Markdown 스냅샷 비교 (`tests/golden/`). 의도한 변경 뒤에는 `UPDATE_GOLDEN=1`로 다시 만들고, 차이를 검토한 뒤 변경과 함께 커밋한다 | 기본 |
 | 문서 일치 | `config` | §6.8 상수 표와 `config.py`의 이름·값 비교 (`tests/test_config.py`) | 기본 |
 | 판단 구조 | `analysis` | 판단표 전수 테스트와 시나리오 테스트 (§9.5) | 기본 |
 | 리포트 표현 | `report` | 사용자 진술·확인 불가 항목 표시 규칙, 단정 표현 금지 (§9.5, §10.4) | 기본 |
@@ -1064,10 +1065,14 @@ B,14760,1640,5390,151
 6. 설계 입력값: 값, 출처(사용자 인용 / 시스템 기본값)
 7. 표본 크기와 기간: 결과, 방법, 가정
 8. 종료 기준
-9. 분석 시 확인 항목: 데이터로 확인할 항목(V01·V02), 분석 때 사용자에게 물을 질문(U01~U04), v0.1이 확인하지 못하는 항목(N01~N06)
+9. 분석 시 확인 항목: 데이터로 확인할 항목(Q01~Q07, V01, V02), 분석 때 사용자에게 물을 질문(U01~U04), v0.1이 확인하지 못하는 항목(N01~N06)
 10. 검증 결과 (D 코드별)
 11. 미결 질문, 가정 목록
 12. 재현 정보: 도구 버전, schema_version
+
+- `report.render_design(spec)`가 만든다. spec만으로 결정되는 순수 함수이며, 도구 버전도 실행 중인 버전이 아니라 spec의 `plan.computed_with`를 쓴다.
+- 사용자 텍스트의 `|`와 줄바꿈은 표가 깨지지 않게 바꾼다. 문구는 O-2 제안대로 영어다.
+- 집계형 입력용 질문 U05는 집계형 CSV(Should)를 구현할 때 추가한다.
 
 ### 10.2 `report.md`
 
@@ -1166,7 +1171,7 @@ B,14760,1640,5390,151
 | ID | 작업 | 추정 | 우선순위 |
 |---|---|---|---|
 | W2-1 ✅ | `design.py`: `recompute`, `validate_design`(§7) + `validate` 명령(`--confirm`, `--yes`) | 1일 | Must |
-| W2-2 | `report.py`: `design.md` 렌더링(분석 시 확인 항목 포함, §10.1) + golden 테스트 | 0.5일 | Must |
+| W2-2 ✅ | `report.py`: `design.md` 렌더링(분석 시 확인 항목 포함, §10.1) + golden 테스트 | 0.5일 | Must |
 | W2-3 | `agent/client.py`, `tests/fakes.py`, 기본 모델 결정, API 키 없음 처리 | 0.5일 | Must |
 | W2-4 | `agent/tools.py`: 도구 스키마·핸들러, evidence 검증(§5.3) + 테스트 | 1일 | Must (`mde_tradeoff`는 Should) |
 | W2-5 | `agent/design_agent.py`, `prompts.py`, `design` 명령: 루프, 한도, draft 저장·재개, 확정 단계 | 1일 | Must |
@@ -1174,16 +1179,17 @@ B,14760,1640,5390,151
 
 진행 메모:
 
-- W2-1 (2026-10-24): `design.py`(`recompute`, `validate_design`, `primary_metric`), `storage.py`(spec 읽기·쓰기), `validate` 명령 작성. `sample-size`와 확정 전 요약이 같은 입력 표를 쓰도록 정리했다(동작 변화 없음). 테스트 48개: D001~D015 각 규칙과 심각도(28가지 상황, D015 경계 2개), 계획 계산 조건, 순수성·결정성, 낡은 plan 무시, 감소 방향, 기간 없음, 메시지의 수정 안내, `validate`의 읽기 전용 동작, ERROR 시 종료 코드 1, `--confirm` 확정·거절·차단, `--yes` 단독 사용, 읽을 수 없거나 형식이 틀린 파일, 알 수 없는 필드 이름 안내. LLM 없이 직접 작성한 spec을 `validate --confirm --yes`로 확정·저장하는 것까지 확인했다(`design.md`는 W2-2). 실제 명령도 실행해 출력과 저장 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W2-1 (2026-10-24): `design.py`(`recompute`, `validate_design`, `primary_metric`), `storage.py`(spec 읽기·쓰기), `validate` 명령 작성. `sample-size`와 확정 전 요약이 같은 입력 표를 쓰도록 정리했다(동작 변화 없음). 테스트 48개: D001~D015 각 규칙과 심각도(28가지 상황, D015 경계 2개), 계획 계산 조건, 순수성·결정성, 낡은 plan 무시, 감소 방향, 기간 없음, 메시지의 수정 안내, `validate`의 읽기 전용 동작, ERROR 시 종료 코드 1, `--confirm` 확정·거절·차단, `--yes` 단독 사용, 읽을 수 없거나 형식이 틀린 파일, 알 수 없는 필드 이름 안내. LLM 없이 직접 작성한 spec을 `validate --confirm --yes`로 확정·저장하는 것까지 확인했다(`design.md`는 W2-2). 실제 명령도 실행해 출력과 저장 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `7ed794b`)는 통과했다(사용자가 Actions에서 확인).
+- W2-2 (2026-10-24): `report.render_design`과 분석 시 확인 항목 문구(`analysis.py`의 Q01~Q07·V01·V02, U01~U04, N01~N06) 작성, `validate --confirm`이 `design.md`도 저장하도록 연결. golden 파일(`tests/golden/design_signup.md`)은 생성 후 직접 검토했다. 검토 중 통계 가정 목록의 제목을 "Statistical assumptions"로 바꿔 아래쪽 설계 가정 섹션과 구분했다. 테스트 7개 추가와 `validate` 테스트 보강: golden 일치, 섹션 순서, 확인 항목 전부 포함, 오류가 있는 draft, 기간 없음, 표 깨짐 방지, 결정성, 확정 시에만 design.md 생성. 실제 명령도 실행해 생성된 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 **M1 완료 조건 — 설계 기능만으로 사용할 수 있다.** 분석 기능 없이도 이 상태로 쓸 수 있어야 한다.
 
 - [ ] 새로 clone한 저장소에서 README 초안대로 `uv sync` 후 `sample-size`, `design`, `validate`가 동작한다
 - [ ] 실제 LLM으로 회원가입 시나리오가 확정까지 진행되어 `spec.json`, `design.md`가 생성된다 (수동, 대화 기록 보관)
-- [ ] `design.md` 하나로 실험을 실행할 수 있다: 가설, 지표 정의, 표본 크기·기간, 종료 기준, 분석 시 확인 항목이 모두 들어 있다
+- [x] `design.md` 하나로 실험을 실행할 수 있다: 가설, 지표 정의, 표본 크기·기간, 종료 기준, 분석 시 확인 항목이 모두 들어 있다 (W2-2, golden 파일 검토와 섹션 순서 테스트)
 - [ ] 스크립트 테스트가 통과한다: 누락 정보 → 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장
 - [ ] 설계 경로 E2E(`CliRunner` + `FakeLLMClient`): `design` → `validate --confirm --yes`
-- [ ] LLM 없이 직접 작성한 spec으로 `validate --confirm --yes`가 `design.md`를 만든다
+- [x] LLM 없이 직접 작성한 spec으로 `validate --confirm --yes`가 `design.md`를 만든다 (W2-2, `tests/test_cli_validate.py`와 실제 실행)
 - [ ] 기본 테스트가 네트워크 없이 통과하고 CI가 통과한다
 - 이 시점에는 `analyze` 명령을 등록하지 않는다(미완성 명령을 노출하지 않음). README에 "분석 기능은 개발 중"이라고 적는다.
 
@@ -1353,3 +1359,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | W1-3 CI 통과 기록, W1-4 완료, §6.4에 시그니처·동작, §3.2에 `MdeOption` 추가 |
 | 2026-10-24 | W1-4 CI 통과 기록, W1-5 완료로 1주 차 마무리, §4.2에 `sample-size` 동작 규칙, §10.3에 형식 함수, §15에 `rich` 추가 |
 | 2026-10-24 | W1-5 CI 통과 기록, W2-1 완료, §4.2에 `validate` 동작, §7에 recompute·검증 원칙, §3.5에 저장 형식, §2.2에 `primary_metric` 추가 |
+| 2026-10-24 | W2-1 CI 통과 기록, W2-2 완료(M1 조건 2개 충족), §10.1 렌더링 규칙, §6.7.2 문구 정본 위치, §9.1 golden 갱신 절차, §4.2 design.md 저장 |
