@@ -263,6 +263,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
   - **텍스트:** LLM이 제안하고 사용자가 확정 단계에서 검토한다.
   - **파생값:** 코드가 계산하며 직접 수정하지 않는다. 입력이 바뀔 때마다 `design.recompute()`가 다시 계산하므로 spec 안에서 입력과 결과가 어긋날 수 없다.
 - `schema_version`으로 형식을 관리한다. v0.1은 마이그레이션 코드를 두지 않고, 버전이 다르면 명확한 오류를 낸다.
+- 모델은 타입만 검사한다. 값의 범위는 §7 설계 검증이 이슈로 보고한다. 그래서 직접 작성한 spec에 잘못된 값이 있어도 불러와서 무엇이 잘못됐는지 설명할 수 있다.
+- 모든 모델은 알 수 없는 필드를 거부한다(직접 작성한 spec의 오타 발견). 시각은 시간대가 있는 값만 받는다.
 
 ### 3.2 ExperimentSpec
 
@@ -954,6 +956,7 @@ B,14760,1640,5390,151
 | 성질 | `stats` | 단조성(MDE↓ → n↑, 검정력↑ → n↑, α↓ → n↑), 그룹 대칭성 | 기본 |
 | 경계 | `stats`, `data` | p=0/1, p_t ≥ 1, 전환 0건, SE=0, 빈 그룹, UTF-8 BOM, CP949 | 기본 |
 | Golden | `report` | 고정 입력 → Markdown 스냅샷 비교 | 기본 |
+| 문서 일치 | `config` | §6.8 상수 표와 `config.py`의 이름·값 비교 (`tests/test_config.py`) | 기본 |
 | 판단 구조 | `analysis` | 판단표 전수 테스트와 시나리오 테스트 (§9.5) | 기본 |
 | 리포트 표현 | `report` | 사용자 진술·확인 불가 항목 표시 규칙, 단정 표현 금지 (§9.5, §10.4) | 기본 |
 | Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 | 기본 |
@@ -1109,7 +1112,7 @@ B,14760,1640,5390,151
 | ID | 작업 | 추정 | 우선순위 |
 |---|---|---|---|
 | W1-1 ✅ | uv 프로젝트(src 레이아웃), `pyproject.toml`(엔트리포인트 `expcopilot`), Typer 골격과 `--version`, ruff·pytest 설정, `.gitignore`, LICENSE(MIT, D-29), GitHub Actions CI(Ubuntu·Windows) | 0.5일 | Must |
-| W1-2 | `config.py` 상수(§6.8), `models.py`의 ExperimentSpec 관련 모델(§3.2), JSON 저장·로드 왕복 테스트 | 1일 | Must |
+| W1-2 ✅ | `config.py` 상수(§6.8), `models.py`의 ExperimentSpec 관련 모델(§3.2), JSON 저장·로드 왕복 테스트 | 1일 | Must |
 | W1-3 | `stats`: 표본 크기·기간 + 참조값·교차 검증·성질 테스트 | 1.5일 | Must |
 | W1-4 | `stats`: MDE 트레이드오프 표 (§6.4) | 0.5일 | Should |
 | W1-5 | `sample-size` 명령: Rich 표, `--json` (`--table`은 W1-4와 함께) | 0.5일 | Must |
@@ -1117,14 +1120,15 @@ B,14760,1640,5390,151
 
 진행 메모:
 
-- W1-1 (2026-10-24): 로컬(Windows, Python 3.11.17)에서 `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest`가 통과했다. 첫 CI 실행은 두 OS 모두 실패했다. 원인은 GitHub Actions에서 Typer가 Rich 색상 출력을 강제해, `--help` 테스트의 문자열 비교가 ANSI 코드에 막힌 것이다. 테스트가 ANSI 코드를 지우고 비교하도록 고쳤고, Node 20 지원 종료 경고에 따라 `actions/checkout@v5`, `astral-sh/setup-uv@v7`로 올렸다. 로컬에서 `GITHUB_ACTIONS=true`로 실패를 재현하고 수정 후 통과를 확인했다. 수정 후 CI 재실행 결과는 아직 확인하지 않았다(아래 CI 완료 조건은 미확인).
+- W1-1 (2026-10-24): 로컬(Windows, Python 3.11.17)에서 `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest`가 통과했다. 첫 CI 실행은 두 OS 모두 실패했다. 원인은 GitHub Actions에서 Typer가 Rich 색상 출력을 강제해, `--help` 테스트의 문자열 비교가 ANSI 코드에 막힌 것이다. 테스트가 ANSI 코드를 지우고 비교하도록 고쳤고, Node 20 지원 종료 경고에 따라 `actions/checkout@v5`, `astral-sh/setup-uv@v7`로 올렸다. 로컬에서 `GITHUB_ACTIONS=true`로 실패를 재현하고 수정 후 통과를 확인했다. 수정 후 CI(커밋 `2d68902`)는 Ubuntu·Windows 모두 통과했다(사용자가 Actions에서 확인).
+- W1-2 (2026-10-24): `config.py`(§6.8 상수 17개), `models.py`(§3.2 모델) 작성. 테스트: 한국어 텍스트를 포함한 spec의 UTF-8 JSON 파일 왕복, 기본값 출처, 알 수 없는 필드·다른 schema_version·시간대 없는 시각 거부, §6.8 표와 `config.py` 일치. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. 이 변경의 CI 결과는 아직 확인하지 않았다.
 
 완료 조건:
 
 - [ ] `uv run expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000`이 그룹당 14,749명, 필요 15일, 권장 21일을 출력한다
 - [ ] §6.2 기준값을 재현하고, §9.2의 표본 크기 교차 검증 허용 오차를 만족한다
-- [ ] ExperimentSpec을 JSON으로 저장했다 불러오면 같은 객체가 된다
-- [ ] CI가 Ubuntu·Windows에서 통과한다
+- [x] ExperimentSpec을 JSON으로 저장했다 불러오면 같은 객체가 된다 (W1-2, `tests/test_models.py`)
+- [x] CI가 Ubuntu·Windows에서 통과한다 (2026-10-24, 커밋 `2d68902`, 사용자가 Actions에서 확인)
 
 ### 12.2 2주 차 — 실험 설계 Agent, 지표 추천, 설계서 생성 (마일스톤 M1)
 
@@ -1308,3 +1312,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | 저작권자 표기(D-29), CLI 이름 `expcopilot`(D-30), Python 3.11(D-31) 확정, O-4·O-5 해소 |
 | 2026-10-24 | W1-1 완료(CI 미실행), 작업 완료 표시 규칙(✅와 진행 메모) 추가, ruff의 `docs/` 제외를 §9.4에 기록 |
 | 2026-10-24 | 첫 CI 실패 원인(GitHub Actions의 강제 색상 출력)과 조치를 W1 진행 메모에 기록, §9.3에 CLI 출력 테스트 원칙 추가, CI 액션을 Node 24 버전으로 갱신 |
+| 2026-10-24 | CI 통과 기록(W1), W1-2 완료, §3.1에 모델 규칙(타입만 검사, 알 수 없는 필드 거부, 시간대 필수) 추가, §9.1에 문서 일치 테스트 추가 |
