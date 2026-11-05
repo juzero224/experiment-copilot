@@ -3,7 +3,6 @@
 import json
 import re
 
-import pytest
 from fakes import FakeLLMClient, call, calls, text
 from typer.testing import CliRunner
 
@@ -196,16 +195,3 @@ def test_an_existing_folder_gets_a_suffix(tmp_path, monkeypatch, spec_data):
         (tmp_path / names[1] / "spec.json").read_text(encoding="utf-8")
     )
     assert spec.id == names[1]
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        [REQUEST, "--name", "Bad Name!"],
-        ["--spec", "spec.json", "--name", "signup"],
-    ],
-)
-def test_usage_errors_exit_2(args):
-    result, _ = run(*args)
-
-    assert result.exit_code == 2

@@ -14,7 +14,6 @@ from rich.text import Text
 
 from experiment_copilot import __version__, config, design, report, stats, storage
 from experiment_copilot.agent import design_agent
-from experiment_copilot.agent import tools as agent_tools
 from experiment_copilot.agent.client import LLMError, MissingApiKeyError, OpenAIClient
 from experiment_copilot.models import (
     DesignInputs,
@@ -250,19 +249,12 @@ def design_command(
     out: Annotated[Path, typer.Option("--out", help="Folder for new experiments.")] = Path(
         "experiments"
     ),
-    name: Annotated[
-        str | None, typer.Option("--name", help="Fixed slug for the experiment id.")
-    ] = None,
     model: Annotated[
         str | None,
         typer.Option(help=f"LLM model (default: EXPCOPILOT_MODEL or {config.DEFAULT_MODEL})."),
     ] = None,
 ) -> None:
     """Design an experiment in conversation; saves spec.json and design.md as it goes."""
-    if spec_path is not None and name is not None:
-        raise typer.BadParameter("--name only applies to a new experiment, not with --spec.")
-    if name is not None and not agent_tools.SLUG.fullmatch(name):
-        raise typer.BadParameter("--name must be 3-40 characters of a-z, 0-9 and '-'.")
     try:
         client = _llm_client(model)
     except MissingApiKeyError:
@@ -279,7 +271,7 @@ def design_command(
         now = datetime.now(UTC)
         spec = design.recompute(
             ExperimentSpec(
-                id=f"{now:%Y%m%d}-{name or 'experiment'}",
+                id=f"{now:%Y%m%d}-experiment",  # the model proposes the slug (D-35)
                 title="Untitled experiment",
                 created_at=now,
                 updated_at=now,
@@ -317,7 +309,7 @@ def design_command(
     console.print("Type /show to see the design so far, or /quit to save and stop.")
     try:
         result = design_agent.run(
-            client, spec, first_message, session, slug_locked=spec_path is not None or bool(name)
+            client, spec, first_message, session, slug_locked=spec_path is not None
         )
     except LLMError as error:
         resume = (
