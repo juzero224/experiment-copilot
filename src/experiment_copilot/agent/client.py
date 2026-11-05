@@ -55,7 +55,8 @@ class OpenAIClient:
         if api is None:
             if not os.environ.get("OPENAI_API_KEY"):
                 raise MissingApiKeyError("OPENAI_API_KEY is not set.")
-            api = openai.OpenAI()  # reads OPENAI_API_KEY and OPENAI_BASE_URL itself
+            # Reads OPENAI_API_KEY and OPENAI_BASE_URL itself; keeps its default retries.
+            api = openai.OpenAI(timeout=config.LLM_TIMEOUT_SECONDS)
         self._api = api
 
     def complete(
@@ -68,6 +69,7 @@ class OpenAIClient:
             "model": self.model,
             "messages": messages,
             "reasoning_effort": config.LLM_REASONING_EFFORT,
+            "max_completion_tokens": config.LLM_MAX_OUTPUT_TOKENS,
         }
         if tools:
             request["tools"] = tools
@@ -92,6 +94,11 @@ def _describe(error: openai.APIError, model: str) -> str:
         return "OpenAI rejected the API key. Check OPENAI_API_KEY."
     if isinstance(error, openai.RateLimitError):
         return "OpenAI rate limit or quota exceeded. Wait and retry, or check your plan."
+    if isinstance(error, openai.APITimeoutError):
+        return (
+            f"OpenAI did not answer within {config.LLM_TIMEOUT_SECONDS} seconds, even after "
+            "retrying. Try again in a moment."
+        )
     if isinstance(error, openai.APIConnectionError):
         return "Could not reach the OpenAI API. Check your network and OPENAI_BASE_URL."
     if isinstance(error, openai.NotFoundError):

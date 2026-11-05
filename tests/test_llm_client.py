@@ -64,6 +64,7 @@ def test_request_sends_model_messages_tools_and_no_reasoning():
             "model": "some-model",
             "messages": messages,
             "reasoning_effort": config.LLM_REASONING_EFFORT,
+            "max_completion_tokens": config.LLM_MAX_OUTPUT_TOKENS,
             "tools": [TOOL],
             "tool_choice": "required",
         }
@@ -121,13 +122,14 @@ def test_sdk_client_reads_key_and_base_url_from_the_environment(monkeypatch):
     client = OpenAIClient()
 
     assert str(client._api.base_url).startswith("http://localhost:8080/v1")
+    assert client._api.timeout == config.LLM_TIMEOUT_SECONDS
 
 
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
         (openai.APIConnectionError(request=REQUEST), "OPENAI_BASE_URL"),
-        (openai.APITimeoutError(request=REQUEST), "Could not reach"),
+        (openai.APITimeoutError(request=REQUEST), "did not answer within 60 seconds"),
         (status_error(openai.AuthenticationError, 401), "Check OPENAI_API_KEY"),
         (status_error(openai.RateLimitError, 429), "rate limit"),
         (status_error(openai.NotFoundError, 404), "Model 'm' was not found"),

@@ -33,6 +33,8 @@ LLM_OUTPUT_MAX_RETRIES = 1
 # Chat Completions supports tool calling for this model only without reasoning (D-34).
 DEFAULT_MODEL = "gpt-6-luna"
 LLM_REASONING_EFFORT = "none"
+LLM_TIMEOUT_SECONDS = 60
+LLM_MAX_OUTPUT_TOKENS = 4000
 
 
 def model_name(override: str | None = None) -> str:

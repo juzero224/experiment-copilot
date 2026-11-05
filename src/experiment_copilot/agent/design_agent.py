@@ -95,14 +95,18 @@ def run(
 
 
 def _agent_turn(client, state: _State, history: list[dict], user_messages: list[str]):
-    """Let the model work until it speaks to the user. Returns an Ending or None."""
+    """Let the model work until it speaks to the user. Returns an Ending or None.
+
+    Text that comes with tool calls is shown too, and still ends the turn once the tools
+    have run: the model has asked the user something and must not go on without an answer.
+    """
     tool_calls = invalid_in_a_row = 0
     while True:
         reply = client.complete(_messages(state.spec, history), tools=tools.TOOL_SCHEMAS)
         history.append(reply.as_message())
+        if reply.text:
+            state.session.say(reply.text)
         if not reply.tool_calls:
-            if reply.text:
-                state.session.say(reply.text)
             return None
 
         finalize = False
@@ -134,6 +138,8 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
             )
             if reason:
                 user_messages.append(reason)
+        elif reply.text:
+            return None  # the tool results go out with the user's answer
         if tool_calls >= config.AGENT_MAX_TOOL_CALLS_PER_TURN:
             return "tool_limit"
         if invalid_in_a_row >= config.AGENT_MAX_CONSECUTIVE_TOOL_ERRORS:

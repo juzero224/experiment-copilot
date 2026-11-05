@@ -113,7 +113,7 @@ def execute(
 ) -> ToolOutcome:
     """Run one tool call. Bad calls leave the spec unchanged and say what to fix.
 
-    slug_locked: the experiment folder already exists (or --name was given), so the
+    slug_locked: the experiment folder already exists (or the draft was resumed), so the
     slug, and with it the id, can no longer change.
     """
     tool = _TOOLS.get(name)
@@ -368,8 +368,9 @@ _TOOLS = {
     ),
     "record_inputs": _Tool(
         RecordInputsArgs,
-        "Record numbers or the MDE type the user stated. Each item needs the user's exact "
-        "words as evidence; items without matching evidence are rejected. Never estimate.",
+        "Record numbers or the MDE type the user already stated in an earlier message. Each "
+        "item needs the user's exact words as evidence; items without matching evidence are "
+        "rejected. Never estimate, and never record an answer to a question you are asking now.",
         _record_inputs,
     ),
     "mde_tradeoff": _Tool(

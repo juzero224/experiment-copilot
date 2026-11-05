@@ -95,8 +95,9 @@
 | D-31 | Python 버전 (O-5) | 지원 최소 버전은 3.11(`requires-python = ">=3.11"`). 개발 환경도 `.python-version`으로 3.11에 고정해, 최소 버전에서 테스트한다 | 사용자 결정 (2026-10-24). 로컬에서 더 높은 버전으로만 개발하면 3.11에서 깨지는 코드를 놓칠 수 있다 |
 | D-32 | MDE를 적용하는 방향 (§6.2에 없던 부분) | 목표 전환율은 Primary 지표의 `desired_direction`을 따른다. increase면 `p_c×(1+MDE)`·`p_c+MDE`, decrease면 `p_c×(1−MDE)`·`p_c−MDE`. `sample-size` 명령에는 `--decrease` 옵션을 둔다 | 사용자 결정 (2026-10-24). 낮을수록 좋은 지표(오류율 등)에서 목표값과 표본이 지표 의미에 맞는다. 예: 기준 10%, 상대 10%에서 증가 14,749명, 감소 13,493명 |
 | D-33 | statsmodels 교차 검증의 적용 범위 | 가정이 다른 statsmodels(귀무가설 합동 분산)와의 "상대 오차 2% 이내" 비교는 배정 40~60%, 상대 MDE 10% 이하에서만 한다. 그 밖의 범위는 같은 가정의 독립 계산(참조값 정수 일치, 목표 검정력을 내는 최소 표본)으로 확인한다 | W1-3에서 측정한 두 공식의 차이: 40~60% 배정에서 상대 MDE 10%까지 최대 1.45%, 20%에서 3.1%, 30%에서 6.2%, 30:70 배정에서 2.4%. 구현 오류가 아니라 분산 가정의 차이이며, 우리 공식은 실제로 쓰는 비합동 분산 검정의 검정력을 맞춘다 |
-| D-34 | 기본 모델과 tool calling 방식 | Chat Completions(D-01)를 유지한다. 기본 모델은 `gpt-6-luna`, 요청마다 `reasoning_effort: "none"`을 보낸다. 다른 모델은 `EXPCOPILOT_MODEL`로 고를 수 있지만, Chat Completions에서 tool calling을 지원해야 한다 | 사용자 결정 (2026-10-24). 2026-10-24 OpenAI 문서 기준으로 `gpt-6-astra`·`gpt-6.1-sol`은 tool calling에 Responses API가 필요하고, `gpt-6-luna`·`gpt-6-sol`만 `reasoning_effort: "none"`일 때 Chat Completions에서 tool calling을 지원한다. 계산·판정은 코드가 하므로 가장 빠르고 저렴한 모델로 시작하고, W2-6 실제 시나리오에서 품질이 부족하면 다시 정한다 |
+| D-34 | 기본 모델과 tool calling 방식 | Chat Completions(D-01)를 유지한다. 기본 모델은 `gpt-6-luna`, 요청마다 `reasoning_effort: "none"`을 보낸다. 다른 모델은 `EXPCOPILOT_MODEL`로 고를 수 있지만, Chat Completions에서 tool calling을 지원해야 한다 | 사용자 결정 (2026-10-24). 2026-10-24 OpenAI 문서 기준으로 `gpt-6-astra`·`gpt-6.1-sol`은 tool calling에 Responses API가 필요하고, `gpt-6-luna`·`gpt-6-sol`만 `reasoning_effort: "none"`일 때 Chat Completions에서 tool calling을 지원한다. 계산·판정은 코드가 하므로 가장 빠르고 저렴한 모델로 시작하고, W2-6 실제 시나리오에서 품질이 부족하면 다시 정한다. **W2-6 재검토 (2026-11-05, 사용자 결정):** 기본 모델은 `gpt-6-luna`로 유지하고, 품질이 더 필요하면 `--model gpt-6-sol`(또는 `EXPCOPILOT_MODEL`)로 고른다. 같은 시나리오에서 luna는 13번 중 대부분 확정까지 갔지만 외국어 섞임 3번, 지어낸 답 기록 시도 약 6번(모두 거부), 질문 없는 메시지 3번이 있었고, sol은 5번 동안 그런 문제가 없었다. 비용은 대화 1번에 luna 약 1센트, sol 약 10~20센트(추정)다 |
 | D-35 | 실험 폴더 이름(slug)을 정하는 방법 | `design` 명령에 `--name` 옵션을 두지 않는다. slug는 LLM이 대화 중에 제안하고, 규칙에 맞는 제안이 없으면 `experiment`다 | 사용자 결정 (2026-11-05). 사용자가 slug 규칙(`^[a-z0-9-]{3,40}$`)을 알아야 하는 옵션은 불편하고, 폴더 이름은 LLM이 정해도 충분하다. W2-5에서 만든 `--name`은 같은 날 제거했다 |
+| D-36 | LLM 요청의 시간·길이 제한 | 요청 1번은 `LLM_TIMEOUT_SECONDS`(60초)까지 기다리고, 출력은 `LLM_MAX_OUTPUT_TOKENS`(4000)로 제한한다. 시간 초과는 SDK 기본 재시도(2번) 뒤 오류로 끝낸다 | 사용자 결정 (2026-11-05). W2-6 실제 실행에서 요청 하나가 10분 넘게 응답하지 않았다. SDK 기본값(10분, 재시도 2번)이면 최악 30분 동안 멈춘 것처럼 보인다. 정상 응답은 수 초, 도구 인자는 1천 토큰 안팎이었다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -571,7 +572,7 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 | `OPENAI_BASE_URL` | OpenAI 호환 엔드포인트 (SDK가 직접 읽음, best-effort) | 선택 |
 | `EXPCOPILOT_MODEL` | 사용할 모델 이름 | 선택. 기본 `gpt-6-luna`(D-34). Chat Completions에서 tool calling을 지원하는 모델이어야 한다 |
 
-- 요청에는 항상 `reasoning_effort: "none"`을 보낸다(D-34). OpenAI 호환 서버는 이 값을 받아들여야 한다(best-effort, D-01).
+- 요청에는 항상 `reasoning_effort: "none"`(D-34)과 `max_completion_tokens`(D-36)를 보낸다. OpenAI 호환 서버는 이 값들을 받아들여야 한다(best-effort, D-01).
 - `agent/client.py`는 키가 없으면 요청 전에 `MissingApiKeyError`를 낸다. 명령은 이때 LLM 없이 쓸 수 있는 명령을 안내한다(W2-5).
 
 `.env` 파일 자동 로딩은 하지 않는다(의존성 추가 없음).
@@ -615,6 +616,7 @@ for turn in 1..AGENT_MAX_TURNS:
 구현 세부 (W2-5, `agent/design_agent.py`). 입력·출력·확인·저장은 `Session`으로 받아서 CLI와 테스트가 같은 루프를 쓴다.
 
 - 한 턴은 모델이 도구를 여러 번 부른 뒤 사용자에게 말할 때까지다. 마지막 턴(`AGENT_MAX_TURNS`)이 끝나면 답할 수 없는 입력을 받지 않고 바로 끝낸다(`turn_limit`).
+- 모델이 도구 호출과 함께 사용자에게 글을 쓰면 그 글을 보여 주고, 도구를 실행한 뒤 턴을 끝낸다. 도구 결과는 사용자의 답과 함께 다음 요청에 들어간다. `finalize_design`이 함께 있으면 글을 보여 준 뒤 확인 단계로 간다(W2-6). 실제 모델이 질문과 도구 호출을 한 응답에 섞어 보내는데, 그 글을 숨기고 계속 진행시키면 사용자 답 없이 답을 지어내 기록하려 했다.
 - 턴당 도구 호출 한도는 한 응답 안의 호출도 하나씩 센다. 한도에 닿으면 그 응답의 호출까지 실행·저장하고 끝낸다(`tool_limit`).
 - 연속 오류는 없는 도구·깨진 인자(`ToolOutcome.invalid_call`)만 센다. evidence나 범위로 거부된 항목은 사용자에게 다시 물어야 하는 정상 결과라서 세지 않는다. 3회 연속이면 사용자에게 다시 말해 달라고 알리고 입력을 받는다.
 - 도구가 spec을 바꿀 때마다 `updated_at`을 갱신해 저장한다. 확정(`designed`)된 spec이 바뀌면 `draft`로 되돌리고 `confirmed_at`을 지운다.
@@ -689,13 +691,22 @@ LLM이 사용자가 말하지 않은 숫자를 기록하지 못하게 하는 핵
 - 지원 범위 밖 요청(세 그룹 이상, 매출 평균을 Primary로 등)은 이유를 설명하고 대안(이진 대체 지표 등)을 제안한다.
 - 매 턴마다 시스템이 최신 spec 요약을 context로 넣는다.
 
+W2-6 실제 모델 시험에서 더한 원칙(`agent/prompts.py`, 도구 설명):
+
+- 사용자의 언어로만 답한다. 제목·가설·지표 정의도 그 언어로 쓰고 slug만 영어다. 다른 언어가 섞이는 일이 있었다.
+- Guardrail은 Primary가 보여 주지 않는 피해(오류, 문의, 환불 등)다. Primary의 반대(예: 가입 미완료)는 Guardrail이 아니다.
+- 사용자에게 글을 쓰면 턴이 끝난다. 필요한 도구를 먼저 부르고, 질문할 때는 질문 내용을 빠짐없이 쓴다("두 가지를 알려주세요"만 쓰지 않는다).
+- 숫자는 사용자가 이 대화에서 말한 뒤에만 기록한다. 질문하는 응답에서 그 답을 기록하지 않는다.
+- `mde_tradeoff`는 기준 전환율이 기록되고 사용자가 MDE를 모를 때만 부른다.
+- 사용자가 앞서 말한 숫자의 의미를 확인해 주면, 다시 말하게 하지 않고 앞 메시지를 인용해 기록한다.
+
 ### 5.5 실패 처리
 
 | 상황 | 처리 |
 |---|---|
 | 도구 인자 검증 실패 | 오류 메시지를 도구 결과로 돌려줘 LLM이 고치게 한다. 연속 `AGENT_MAX_CONSECUTIVE_TOOL_ERRORS`(3)회 실패하면 사용자에게 알리고 다음 입력을 받는다 |
 | 턴·도구 호출 한도 초과 | draft 저장 후 종료, 이어서 진행하는 방법 안내 |
-| API 오류·네트워크 오류 | SDK 기본 재시도 후에도 실패하면 draft 저장, 오류 메시지 출력, 종료 코드 1. `agent/client.py`가 오류를 할 일을 알려 주는 메시지로 바꾼다: 키 거부 → `OPENAI_API_KEY` 확인, 한도 초과 → 대기·요금제 확인, 연결 실패 → 네트워크·`OPENAI_BASE_URL` 확인, 모델 없음 → `EXPCOPILOT_MODEL` 확인, 요청 거부 → tool calling을 지원하는 모델 사용 |
+| API 오류·네트워크 오류 | 요청 1번은 `LLM_TIMEOUT_SECONDS`까지 기다린다(D-36). SDK 기본 재시도 후에도 실패하면 draft 저장, 오류 메시지 출력, 종료 코드 1. `agent/client.py`가 오류를 할 일을 알려 주는 메시지로 바꾼다: 키 거부 → `OPENAI_API_KEY` 확인, 한도 초과 → 대기·요금제 확인, 시간 초과 → 잠시 뒤 다시 시도, 연결 실패 → 네트워크·`OPENAI_BASE_URL` 확인, 모델 없음 → `EXPCOPILOT_MODEL` 확인, 요청 거부 → tool calling을 지원하는 모델 사용 |
 | API 키 없음 | 시작 전에 확인하고, LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내. `analyze`는 명령이 생기는 W3에서 안내에 넣는다 |
 | Ctrl+C | draft 저장 후 종료 |
 
@@ -939,6 +950,8 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `LLM_OUTPUT_MAX_RETRIES` | 1 | LLM 해석이 검사(§5.6)에 실패했을 때 다시 요청하는 횟수 |
 | `DEFAULT_MODEL` | `gpt-6-luna` | 기본 모델(D-34). `EXPCOPILOT_MODEL`이나 `--model`로 바꾼다 |
 | `LLM_REASONING_EFFORT` | `none` | Chat Completions에서 tool calling을 쓰려면 필요한 값(D-34) |
+| `LLM_TIMEOUT_SECONDS` | 60 | LLM 요청 1번을 기다리는 상한(초). SDK 기본 재시도 2번은 그대로 둔다(D-36) |
+| `LLM_MAX_OUTPUT_TOKENS` | 4000 | LLM 응답 1번의 출력 토큰 상한, `max_completion_tokens`로 보낸다(D-36) |
 
 ---
 
@@ -1039,7 +1052,7 @@ B,14760,1640,5390,151
 | E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
 | LLM 클라이언트 | `agent/client` | SDK를 흉내 낸 stub으로 요청 형태(`reasoning_effort` 포함), 응답 변환, 오류 메시지, 키 없음, 환경 변수 읽기 확인 (`tests/test_llm_client.py`) | 기본 |
 | 구조 | 전체 | §2.3 의존성 규칙 (`tests/test_architecture.py`) | 기본 |
-| 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행. 키가 없으면 건너뛴다. 기본 모델이 Chat Completions에서 tool calling을 하는지 확인 (`tests/test_llm_live.py`) | 수동 |
+| 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행. 키가 없으면 건너뛴다. 기본 모델이 Chat Completions에서 tool calling을 하는지 확인 (`tests/test_llm_live.py`). 회원가입 시나리오를 고정 대본으로 설계 루프에 넣어 확정까지 가는지, 입력값·계획·지표 구성과 답의 언어를 확인 (`tests/test_design_live.py`, `-s`로 대화 출력) | 수동 |
 
 ### 9.2 허용 오차
 
@@ -1225,7 +1238,7 @@ B,14760,1640,5390,151
 | W2-3 ✅ | `agent/client.py`, `tests/fakes.py`, 기본 모델 결정, API 키 없음 처리 | 0.5일 | Must |
 | W2-4 ✅ | `agent/tools.py`: 도구 스키마·핸들러, evidence 검증(§5.3) + 테스트 | 1일 | Must (`mde_tradeoff`는 Should) |
 | W2-5 ✅ | `agent/design_agent.py`, `prompts.py`, `design` 명령: 루프, 한도, draft 저장·재개, 확정 단계 | 1일 | Must |
-| W2-6 | 실제 LLM으로 회원가입 시나리오 프롬프트 튜닝(`llm` 마커 테스트), 설계 경로 E2E, README 초안(설치와 설계 기능 사용법) | 1일 | Must |
+| W2-6 ✅ | 실제 LLM으로 회원가입 시나리오 프롬프트 튜닝(`llm` 마커 테스트), 설계 경로 E2E, README 초안(설치와 설계 기능 사용법) | 1일 | Must |
 
 진행 메모:
 
@@ -1234,11 +1247,22 @@ B,14760,1640,5390,151
 - W2-3 (2026-10-24): `agent/client.py`(`OpenAIClient.complete`, `Reply`, `ToolCall`, `LLMError`, `MissingApiKeyError`), `tests/fakes.py`(`FakeLLMClient`), `config.DEFAULT_MODEL`·`LLM_REASONING_EFFORT`·`model_name` 작성, `openai` 의존성 추가. OpenAI 공식 문서를 확인해 보니 최신 모델은 tool calling에 Responses API가 필요해서, 사용자와 D-34(Chat Completions 유지, `gpt-6-luna`)를 정했다. 설치된 openai 3.37.0의 인터페이스를 직접 확인한 뒤 구현했다. 테스트 20개: 요청 형태, 도구가 없을 때 생략, 응답 변환, 대화 메시지 형식, 기본 모델, 키 없음, 키·`OPENAI_BASE_URL` 읽기, 오류 7가지의 안내 메시지, 가짜 클라이언트의 재생·기록·소진, 모델 이름 우선순위, 문자열 상수 문서 일치, §2.3 의존성 규칙. 실제 API 테스트(`-m llm`)는 이 컴퓨터에 `OPENAI_API_KEY`가 없어 실행하지 못했다(건너뜀 확인). 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `b59aacf`)는 통과했다(사용자가 Actions에서 확인).
 - W2-4 (2026-10-24): `agent/tools.py`(도구 5개의 인자 모델·스키마·핸들러, `execute`, `evidence_problem`) 작성. 입력 허용 범위를 `design.out_of_range`로 꺼내 검증과 도구가 같은 정의를 쓰게 했다(검증 결과는 그대로). evidence 검증은 §5.3 규칙에 더해 잘린 숫자 인용 거부, 한국어 퍼센트 표현, 전각 숫자, 배수 단위 규칙을 정했다(§5.3 구현 세부). 테스트 45개: §5.3 예시를 포함한 통과 12가지와 우회 시도 9가지, 회원가입 시나리오 수치 기록 후 계획 계산, 부분 반영, 단위 혼동, 기본값 변경, 잘못된 값 4가지, 도구별 동작, 잘못된 호출 5가지(계산 도구에 숫자 전달 포함), 순수성, 스키마. 대화 루프 수준의 확인(누락 정보 질문, 한도 초과 시 draft 저장)은 W2-5에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `f263238`)는 통과했다(사용자가 Actions에서 확인).
 - W2-5 (2026-11-05): `agent/design_agent.py`(대화 루프 `run`, `Session`, `/show` 요약), `agent/prompts.py`(설계 시스템 프롬프트와 최신 설계 context), `design` 명령 작성. `agent/tools.execute`에 slug 고정과 잘못된 호출 표시를 더했다. 루프 규칙은 §5.1 구현 세부, 명령 동작은 §4.2에 적었다. 계획과 달라진 점: 처음에는 `--name`의 형식이 틀리면 `experiment`로 바꾸지 않고 사용법 오류로 했으나(커밋 `7dff491`), 사용자 결정으로 `--name` 자체를 없앴다(D-35). 테스트 24개: 회원가입 시나리오(요청 → 질문 → 수치 기록 → 확정), 매 요청의 프롬프트와 최신 설계, 근거 없는 수치 거부, ERROR가 있으면 확인을 묻지 않음, 거절 사유 전달과 사유의 evidence 인정, 도구 호출·턴 한도, 잘못된 호출 3회 연속, `/show`·`/quit`·입력 끝·Ctrl+C, LLM 오류 전 변경 저장, 확정된 설계를 바꾸면 draft로 복귀, slug 고정, 재개 안내, CLI E2E 10개(확정 파일, 거절 후 draft, 확인 프롬프트에서 입력 끝, `design` → `validate --confirm --yes`, 빈 요청, 키 없음, 변경 없이 종료, LLM 오류 안내, `--spec` 재개, 폴더 접미사). 실제 명령으로 키 없음 안내·파일 미생성·`--help`를 확인했고, Rich가 `[...]`를 서식으로 읽어 `--model` 도움말이 사라지던 문제를 고쳤다. 실제 LLM 대화는 `OPENAI_API_KEY`가 없어 W2-6에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W2-6 (2026-11-05): 실제 모델로 회원가입 시나리오를 고정 대본으로 돌리는 `tests/test_design_live.py`(`llm` 마커)를 만들고 결과를 보며 고쳤다.
+  - **루프:** 모델이 질문과 도구 호출을 한 응답에 섞어 보내는데, 그 글을 숨기고 진행시키면 사용자 답 없이 답을 지어내 기록하려 했다. 그래서 그 글을 보여 주고 턴을 끝내게 했다(§5.1).
+  - **프롬프트:** 언어, Guardrail, 완결된 질문, 기록 시점, `mde_tradeoff` 호출 조건, 앞서 말한 숫자 확인을 더했다(§5.4).
+  - **모델 비교(D-34 재검토):** `gpt-6-luna`는 13번 중 대부분 확정까지 갔지만 외국어 섞임 3번, 지어낸 답 기록 시도 약 6번(모두 evidence 검증으로 거부), 질문 없는 메시지 3번, 단위 실수 1번, 내부 메모 노출 1번이 있었다. `gpt-6-sol`은 5번 동안 그런 문제가 없었고, 하루 사용자 수가 중복 없는 사용자 수인지 꼼꼼히 확인했다. 사용자 결정으로 기본 모델은 luna를 유지하고, README에 sol 선택 방법을 적었다.
+  - **요청 제한(D-36):** 요청 하나가 10분 넘게 응답하지 않은 일이 있어 요청 시간(60초)과 출력 길이(4000토큰)를 제한했다.
+  - **README 초안:** 영어(O-2). 설치, `sample-size`, `design`, `validate`, 모델 선택, 설정, v0.1 범위, 개발 방법, "분석 기능은 개발 중"을 담았다.
+  - **설계 경로 E2E:** 로컬 저장소를 임시 경로에 clone하고 커밋 전 변경을 덮어쓴 뒤 README 순서대로 확인했다. `uv sync`(18초), `sample-size`, 실제 LLM으로 `design`(입력 대본으로 확정까지, `spec.json`·`design.md` 생성), `validate`(이슈 없음)이 모두 동작했다.
+  - **테스트:** 가짜 LLM 2개(도구 호출과 함께 온 글), 클라이언트 요청 형태·시간 초과 안내 갱신, 실제 LLM 1개.
+  - **알려진 한계:** luna에서는 실제 LLM 테스트의 언어 검사가 가끔 실패한다. 첫 질문에서 세 가지를 한 번에 묻기도 한다. 실제 실행 비용은 이번 작업 전체에서 약 0.7달러로 추정한다.
+  - **남은 M1 조건:** 사용자가 직접 하는 대화, GitHub에서 받은 clone 재확인, CI.
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 **M1 완료 조건 — 설계 기능만으로 사용할 수 있다.** 분석 기능 없이도 이 상태로 쓸 수 있어야 한다.
 
-- [ ] 새로 clone한 저장소에서 README 초안대로 `uv sync` 후 `sample-size`, `design`, `validate`가 동작한다
-- [ ] 실제 LLM으로 회원가입 시나리오가 확정까지 진행되어 `spec.json`, `design.md`가 생성된다 (수동, 대화 기록 보관)
+- [ ] 새로 clone한 저장소에서 README 초안대로 `uv sync` 후 `sample-size`, `design`, `validate`가 동작한다 (W2-6에서 로컬 clone + 커밋 전 변경으로 확인함. push 후 GitHub clone으로 다시 확인한다)
+- [ ] 실제 LLM으로 회원가입 시나리오가 확정까지 진행되어 `spec.json`, `design.md`가 생성된다 (수동, 대화 기록 보관. W2-6에서 입력 대본으로는 확인함. 사용자가 직접 대화하는 확인이 남았다)
 - [x] `design.md` 하나로 실험을 실행할 수 있다: 가설, 지표 정의, 표본 크기·기간, 종료 기준, 분석 시 확인 항목이 모두 들어 있다 (W2-2, golden 파일 검토와 섹션 순서 테스트)
 - [x] 스크립트 테스트가 통과한다: 누락 정보 → 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장 (W2-4 `tests/test_agent_tools.py`, W2-5 `tests/test_design_agent.py`)
 - [x] 설계 경로 E2E(`CliRunner` + `FakeLLMClient`): `design` → `validate --confirm --yes` (W2-5, `tests/test_cli_design.py`)
@@ -1417,3 +1441,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | W2-3 CI 통과 기록, W2-4 완료. §5.2에 도구 구현 세부, §5.3에 evidence 검증 구현 세부, §2.2에 `out_of_range`, §9.1에 도구 테스트 추가 |
 | 2026-11-05 | W2-4 CI 통과 기록, W2-5 완료(M1 조건 2개 충족). §5.1에 루프 구현 세부, §4.2에 `design` 동작, §3.5에 `--name` 오류 처리와 폴더 이름 고정, §5.2 `execute` 반환값, §5.5 키 없음 안내 시점, §9.1 테스트 파일 |
 | 2026-11-05 | `design`의 `--name` 옵션 제거(D-35). §3.5·§4.2·§5.1 갱신 |
+| 2026-11-05 | W2-6 완료. 실제 모델 시험 결과로 §5.1 루프(도구 호출과 함께 온 글), §5.4 프롬프트 원칙, D-34 재검토(luna 유지, sol 선택 안내), D-36과 §6.8 요청 제한 상수, §4.3·§5.5, §9.1 실제 LLM 테스트, README 초안 |

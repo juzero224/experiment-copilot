@@ -2,6 +2,7 @@
 
 import copy
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -133,6 +134,37 @@ def test_every_request_starts_with_the_prompt_and_the_latest_design(spec_data):
     assert "Signup button redesign" in second["messages"][1]["content"]
     assert first["messages"][2] == {"role": "user", "content": REQUEST}
     assert first["tools"] is not None
+
+
+def test_text_that_comes_with_tool_calls_is_shown_and_waits_for_the_answer(spec_data):
+    question = replace(structure(spec_data), text="현재 전환율을 알려 주세요.")
+    fake = FakeLLMClient([question, text("고맙습니다.")])
+    user = Recorder(inputs=["10%야"])
+
+    result = run(fake, new_spec(), REQUEST, user.session())
+
+    assert user.said == ["현재 전환율을 알려 주세요.", "고맙습니다."]
+    assert result.spec.title == "Signup button redesign"  # the tools still ran
+    second = fake.requests[1]["messages"]
+    assert [m["role"] for m in second[-4:]] == ["assistant", "tool", "tool", "user"]
+    assert second[-1]["content"] == "10%야"
+
+
+def test_text_that_comes_with_finalize_is_shown_before_the_confirm_prompt(spec_data):
+    fake = FakeLLMClient(
+        [
+            structure(spec_data),
+            text("숫자를 알려 주세요."),
+            RECORD_NUMBERS,
+            replace(call("finalize_design"), text="그룹당 14,749명입니다."),
+        ]
+    )
+    user = Recorder(inputs=[NUMBERS], confirm_answers=[None])
+
+    result = run(fake, new_spec(), REQUEST, user.session())
+
+    assert result.ended == "confirmed"
+    assert user.said[-1] == "그룹당 14,749명입니다."
 
 
 def test_a_number_the_user_never_said_is_rejected(spec_data):
