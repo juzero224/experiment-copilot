@@ -438,6 +438,8 @@ class AnalysisResult(BaseModel):
     interpretation: Interpretation | None   # --no-llm이거나 검사 실패면 None
 ```
 
+`GroupStats`, `MetricResult`, `SRMResult`는 통계 함수가 돌려주므로 W3-1에서 만들었다. 나머지는 W3-5에서 만든다.
+
 ### 3.4 생명주기
 
 ```text
@@ -804,6 +806,14 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 - 기준값(시나리오 B, Guardrail `had_error`, decrease): A 148/14,800, B 151/14,760 → Δ̂ = +0.023%p, 95% CI (−0.205%p, +0.251%p), p = 0.843 → `not_significant`, 최대 악화 폭 +0.251%p.
 - 기준값(중간 관측): A 900/9,000, B 1,000/9,000 → Δ̂ = +1.111%p, 95% CI (+0.214%p, +2.009%p), p = 0.0153.
 
+구현 세부 (W3-1, `stats.py`):
+
+- 시그니처: `group_stats(variant, users, conversions) -> GroupStats`, `meets_normal_approximation(*groups) -> bool`, `compare_proportions(metric, role, desired_direction, control, treatment, alpha) -> MetricResult`. 사용자 수가 1 미만이거나 전환 수가 0~사용자 수 밖이면, 또는 α가 (0, 1) 밖이면 `ValueError`다.
+- `compare_proportions`가 §6.7.1 outcome과 최대 악화 폭까지 정한다. 최대 악화 폭은 Guardrail이고 검정할 수 있을 때만 계산한다(`not_testable`이면 `None`).
+- `not_testable`이어도 Δ̂와 신뢰구간은 계산해 두고, `z`·`p_value`만 `None`이다. 리포트가 이 값을 어떻게 보일지는 W3-6에서 정한다.
+- 상대 개선은 점추정(`rel_lift`, 대조군 전환율이 0이면 `None`)만 계산하고, 신뢰구간(`rel_ci`)은 W3-2(Should)까지 `None`이다.
+- 정규분포 분위수는 `statistics.NormalDist`, p-value는 `math.erfc(|z|/√2)`(= 2·(1−Φ(|z|)))로 계산한다. 꼬리에서도 정확하고, 시뮬레이션에서 수만 번 불러도 빠르다.
+
 ### 6.6 SRM 검사
 
 - 관측값: 그룹별 사용자 수. 품질 검사(Q01~Q07)를 모두 통과한 데이터에서만 계산하므로 제외되는 사용자는 없다.
@@ -811,6 +821,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 - 방법: 카이제곱 적합도 검정(자유도 1), `scipy.stats.chisquare`.
 - `p < SRM_P_THRESHOLD`(0.001)이면 SRM으로 판단한다. 확인 항목 V01이 실패하고 타당성은 무효가 된다(§6.7.2).
 - 기준값: 14,800 vs 14,760, 50:50 → χ² = 0.0541, p = 0.816 (통과).
+- 시그니처 (W3-1): `srm_check(observed: dict[str, int], expected_share: dict[str, float]) -> SRMResult`. 키는 두 variant 키다. 키가 다르거나 두 개가 아니거나, 사용자 수가 음수이거나 모두 0이거나, 비율이 (0, 1) 밖이거나 합이 1이 아니면 `ValueError`다.
 
 ### 6.7 판단 구조
 
@@ -1068,7 +1079,7 @@ B,14760,1640,5390,151
 | 신뢰구간 포함률 (20,000회) | \|관측 − (1−α)\| ≤ 0.01 |
 | p-value·신뢰구간 경계값 비교 | 절대 오차 1e-9 (같은 공식), 1e-6 (다른 라이브러리) |
 
-교차 검증에 쓸 statsmodels 함수와 그 가정은 W1-3(표본 크기)과 W3-1(검정)에서 확인해 테스트 docstring에 적는다. W1-3: `samplesize_proportions_2indep_onetail`(귀무가설 합동 분산, 대립가설 비합동 분산). 시뮬레이션 검사는 검정 함수가 생기는 W3-1에서 한다. 위 기준을 바꾸면 이 표를 먼저 고친다.
+교차 검증에 쓸 statsmodels 함수와 그 가정은 W1-3(표본 크기)과 W3-1(검정)에서 확인해 테스트 docstring에 적는다. W1-3: `samplesize_proportions_2indep_onetail`(귀무가설 합동 분산, 대립가설 비합동 분산). W3-1: `test_proportions_2indep`·`confint_proportions_2indep`(`method="wald"`, 두 그룹 분산을 따로 추정하는 Wald 검정과 구간으로 우리 방법과 같다), SRM은 `proportions_ztest`(귀무가설 비율의 분산, 두 그룹이면 z² = χ²). 시뮬레이션 검사는 검정 함수가 생기는 W3-1에서 한다. 위 기준을 바꾸면 이 표를 먼저 고친다.
 
 ### 9.3 테스트 원칙
 
@@ -1249,7 +1260,7 @@ B,14760,1640,5390,151
 - W2-2 (2026-10-24): `report.render_design`과 분석 시 확인 항목 문구(`analysis.py`의 Q01~Q07·V01·V02, U01~U04, N01~N06) 작성, `validate --confirm`이 `design.md`도 저장하도록 연결. golden 파일(`tests/golden/design_signup.md`)은 생성 후 직접 검토했다. 검토 중 통계 가정 목록의 제목을 "Statistical assumptions"로 바꿔 아래쪽 설계 가정 섹션과 구분했다. 테스트 7개 추가와 `validate` 테스트 보강: golden 일치, 섹션 순서, 확인 항목 전부 포함, 오류가 있는 draft, 기간 없음, 표 깨짐 방지, 결정성, 확정 시에만 design.md 생성. 실제 명령도 실행해 생성된 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `2c67a91`)는 통과했다(사용자가 Actions에서 확인).
 - W2-3 (2026-10-24): `agent/client.py`(`OpenAIClient.complete`, `Reply`, `ToolCall`, `LLMError`, `MissingApiKeyError`), `tests/fakes.py`(`FakeLLMClient`), `config.DEFAULT_MODEL`·`LLM_REASONING_EFFORT`·`model_name` 작성, `openai` 의존성 추가. OpenAI 공식 문서를 확인해 보니 최신 모델은 tool calling에 Responses API가 필요해서, 사용자와 D-34(Chat Completions 유지, `gpt-6-luna`)를 정했다. 설치된 openai 3.37.0의 인터페이스를 직접 확인한 뒤 구현했다. 테스트 20개: 요청 형태, 도구가 없을 때 생략, 응답 변환, 대화 메시지 형식, 기본 모델, 키 없음, 키·`OPENAI_BASE_URL` 읽기, 오류 7가지의 안내 메시지, 가짜 클라이언트의 재생·기록·소진, 모델 이름 우선순위, 문자열 상수 문서 일치, §2.3 의존성 규칙. 실제 API 테스트(`-m llm`)는 이 컴퓨터에 `OPENAI_API_KEY`가 없어 실행하지 못했다(건너뜀 확인). 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `b59aacf`)는 통과했다(사용자가 Actions에서 확인).
 - W2-4 (2026-10-24): `agent/tools.py`(도구 5개의 인자 모델·스키마·핸들러, `execute`, `evidence_problem`) 작성. 입력 허용 범위를 `design.out_of_range`로 꺼내 검증과 도구가 같은 정의를 쓰게 했다(검증 결과는 그대로). evidence 검증은 §5.3 규칙에 더해 잘린 숫자 인용 거부, 한국어 퍼센트 표현, 전각 숫자, 배수 단위 규칙을 정했다(§5.3 구현 세부). 테스트 45개: §5.3 예시를 포함한 통과 12가지와 우회 시도 9가지, 회원가입 시나리오 수치 기록 후 계획 계산, 부분 반영, 단위 혼동, 기본값 변경, 잘못된 값 4가지, 도구별 동작, 잘못된 호출 5가지(계산 도구에 숫자 전달 포함), 순수성, 스키마. 대화 루프 수준의 확인(누락 정보 질문, 한도 초과 시 draft 저장)은 W2-5에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `f263238`)는 통과했다(사용자가 Actions에서 확인).
-- W2-5 (2026-11-05): `agent/design_agent.py`(대화 루프 `run`, `Session`, `/show` 요약), `agent/prompts.py`(설계 시스템 프롬프트와 최신 설계 context), `design` 명령 작성. `agent/tools.execute`에 slug 고정과 잘못된 호출 표시를 더했다. 루프 규칙은 §5.1 구현 세부, 명령 동작은 §4.2에 적었다. 계획과 달라진 점: 처음에는 `--name`의 형식이 틀리면 `experiment`로 바꾸지 않고 사용법 오류로 했으나(커밋 `7dff491`), 사용자 결정으로 `--name` 자체를 없앴다(D-35). 테스트 24개: 회원가입 시나리오(요청 → 질문 → 수치 기록 → 확정), 매 요청의 프롬프트와 최신 설계, 근거 없는 수치 거부, ERROR가 있으면 확인을 묻지 않음, 거절 사유 전달과 사유의 evidence 인정, 도구 호출·턴 한도, 잘못된 호출 3회 연속, `/show`·`/quit`·입력 끝·Ctrl+C, LLM 오류 전 변경 저장, 확정된 설계를 바꾸면 draft로 복귀, slug 고정, 재개 안내, CLI E2E 10개(확정 파일, 거절 후 draft, 확인 프롬프트에서 입력 끝, `design` → `validate --confirm --yes`, 빈 요청, 키 없음, 변경 없이 종료, LLM 오류 안내, `--spec` 재개, 폴더 접미사). 실제 명령으로 키 없음 안내·파일 미생성·`--help`를 확인했고, Rich가 `[...]`를 서식으로 읽어 `--model` 도움말이 사라지던 문제를 고쳤다. 실제 LLM 대화는 `OPENAI_API_KEY`가 없어 W2-6에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W2-5 (2026-11-05): `agent/design_agent.py`(대화 루프 `run`, `Session`, `/show` 요약), `agent/prompts.py`(설계 시스템 프롬프트와 최신 설계 context), `design` 명령 작성. `agent/tools.execute`에 slug 고정과 잘못된 호출 표시를 더했다. 루프 규칙은 §5.1 구현 세부, 명령 동작은 §4.2에 적었다. 계획과 달라진 점: 처음에는 `--name`의 형식이 틀리면 `experiment`로 바꾸지 않고 사용법 오류로 했으나(커밋 `7dff491`), 사용자 결정으로 `--name` 자체를 없앴다(D-35). 테스트 24개: 회원가입 시나리오(요청 → 질문 → 수치 기록 → 확정), 매 요청의 프롬프트와 최신 설계, 근거 없는 수치 거부, ERROR가 있으면 확인을 묻지 않음, 거절 사유 전달과 사유의 evidence 인정, 도구 호출·턴 한도, 잘못된 호출 3회 연속, `/show`·`/quit`·입력 끝·Ctrl+C, LLM 오류 전 변경 저장, 확정된 설계를 바꾸면 draft로 복귀, slug 고정, 재개 안내, CLI E2E 10개(확정 파일, 거절 후 draft, 확인 프롬프트에서 입력 끝, `design` → `validate --confirm --yes`, 빈 요청, 키 없음, 변경 없이 종료, LLM 오류 안내, `--spec` 재개, 폴더 접미사). 실제 명령으로 키 없음 안내·파일 미생성·`--help`를 확인했고, Rich가 `[...]`를 서식으로 읽어 `--model` 도움말이 사라지던 문제를 고쳤다. 실제 LLM 대화는 `OPENAI_API_KEY`가 없어 W2-6에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `7dff491`, `3f21f03`)는 통과했다(2026-11-06, 사용자가 Actions에서 #14까지 확인).
 - W2-6 (2026-11-05): 실제 모델로 회원가입 시나리오를 고정 대본으로 돌리는 `tests/test_design_live.py`(`llm` 마커)를 만들고 결과를 보며 고쳤다.
   - **루프:** 모델이 질문과 도구 호출을 한 응답에 섞어 보내는데, 그 글을 숨기고 진행시키면 사용자 답 없이 답을 지어내 기록하려 했다. 그래서 그 글을 보여 주고 턴을 끝내게 했다(§5.1).
   - **프롬프트:** 언어, Guardrail, 완결된 질문, 기록 시점, `mde_tradeoff` 호출 조건, 앞서 말한 숫자 확인을 더했다(§5.4).
@@ -1261,7 +1272,7 @@ B,14760,1640,5390,151
   - **알려진 한계:** luna에서는 실제 LLM 테스트의 언어 검사가 가끔 실패한다. 첫 질문에서 세 가지를 한 번에 묻기도 한다. 실제 실행 비용은 이번 작업 전체에서 약 0.7달러로 추정한다.
   - **남은 M1 조건:** 사용자가 직접 하는 대화, GitHub에서 받은 clone 재확인, CI. GitHub clone 재확인과 사용자의 직접 대화는 2026-11-06에 마쳤다(M1 체크박스).
   - **대화 자동 기록 (2026-11-06, D-37):** 사용자가 대화를 손으로 복사해 보관해야 하는 불편을 말해서, `design`이 대화를 `conversation.md`에 덧붙이게 했다(§4.2). 테스트 2개 추가(기록 순서, 이어 간 실행이 같은 파일에 쌓임), 기존 테스트 3개 보강(거절 사유, LLM 오류, `--spec`). 실제 모델로 한 번 실행해 기록 형식을 확인했다.
-  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `07acdb8`, `37fbc67`)는 통과했다(2026-11-06, 사용자가 Actions에서 #14까지 확인).
 
 **M1 완료 조건 — 설계 기능만으로 사용할 수 있다.** 분석 기능 없이도 이 상태로 쓸 수 있어야 한다.
 
@@ -1271,14 +1282,16 @@ B,14760,1640,5390,151
 - [x] 스크립트 테스트가 통과한다: 누락 정보 → 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장 (W2-4 `tests/test_agent_tools.py`, W2-5 `tests/test_design_agent.py`)
 - [x] 설계 경로 E2E(`CliRunner` + `FakeLLMClient`): `design` → `validate --confirm --yes` (W2-5, `tests/test_cli_design.py`)
 - [x] LLM 없이 직접 작성한 spec으로 `validate --confirm --yes`가 `design.md`를 만든다 (W2-2, `tests/test_cli_validate.py`와 실제 실행)
-- [ ] 기본 테스트가 네트워크 없이 통과하고 CI가 통과한다
+- [x] 기본 테스트가 네트워크 없이 통과하고 CI가 통과한다 (2026-11-06, 최신 커밋 `37fbc67`까지 CI #14 통과, 사용자가 Actions에서 확인)
+
+**M1 달성 (2026-11-06).** 위 조건을 모두 채웠다. 다음은 3주 차(§12.3)다.
 - 이 시점에는 `analyze` 명령을 등록하지 않는다(미완성 명령을 노출하지 않음). README에 "분석 기능은 개발 중"이라고 적는다.
 
 ### 12.3 3주 차 — CSV 검증, 통계 분석, 결과 리포트
 
 | ID | 작업 | 추정 | 우선순위 |
 |---|---|---|---|
-| W3-1 | `stats`: z-검정, 절대 차이 신뢰구간, SRM, 근사 조건 + 참조값·교차 검증·시뮬레이션(A/A 1종 오류율, 계획 표본 검정력, 신뢰구간 포함률) 테스트 | 1일 | Must |
+| W3-1 ✅ | `stats`: z-검정, 절대 차이 신뢰구간, SRM, 근사 조건 + 참조값·교차 검증·시뮬레이션(A/A 1종 오류율, 계획 표본 검정력, 신뢰구간 포함률) 테스트 | 1일 | Must |
 | W3-2 | `stats`: 상대 개선 신뢰구간 | 0.25일 | Should |
 | W3-3 | `data.py` 로딩: 인코딩, 형식 판별, 컬럼 매핑 | 0.5일 | Must (집계형은 Should) |
 | W3-4 | `data.py` 품질 검사 Q01~Q07(교차 배정 FAIL 포함), 그룹별 집계 | 1일 | Must |
@@ -1287,9 +1300,16 @@ B,14760,1640,5390,151
 | W3-7 | `agent/interpret.py`: 해석 호출, 판단 일치·숫자 금지 검사(§5.6) | 0.5일 | Must |
 | W3-8 | `analyze` 명령: 사용자 확인 질문, `--no-input`, `--no-llm` | 0.5일 | Must |
 
+진행 메모:
+
+- W3-1 (2026-11-06): `stats.py`에 `group_stats`, `meets_normal_approximation`, `compare_proportions`(z-검정, Wald 구간, §6.7.1 outcome, Guardrail 최대 악화 폭), `srm_check`를 더하고, `models.py`에 `GroupStats`·`MetricResult`·`SRMResult`(§3.3)를 만들었다. 구현 세부는 §6.5·§6.6에 적었다. `numpy`를 `pyproject.toml`에 명시했다(§15).
+  - **테스트 77개:** §6.5 기준값 3개와 §6.6 기준값, statsmodels 교차 검증(검정·구간 7개 조합 × α 3개, SRM 5개), 검정과 구간의 일치, 대칭성, α와 구간 폭, outcome 방향 6가지, 최대 악화 폭 4가지, SE = 0과 근사 조건 미충족, 근사 조건 경계, 잘못된 입력, SRM 탐지·비대칭 배정·잘못된 입력.
+  - **시뮬레이션** (20,000회, seed 고정, 각 0.2초): A/A 1종 오류율 0.0502, 계획 표본(14,749명씩) 검정력 0.7973, 신뢰구간 포함률 0.9498·0.9502·0.9484(낮은 전환율·불균형 그룹). 모두 §9.2 허용 오차 안이다.
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+
 완료 조건:
 
-- [ ] §6.5·§6.6 기준값을 재현하고, §9.2의 시뮬레이션 허용 오차를 만족한다
+- [x] §6.5·§6.6 기준값을 재현하고, §9.2의 시뮬레이션 허용 오차를 만족한다 (W3-1. 상대 개선 신뢰구간 기준값은 W3-2에서)
 - [ ] §9.5 판단표 전수 테스트와 시나리오 S01~S13이 통과한다 (S14는 집계형을 구현한 경우)
 - [ ] §9.5 리포트 표현 테스트와 해석 테스트가 통과한다
 - [ ] 같은 입력과 답으로 `analyze --no-llm`을 두 번 실행하면 `analysis.json`이 타임스탬프를 빼고 같다
@@ -1390,7 +1410,7 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 | 런타임 | `rich` | 표 출력 (Typer와 함께 설치되지만 직접 쓰므로 명시) |
 | 런타임 | `pydantic` (v2) | 데이터 모델, 도구 스키마 |
 | 런타임 | `openai` | LLM 호출 (3.x, HTTP 라이브러리 `httpx2`를 함께 설치한다) |
-| 런타임 | `numpy`, `scipy` | 통계 계산 |
+| 런타임 | `numpy`, `scipy` | 통계 계산 (`numpy`는 W3-1 시뮬레이션 테스트에서 처음 직접 써서 그때 `pyproject.toml`에 명시했다) |
 | 런타임 | `pandas` | CSV 로딩·집계 |
 | 개발 | `pytest` | 테스트 |
 | 개발 | `ruff` | lint, format |
@@ -1447,3 +1467,5 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-05 | `design`의 `--name` 옵션 제거(D-35). §3.5·§4.2·§5.1 갱신 |
 | 2026-11-05 | W2-6 완료. 실제 모델 시험 결과로 §5.1 루프(도구 호출과 함께 온 글), §5.4 프롬프트 원칙, D-34 재검토(luna 유지, sol 선택 안내), D-36과 §6.8 요청 제한 상수, §4.3·§5.5, §9.1 실제 LLM 테스트, README 초안 |
 | 2026-11-06 | M1 체크박스 2개 갱신(GitHub clone 재확인, 사용자 직접 대화). 대화 자동 기록(D-37): §3.5 폴더 구성, §4.2 `design`, §5.1 |
+| 2026-11-06 | W2-5·W2-6 CI 통과 기록(#14까지), M1 달성 |
+| 2026-11-06 | W3-1 완료. §6.5·§6.6에 구현 세부와 시그니처, §3.3에 W3-1에서 만든 모델, §9.2에 W3-1 교차 검증 함수, §15에 `numpy` 명시 |

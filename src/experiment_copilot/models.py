@@ -1,4 +1,4 @@
-"""ExperimentSpec data models (docs/IMPLEMENTATION_PLAN.md §3.2).
+"""ExperimentSpec and analysis result models (docs/IMPLEMENTATION_PLAN.md §3.2, §3.3).
 
 Models check types only. Out-of-range values are reported as issues by design
 validation (§7) instead of being rejected here, so a hand-written spec with a bad
@@ -150,3 +150,42 @@ class ExperimentSpec(_Model):
     validation: list[ValidationIssue] = []  # derived
     open_questions: list[str] = []
     assumptions: list[str] = []
+
+
+class GroupStats(_Model):
+    """Users and conversions of one variant for one metric (§3.3)."""
+
+    variant: str
+    users: int
+    conversions: int
+    rate: float
+
+
+class MetricResult(_Model):
+    """Statistical result for one metric, layer ① of the judgment (§3.3, §6.5, §6.7.1)."""
+
+    metric: str
+    role: Literal["primary", "secondary", "guardrail"]
+    control: GroupStats
+    treatment: GroupStats
+    abs_diff: float  # treatment rate - control rate
+    abs_ci: tuple[float, float]
+    rel_lift: float | None  # None when the control rate is 0
+    rel_ci: tuple[float, float] | None  # relative-lift interval (§6.5), not computed yet
+    z: float | None  # None when not testable
+    p_value: float | None
+    alpha: float
+    outcome: Literal["improvement", "degradation", "not_significant", "not_testable"]
+    worst_case_degradation: float | None  # guardrails: worst change the interval allows
+    method: str
+
+
+class SRMResult(_Model):
+    """Sample ratio mismatch check (§3.3, §6.6)."""
+
+    observed: dict[str, int]
+    expected_share: dict[str, float]
+    chi2: float
+    p_value: float
+    threshold: float
+    detected: bool

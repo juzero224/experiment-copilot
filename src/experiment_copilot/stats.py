@@ -6,14 +6,23 @@ checked by design validation (§7), not here.
 """
 
 import math
+from statistics import NormalDist
 from typing import Literal
 
-from scipy.stats import norm
+from scipy.stats import chisquare, norm
 
 from experiment_copilot import config
-from experiment_copilot.models import Duration, MdeOption, SampleSize
+from experiment_copilot.models import (
+    Duration,
+    GroupStats,
+    MdeOption,
+    MetricResult,
+    SampleSize,
+    SRMResult,
+)
 
 SAMPLE_SIZE_METHOD = "two-sided two-proportion z-test, unpooled variance"
+TEST_METHOD = "two-sided two-proportion z-test, unpooled variance, Wald interval"
 SAMPLE_SIZE_ASSUMPTIONS = (
     "Users are independent and randomly assigned.",
     "The normal approximation to the binomial holds.",
@@ -145,6 +154,137 @@ def mde_tradeoff(
     return options
 
 
+def group_stats(variant: str, users: int, conversions: int) -> GroupStats:
+    """Users, conversions and conversion rate of one variant."""
+    _require_counts(users, conversions)
+    return GroupStats(
+        variant=variant, users=users, conversions=conversions, rate=conversions / users
+    )
+
+
+def meets_normal_approximation(*groups: GroupStats) -> bool:
+    """Every group has at least MIN_CELL_COUNT conversions and non-conversions (§6.5)."""
+    return all(
+        min(group.conversions, group.users - group.conversions) >= config.MIN_CELL_COUNT
+        for group in groups
+    )
+
+
+def compare_proportions(
+    metric: str,
+    role: Literal["primary", "secondary", "guardrail"],
+    desired_direction: Literal["increase", "decrease"],
+    control: GroupStats,
+    treatment: GroupStats,
+    alpha: float,
+) -> MetricResult:
+    """Two-sided two-proportion z-test with the matching Wald interval (§6.5, §6.7.1).
+
+        SE = √(p_c(1-p_c)/n_c + p_t(1-p_t)/n_t),  z = Δ / SE,  p = 2·(1 - Φ(|z|))
+        CI = Δ ± z_{1-α/2} · SE
+
+    The test and the interval share the SE, so p < α exactly when the interval excludes
+    0. Without the normal approximation (MIN_CELL_COUNT) or with SE = 0 the result is
+    not_testable; no other test is substituted (D-27). Assumes independent users and a
+    fixed sample analyzed once.
+    """
+    _require_open_unit("alpha", alpha)
+    for group in (control, treatment):
+        _require_counts(group.users, group.conversions)
+    p_c = control.conversions / control.users
+    p_t = treatment.conversions / treatment.users
+    diff = p_t - p_c
+    se = math.sqrt(p_c * (1 - p_c) / control.users + p_t * (1 - p_t) / treatment.users)
+    margin = NormalDist().inv_cdf(1 - alpha / 2) * se
+    ci = (diff - margin, diff + margin)
+
+    z = p_value = None
+    if se > 0 and meets_normal_approximation(control, treatment):
+        z = diff / se
+        p_value = math.erfc(abs(z) / math.sqrt(2))  # 2·(1 - Φ(|z|)), exact in the tails
+    return MetricResult(
+        metric=metric,
+        role=role,
+        control=control,
+        treatment=treatment,
+        abs_diff=diff,
+        abs_ci=ci,
+        rel_lift=p_t / p_c - 1 if p_c > 0 else None,
+        rel_ci=None,
+        z=z,
+        p_value=p_value,
+        alpha=alpha,
+        outcome=_outcome(p_value, alpha, diff, desired_direction),
+        worst_case_degradation=(
+            _worst_case_degradation(ci, desired_direction)
+            if role == "guardrail" and p_value is not None
+            else None
+        ),
+        method=TEST_METHOD,
+    )
+
+
+def srm_check(observed: dict[str, int], expected_share: dict[str, float]) -> SRMResult:
+    """Sample ratio mismatch: chi-square goodness of fit, 1 degree of freedom (§6.6).
+
+    Keys are the two variant keys. SRM is detected when p < SRM_P_THRESHOLD.
+    """
+    if len(observed) != 2 or observed.keys() != expected_share.keys():
+        raise ValueError("observed and expected_share need the same two variant keys")
+    if any(users < 0 for users in observed.values()) or sum(observed.values()) == 0:
+        raise ValueError(f"user counts must be non-negative and not all 0, got {observed}")
+    for key, share in expected_share.items():
+        _require_open_unit(f"expected share of {key}", share)
+    if not math.isclose(sum(expected_share.values()), 1):
+        raise ValueError(f"expected shares must add up to 1, got {expected_share}")
+
+    total = sum(observed.values())
+    keys = list(observed)
+    result = chisquare(
+        [observed[key] for key in keys], [total * expected_share[key] for key in keys]
+    )
+    p_value = float(result.pvalue)
+    return SRMResult(
+        observed=dict(observed),
+        expected_share=dict(expected_share),
+        chi2=float(result.statistic),
+        p_value=p_value,
+        threshold=config.SRM_P_THRESHOLD,
+        detected=p_value < config.SRM_P_THRESHOLD,
+    )
+
+
+def _outcome(
+    p_value: float | None,
+    alpha: float,
+    diff: float,
+    direction: Literal["increase", "decrease"],
+) -> Literal["improvement", "degradation", "not_significant", "not_testable"]:
+    if p_value is None:
+        return "not_testable"
+    if p_value >= alpha:
+        return "not_significant"
+    improved = diff > 0 if direction == "increase" else diff < 0
+    return "improvement" if improved else "degradation"
+
+
+def _worst_case_degradation(
+    ci: tuple[float, float], direction: Literal["increase", "decrease"]
+) -> float | None:
+    """The interval end on the harmful side, if the interval reaches past 0 (§6.5)."""
+    low, high = ci
+    if direction == "increase":
+        return low if low < 0 else None
+    return high if high > 0 else None
+
+
 def _require_open_unit(name: str, value: float) -> None:
     if not 0 < value < 1:
         raise ValueError(f"{name} must be in (0, 1), got {value}")
+
+
+def _require_counts(users: int, conversions: int) -> None:
+    if users < 1:
+        raise ValueError(f"users must be at least 1, got {users}")
+    if not 0 <= conversions <= users:
+        raise ValueError(f"conversions must be between 0 and users ({users}), got {conversions}")
