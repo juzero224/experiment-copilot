@@ -93,6 +93,7 @@ class ToolOutcome:
     spec: ExperimentSpec
     result: dict  # sent back to the LLM as JSON
     finalize: bool = False  # finalize_design passed: the CLI now asks the user to confirm
+    invalid_call: bool = False  # unknown tool or malformed arguments (§5.5 counts these)
 
 
 @dataclass(frozen=True)
@@ -103,12 +104,21 @@ class _Tool:
 
 
 def execute(
-    spec: ExperimentSpec, name: str, arguments: str, user_messages: list[str]
+    spec: ExperimentSpec,
+    name: str,
+    arguments: str,
+    user_messages: list[str],
+    *,
+    slug_locked: bool = False,
 ) -> ToolOutcome:
-    """Run one tool call. Bad calls leave the spec unchanged and say what to fix."""
+    """Run one tool call. Bad calls leave the spec unchanged and say what to fix.
+
+    slug_locked: the experiment folder already exists (or --name was given), so the
+    slug, and with it the id, can no longer change.
+    """
     tool = _TOOLS.get(name)
     if tool is None:
-        return ToolOutcome(spec, _error(f"Unknown tool '{name}'."))
+        return ToolOutcome(spec, _error(f"Unknown tool '{name}'."), invalid_call=True)
     try:
         args = tool.args.model_validate_json(arguments or "{}")
     except ValidationError as error:
@@ -116,8 +126,18 @@ def execute(
             f"{'.'.join(str(p) for p in e['loc']) or 'arguments'}: {e['msg']}"
             for e in error.errors()
         )
-        return ToolOutcome(spec, _error(f"Invalid arguments. {problems}"))
-    return tool.run(spec, args, user_messages)
+        return ToolOutcome(spec, _error(f"Invalid arguments. {problems}"), invalid_call=True)
+
+    if not (slug_locked and getattr(args, "slug", None) is not None):
+        return tool.run(spec, args, user_messages)
+    outcome = tool.run(spec, args.model_copy(update={"slug": None}), user_messages)
+    reason = "The experiment name is fixed now; it cannot change."
+    result = {
+        **outcome.result,
+        "ok": False,
+        "rejected": [*outcome.result["rejected"], {"field": "slug", "reason": reason}],
+    }
+    return ToolOutcome(outcome.spec, result)
 
 
 def evidence_problem(

@@ -10,8 +10,12 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from experiment_copilot import __version__, config, design, report, stats, storage
+from experiment_copilot.agent import design_agent
+from experiment_copilot.agent import tools as agent_tools
+from experiment_copilot.agent.client import LLMError, MissingApiKeyError, OpenAIClient
 from experiment_copilot.models import (
     DesignInputs,
     Duration,
@@ -213,16 +217,7 @@ def validate_command(
     if not confirm:
         return
 
-    primary = design.primary_metric(spec)
-    console.print(
-        _inputs_table(
-            "Design inputs",
-            spec.inputs,
-            primary.desired_direction,
-            f"primary metric '{primary.name}'",
-            spec.plan,
-        )
-    )
+    console.print(_design_inputs_table(spec))
     if not yes and not typer.confirm("Confirm this design?", default=False):
         console.print("Not confirmed. No files were changed.")
         return
@@ -235,6 +230,143 @@ def validate_command(
     storage.save_spec(confirmed, spec_path)
     storage.save_text(design_path, report.render_design(confirmed))
     console.print(f"Confirmed. Saved {spec_path} and {design_path}.")
+
+
+NO_API_KEY_HELP = (
+    "OPENAI_API_KEY is not set, so the design conversation cannot start. Without a key "
+    "you can still use `expcopilot sample-size`, and `expcopilot validate` on a spec.json "
+    "you write yourself."
+)
+
+
+@app.command("design")
+def design_command(
+    request: Annotated[
+        str | None, typer.Argument(help="What you want to test, in your own words.")
+    ] = None,
+    spec_path: Annotated[
+        Path | None, typer.Option("--spec", help="Continue a saved draft spec.json.")
+    ] = None,
+    out: Annotated[Path, typer.Option("--out", help="Folder for new experiments.")] = Path(
+        "experiments"
+    ),
+    name: Annotated[
+        str | None, typer.Option("--name", help="Fixed slug for the experiment id.")
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option(help=f"LLM model (default: EXPCOPILOT_MODEL or {config.DEFAULT_MODEL})."),
+    ] = None,
+) -> None:
+    """Design an experiment in conversation; saves spec.json and design.md as it goes."""
+    if spec_path is not None and name is not None:
+        raise typer.BadParameter("--name only applies to a new experiment, not with --spec.")
+    if name is not None and not agent_tools.SLUG.fullmatch(name):
+        raise typer.BadParameter("--name must be 3-40 characters of a-z, 0-9 and '-'.")
+    try:
+        client = _llm_client(model)
+    except MissingApiKeyError:
+        _fail(NO_API_KEY_HELP)
+
+    console = Console()
+    if spec_path is not None:
+        spec = design.recompute(_load_spec(spec_path))
+        first_message = request
+    else:
+        first_message = request or input("What would you like to test? > ").strip()
+        if not first_message:
+            _fail('Describe what you want to test, for example: expcopilot design "..."')
+        now = datetime.now(UTC)
+        spec = design.recompute(
+            ExperimentSpec(
+                id=f"{now:%Y%m%d}-{name or 'experiment'}",
+                title="Untitled experiment",
+                created_at=now,
+                updated_at=now,
+                request=first_message,
+            )
+        )
+    saved_to: list[Path] = [spec_path] if spec_path is not None else []
+
+    def save(updated: ExperimentSpec) -> ExperimentSpec:
+        if not saved_to:
+            folder = _new_folder(out, updated.id)
+            updated = updated.model_copy(update={"id": folder.name})
+            saved_to.append(folder / "spec.json")
+        storage.save_spec(updated, saved_to[0])
+        storage.save_text(saved_to[0].with_name("design.md"), report.render_design(updated))
+        return updated
+
+    def confirm(proposed: ExperimentSpec) -> str | None:
+        _print_design(console, proposed)
+        console.print(_design_inputs_table(proposed))
+        try:
+            confirmed = typer.confirm("Confirm this design?", default=False)
+        except typer.Abort:  # Ctrl+C or end of input; the draft is already saved
+            raise KeyboardInterrupt from None
+        if confirmed:
+            return None
+        return input("What should change? (optional) > ").strip()
+
+    session = design_agent.Session(
+        ask=lambda: input("You > "),
+        say=lambda text: console.print(Text(f"Copilot > {text}")),
+        confirm=confirm,
+        save=save,
+    )
+    console.print("Type /show to see the design so far, or /quit to save and stop.")
+    try:
+        result = design_agent.run(
+            client, spec, first_message, session, slug_locked=spec_path is not None or bool(name)
+        )
+    except LLMError as error:
+        resume = (
+            f" Your draft is saved; continue with: expcopilot design --spec {saved_to[0]}"
+            if saved_to
+            else ""
+        )
+        _fail(f"{error}{resume}")
+
+    if result.ended == "confirmed":
+        console.print(f"Confirmed. Saved {saved_to[0]} and {saved_to[0].with_name('design.md')}.")
+        return
+    reasons = {
+        "interrupted": "Stopped.",
+        "turn_limit": f"The conversation reached {config.AGENT_MAX_TURNS} turns.",
+        "tool_limit": "The assistant made too many tool calls in one turn.",
+    }
+    if result.ended in reasons:
+        console.print(reasons[result.ended])
+    if saved_to:
+        console.print(
+            f"Draft saved at {saved_to[0]}. Continue with: expcopilot design --spec {saved_to[0]}"
+        )
+    else:
+        console.print("Nothing was saved.")
+
+
+def _llm_client(model: str | None) -> OpenAIClient:
+    """The LLM client for `design`; tests replace this with a fake."""
+    return OpenAIClient(model)
+
+
+def _new_folder(out: Path, experiment_id: str) -> Path:
+    """out/<id>, or out/<id>-2, -3 ... if that folder already exists (§3.5)."""
+    folder, suffix = out / experiment_id, 2
+    while folder.exists():
+        folder, suffix = out / f"{experiment_id}-{suffix}", suffix + 1
+    return folder
+
+
+def _design_inputs_table(spec: ExperimentSpec) -> Table:
+    primary = design.primary_metric(spec)
+    return _inputs_table(
+        "Design inputs",
+        spec.inputs,
+        primary.desired_direction,
+        f"primary metric '{primary.name}'",
+        spec.plan,
+    )
 
 
 def _fail(message: str) -> NoReturn:

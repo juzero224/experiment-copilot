@@ -1,0 +1,290 @@
+"""Scripted conversations for the design loop (docs/IMPLEMENTATION_PLAN.md §5.1, §5.5)."""
+
+import copy
+import json
+from datetime import UTC, datetime
+
+import pytest
+from fakes import FakeLLMClient, call, calls, text
+
+from experiment_copilot import config
+from experiment_copilot.agent.client import LLMError
+from experiment_copilot.agent.design_agent import (
+    INVALID_CALLS_NOTICE,
+    RESUME_NOTE,
+    Session,
+    run,
+)
+from experiment_copilot.agent.prompts import DESIGN_SYSTEM_PROMPT
+from experiment_copilot.design import recompute
+from experiment_copilot.models import ExperimentSpec
+
+NOW = datetime(2026, 10, 24, 9, 0, tzinfo=UTC)
+REQUEST = "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?"
+NUMBERS = (
+    "지금 가입 전환율은 10% 정도고, 가입 페이지에 새로 들어오는 사람은 하루 2,000명쯤이야. "
+    "상대 10% 개선을 보고 싶어."
+)
+
+
+class Recorder:
+    """A Session whose inputs are scripted and whose outputs are recorded."""
+
+    def __init__(self, inputs=(), confirm_answers=()):
+        self.inputs = list(inputs)
+        self.confirm_answers = list(confirm_answers)
+        self.said, self.saved, self.confirmed = [], [], []
+
+    def ask(self):
+        if not self.inputs:
+            raise EOFError
+        answer = self.inputs.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    def session(self):
+        return Session(
+            ask=self.ask,
+            say=self.said.append,
+            confirm=lambda spec: self.confirmed.append(spec) or self.confirm_answers.pop(0),
+            save=lambda spec: self.saved.append(spec) or spec,
+        )
+
+
+def new_spec() -> ExperimentSpec:
+    return recompute(
+        ExperimentSpec(
+            id="20261024-experiment",
+            title="Untitled experiment",
+            created_at=NOW,
+            updated_at=NOW,
+            request=REQUEST,
+        )
+    )
+
+
+def structure(spec_data, slug="signup-cta"):
+    """The model's first move: hypothesis, variants and metrics."""
+    return calls(
+        (
+            "update_experiment",
+            {
+                "title": "Signup button redesign",
+                "slug": slug,
+                "hypothesis": spec_data["hypothesis"],
+                "variants": spec_data["variants"],
+            },
+        ),
+        ("set_metrics", {"metrics": spec_data["metrics"]}),
+    )
+
+
+RECORD_NUMBERS = call(
+    "record_inputs",
+    items=[
+        {"field": "baseline_rate", "value": 0.10, "evidence": "가입 전환율은 10% 정도고"},
+        {"field": "daily_eligible_users", "value": 2000, "evidence": "하루 2,000명쯤이야"},
+        {"field": "mde", "value": 0.10, "evidence": "상대 10% 개선"},
+        {"field": "mde_type", "value": "relative", "evidence": "상대 10% 개선"},
+    ],
+)
+
+
+def tool_results(fake) -> list[dict]:
+    """Every tool result the model saw, in order."""
+    last = fake.requests[-1]["messages"]
+    return [json.loads(m["content"]) for m in last if m["role"] == "tool"]
+
+
+def test_signup_scenario_from_request_to_confirmed_design(spec_data):
+    fake = FakeLLMClient(
+        [
+            structure(spec_data),
+            text("현재 전환율, 하루 신규 방문자 수, 감지할 개선 폭을 알려 주세요."),
+            RECORD_NUMBERS,
+            text("그룹당 14,749명, 21일이 필요합니다. 확정할까요?"),
+            call("finalize_design"),
+        ]
+    )
+    user = Recorder(inputs=[NUMBERS, "확정해줘"], confirm_answers=[None])
+
+    result = run(fake, new_spec(), REQUEST, user.session())
+
+    assert result.ended == "confirmed"
+    assert result.spec.status == "designed"
+    assert result.spec.confirmed_at is not None
+    assert result.spec.id == "20261024-signup-cta"
+    assert result.spec.plan.n_control == 14749
+    assert result.spec.inputs.baseline_rate.evidence == "가입 전환율은 10% 정도고"
+    assert user.saved[-1] == result.spec
+    assert user.said[0].startswith("현재 전환율")  # missing information -> a question
+    assert len(user.confirmed) == 1
+
+
+def test_every_request_starts_with_the_prompt_and_the_latest_design(spec_data):
+    fake = FakeLLMClient([structure(spec_data), text("질문")])
+
+    run(fake, new_spec(), REQUEST, Recorder().session())
+
+    first, second = fake.requests
+    assert first["messages"][0] == {"role": "system", "content": DESIGN_SYSTEM_PROMPT}
+    assert "Untitled experiment" in first["messages"][1]["content"]
+    assert "Signup button redesign" in second["messages"][1]["content"]
+    assert first["messages"][2] == {"role": "user", "content": REQUEST}
+    assert first["tools"] is not None
+
+
+def test_a_number_the_user_never_said_is_rejected(spec_data):
+    fabricated = call(
+        "record_inputs",
+        items=[{"field": "baseline_rate", "value": 0.10, "evidence": "전환율은 10%"}],
+    )
+    fake = FakeLLMClient([structure(spec_data), fabricated, text("전환율을 알려 주세요.")])
+
+    result = run(fake, new_spec(), REQUEST, Recorder().session())
+
+    assert result.spec.inputs.baseline_rate is None
+    assert tool_results(fake)[-1]["rejected"][0]["field"] == "baseline_rate"
+
+
+def test_finalize_with_errors_is_refused_and_the_user_is_not_asked(spec_data):
+    fake = FakeLLMClient([call("finalize_design"), text("아직 정보가 부족합니다.")])
+    user = Recorder()
+
+    result = run(fake, new_spec(), REQUEST, user.session())
+
+    assert result.ended == "quit"
+    assert user.confirmed == []
+    assert tool_results(fake)[0]["ok"] is False
+    assert result.spec.status == "draft"
+
+
+def test_declining_sends_the_reason_back_and_its_words_count_as_evidence(spec_data):
+    reason = "MDE를 상대 5%로 바꾸고 싶어"
+    fake = FakeLLMClient(
+        [
+            structure(spec_data),
+            text("숫자를 알려 주세요."),
+            RECORD_NUMBERS,
+            call("finalize_design"),
+            call(
+                "record_inputs",
+                items=[{"field": "mde", "value": 0.05, "evidence": "상대 5%"}],
+            ),
+            call("finalize_design"),
+        ]
+    )
+    user = Recorder(inputs=[NUMBERS], confirm_answers=[reason, None])
+
+    result = run(fake, new_spec(), REQUEST, user.session())
+
+    assert result.ended == "confirmed"
+    assert result.spec.inputs.mde.value == 0.05
+    sent = fake.requests[4]["messages"]
+    assert {"role": "user", "content": f"I am not confirming the design yet. {reason}"} in sent
+
+
+def test_too_many_tool_calls_in_one_turn_stop_with_the_draft_saved(spec_data):
+    replies = [call("update_experiment", title=f"Title {i}") for i in range(20)]
+    user = Recorder()
+
+    result = run(FakeLLMClient(replies), new_spec(), REQUEST, user.session())
+
+    assert result.ended == "tool_limit"
+    assert len(user.saved) == config.AGENT_MAX_TOOL_CALLS_PER_TURN
+    assert user.saved[-1].title == f"Title {config.AGENT_MAX_TOOL_CALLS_PER_TURN - 1}"
+
+
+def test_too_many_turns_stop_with_the_draft_saved(monkeypatch):
+    monkeypatch.setattr(config, "AGENT_MAX_TURNS", 2)
+    fake = FakeLLMClient([text("첫 질문"), text("두 번째 질문")])
+    user = Recorder(inputs=["답", "이 답은 읽지 않는다"])
+
+    result = run(fake, new_spec(), REQUEST, user.session())
+
+    assert result.ended == "turn_limit"
+    assert user.said == ["첫 질문", "두 번째 질문"]
+    assert user.inputs == ["이 답은 읽지 않는다"]  # no question that would go unanswered
+
+
+def test_repeated_invalid_calls_hand_control_back_to_the_user():
+    fake = FakeLLMClient([call("no_such_tool")] * 3)
+    user = Recorder(inputs=["/quit"])
+
+    result = run(fake, new_spec(), REQUEST, user.session())
+
+    assert user.said == [INVALID_CALLS_NOTICE]
+    assert result.ended == "quit"
+
+
+def test_show_prints_the_design_and_quit_ends_without_another_request(spec_data):
+    fake = FakeLLMClient([structure(spec_data), text("질문")])
+    user = Recorder(inputs=["/show", "", "/quit"])
+
+    result = run(fake, new_spec(), REQUEST, user.session())
+
+    assert result.ended == "quit"
+    assert user.said[1].startswith("Signup button redesign (20261024-signup-cta), status: draft")
+    assert "Missing inputs: baseline_rate, mde, mde_type, daily_eligible_users" in user.said[1]
+    assert len(fake.requests) == 2
+
+
+def test_end_of_input_and_ctrl_c_end_the_session():
+    assert run(FakeLLMClient([text("q")]), new_spec(), REQUEST, Recorder().session()).ended == (
+        "quit"
+    )
+    interrupted = Recorder(inputs=[KeyboardInterrupt()])
+    assert run(FakeLLMClient([text("q")]), new_spec(), REQUEST, interrupted.session()).ended == (
+        "interrupted"
+    )
+
+
+def test_llm_errors_propagate_after_changes_are_saved(spec_data):
+    class FailingClient(FakeLLMClient):
+        def complete(self, messages, tools=None, tool_choice=None):
+            if not self.replies:
+                raise LLMError("Could not reach the OpenAI API.")
+            return super().complete(messages, tools, tool_choice)
+
+    user = Recorder()
+
+    with pytest.raises(LLMError):
+        run(FailingClient([structure(spec_data)]), new_spec(), REQUEST, user.session())
+    assert user.saved[-1].title == "Signup button redesign"
+
+
+def test_changing_a_confirmed_design_returns_it_to_draft(spec_data):
+    designed = recompute(ExperimentSpec.model_validate(spec_data)).model_copy(
+        update={"status": "designed", "confirmed_at": NOW}
+    )
+    fake = FakeLLMClient([call("update_experiment", title="Changed"), text("바꿨습니다.")])
+
+    result = run(fake, designed, "제목 바꿔줘", Recorder().session(), slug_locked=True)
+
+    assert result.spec.status == "draft"
+    assert result.spec.confirmed_at is None
+
+
+def test_the_slug_is_fixed_after_the_first_save(spec_data):
+    fake = FakeLLMClient(
+        [
+            structure(spec_data, slug="first-name"),
+            call("update_experiment", slug="second"),
+            text("q"),
+        ]
+    )
+
+    result = run(fake, new_spec(), REQUEST, Recorder().session())
+
+    assert result.spec.id == "20261024-first-name"
+    assert tool_results(fake)[-1]["rejected"][0]["field"] == "slug"
+
+
+def test_resuming_a_draft_starts_with_the_resume_note(spec_data):
+    draft = recompute(ExperimentSpec.model_validate(copy.deepcopy(spec_data)))
+    fake = FakeLLMClient([text("남은 것은 없습니다.")])
+
+    run(fake, draft, None, Recorder().session(), slug_locked=True)
+
+    assert fake.requests[0]["messages"][2] == {"role": "system", "content": RESUME_NOTE}

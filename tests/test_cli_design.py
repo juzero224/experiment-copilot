@@ -1,0 +1,211 @@
+"""End-to-end tests for `expcopilot design` with a fake LLM (docs/IMPLEMENTATION_PLAN.md §4.2)."""
+
+import json
+import re
+
+import pytest
+from fakes import FakeLLMClient, call, calls, text
+from typer.testing import CliRunner
+
+from experiment_copilot import cli
+from experiment_copilot.agent.client import LLMError, MissingApiKeyError
+from experiment_copilot.cli import app
+from experiment_copilot.models import ExperimentSpec
+
+runner = CliRunner()
+# Typer and Rich may color output on CI, so text is compared with ANSI styles removed.
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+REQUEST = "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?"
+NUMBERS = "지금 가입 전환율은 10% 정도고, 하루 2,000명쯤이야. 상대 10% 개선을 보고 싶어."
+
+
+def use_fake(monkeypatch, replies):
+    fake = FakeLLMClient(replies)
+    monkeypatch.setattr(cli, "_llm_client", lambda model: fake)
+    return fake
+
+
+def run(*args, input=None):
+    result = runner.invoke(app, ["design", *args], input=input, env={"COLUMNS": "200"})
+    return result, ANSI_ESCAPE.sub("", result.output)
+
+
+def signup_replies(spec_data):
+    return [
+        calls(
+            (
+                "update_experiment",
+                {
+                    "title": "Signup button redesign",
+                    "slug": "signup-cta",
+                    "hypothesis": spec_data["hypothesis"],
+                    "variants": spec_data["variants"],
+                },
+            ),
+            ("set_metrics", {"metrics": spec_data["metrics"]}),
+        ),
+        text("현재 전환율, 하루 신규 방문자 수, 개선 폭을 알려 주세요."),
+        call(
+            "record_inputs",
+            items=[
+                {"field": "baseline_rate", "value": 0.10, "evidence": "가입 전환율은 10% 정도고"},
+                {"field": "daily_eligible_users", "value": 2000, "evidence": "하루 2,000명쯤이야"},
+                {"field": "mde", "value": 0.10, "evidence": "상대 10% 개선"},
+                {"field": "mde_type", "value": "relative", "evidence": "상대 10% 개선"},
+            ],
+        ),
+        call("finalize_design"),
+    ]
+
+
+def test_design_from_request_to_confirmed_files(tmp_path, monkeypatch, spec_data):
+    use_fake(monkeypatch, signup_replies(spec_data))
+
+    result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\ny\n")
+
+    assert result.exit_code == 0, out
+    folder = next(tmp_path.glob("*-signup-cta"))
+    spec = ExperimentSpec.model_validate_json((folder / "spec.json").read_text(encoding="utf-8"))
+    assert spec.status == "designed"
+    assert spec.plan.n_control == 14749
+    assert spec.request == REQUEST
+    design_md = (folder / "design.md").read_text(encoding="utf-8")
+    assert "| Status | designed |" in design_md
+    assert "Copilot > 현재 전환율" in out
+    assert "Confirm this design?" in out
+    assert "Confirmed. Saved" in out
+
+
+def test_declining_at_the_prompt_keeps_a_draft_with_design_md(tmp_path, monkeypatch, spec_data):
+    use_fake(monkeypatch, [*signup_replies(spec_data), text("무엇을 바꿀까요?")])
+
+    result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\nn\n\n/quit\n")
+
+    assert result.exit_code == 0, out
+    folder = next(tmp_path.glob("*-signup-cta"))
+    spec = ExperimentSpec.model_validate_json((folder / "spec.json").read_text(encoding="utf-8"))
+    assert spec.status == "draft"
+    assert "| Status | draft |" in (folder / "design.md").read_text(encoding="utf-8")
+    assert "Continue with: expcopilot design --spec" in out
+
+
+def test_input_ending_at_the_confirm_prompt_keeps_the_draft(tmp_path, monkeypatch, spec_data):
+    use_fake(monkeypatch, signup_replies(spec_data))
+
+    result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\n")
+
+    assert result.exit_code == 0, out
+    assert "Stopped." in out
+    assert "Continue with: expcopilot design --spec" in out
+    spec_json = next(tmp_path.glob("*-signup-cta/spec.json")).read_text(encoding="utf-8")
+    assert ExperimentSpec.model_validate_json(spec_json).status == "draft"
+
+
+def test_a_draft_from_design_is_confirmed_with_validate(tmp_path, monkeypatch, spec_data):
+    use_fake(monkeypatch, [*signup_replies(spec_data)[:3], text("확정할 준비가 됐습니다.")])
+    result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\n/quit\n")
+    assert result.exit_code == 0, out
+    path = next(tmp_path.glob("*-signup-cta/spec.json"))
+
+    result = runner.invoke(app, ["validate", str(path), "--confirm", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    spec = ExperimentSpec.model_validate_json(path.read_text(encoding="utf-8"))
+    assert spec.status == "designed"
+    assert spec.inputs.daily_eligible_users.evidence == "하루 2,000명쯤이야"
+    assert "| Status | designed |" in path.with_name("design.md").read_text(encoding="utf-8")
+
+
+def test_an_empty_request_is_an_input_error(tmp_path, monkeypatch):
+    use_fake(monkeypatch, [])
+
+    result, out = run("--out", str(tmp_path), input="\n")
+
+    assert result.exit_code == 1
+    assert "Describe what you want to test" in out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_missing_api_key_explains_what_still_works_and_writes_nothing(tmp_path, monkeypatch):
+    def no_key(model):
+        raise MissingApiKeyError("OPENAI_API_KEY is not set.")
+
+    monkeypatch.setattr(cli, "_llm_client", no_key)
+
+    result, out = run(REQUEST, "--out", str(tmp_path))
+
+    assert result.exit_code == 1
+    assert "OPENAI_API_KEY is not set" in out
+    assert "expcopilot sample-size" in out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_quitting_before_any_change_saves_nothing(tmp_path, monkeypatch):
+    use_fake(monkeypatch, [text("무엇을 실험하고 싶으세요?")])
+
+    result, out = run(REQUEST, "--out", str(tmp_path), input="/quit\n")
+
+    assert result.exit_code == 0, out
+    assert "Nothing was saved." in out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_llm_error_exits_1_and_says_how_to_continue(tmp_path, monkeypatch, spec_data):
+    fake = use_fake(monkeypatch, signup_replies(spec_data)[:1])
+    original = fake.complete
+
+    def complete(messages, tools=None, tool_choice=None):
+        if not fake.replies:
+            raise LLMError("Could not reach the OpenAI API.")
+        return original(messages, tools, tool_choice)
+
+    fake.complete = complete
+
+    result, out = run(REQUEST, "--out", str(tmp_path))
+
+    assert result.exit_code == 1
+    assert "Could not reach the OpenAI API." in out
+    assert "expcopilot design --spec" in out
+    assert next(tmp_path.glob("*-signup-cta/spec.json")).exists()
+
+
+def test_resuming_with_spec_saves_to_the_same_file(tmp_path, monkeypatch, spec_data):
+    path = tmp_path / "my-experiment" / "spec.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(spec_data, ensure_ascii=False), encoding="utf-8")
+    use_fake(monkeypatch, [call("update_experiment", title="Renamed"), text("바꿨어요.")])
+
+    result, out = run("제목을 바꿔줘", "--spec", str(path), input="/quit\n")
+
+    assert result.exit_code == 0, out
+    saved = ExperimentSpec.model_validate_json(path.read_text(encoding="utf-8"))
+    assert saved.title == "Renamed"
+    assert (path.parent / "design.md").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["my-experiment"]
+
+
+def test_an_existing_folder_gets_a_suffix(tmp_path, monkeypatch, spec_data):
+    for _ in range(2):  # the same slug twice
+        use_fake(monkeypatch, [*signup_replies(spec_data)[:1], text("q")])
+        result, out = run(REQUEST, "--out", str(tmp_path), input="/quit\n")
+
+    assert result.exit_code == 0, out
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert len(names) == 2 and names[1] == f"{names[0]}-2"
+    spec = ExperimentSpec.model_validate_json(
+        (tmp_path / names[1] / "spec.json").read_text(encoding="utf-8")
+    )
+    assert spec.id == names[1]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        [REQUEST, "--name", "Bad Name!"],
+        ["--spec", "spec.json", "--name", "signup"],
+    ],
+)
+def test_usage_errors_exit_2(args):
+    result, _ = run(*args)
+
+    assert result.exit_code == 2

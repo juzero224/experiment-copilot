@@ -457,7 +457,8 @@ experiments/20261024-signup-button/
 └── report.md
 ```
 
-- `id` = `YYYYMMDD-<slug>`. slug는 LLM이 제안하고 `^[a-z0-9-]{3,40}$`로 검증한다. `--name`으로 직접 지정할 수 있고, 검증에 실패하면 `experiment`를 쓴다. 같은 이름의 디렉터리가 있으면 `-2`, `-3`을 붙인다.
+- `id` = `YYYYMMDD-<slug>`. slug는 LLM이 제안하고 `^[a-z0-9-]{3,40}$`로 검증한다. 처음 slug는 `experiment`이고, 형식이 틀린 제안은 거부되어 그대로 남는다. `--name`으로 직접 지정할 수 있으며, `--name`의 형식이 틀리면 사용법 오류(종료 코드 2)다(W2-5). 같은 이름의 디렉터리가 있으면 `-2`, `-3`을 붙이고 `id`도 폴더 이름과 같게 맞춘다.
+- 폴더는 첫 저장 때 만들고, 그 뒤에는 이름(`id`)을 바꾸지 않는다. 그래서 첫 저장 뒤의 slug 변경은 거부한다(W2-5).
 - JSON은 UTF-8, 들여쓰기 2칸, LF 줄바꿈으로 저장한다(OS가 달라도 파일 내용이 같다). `storage.load_spec`·`storage.save_spec`.
 
 ---
@@ -515,6 +516,14 @@ expcopilot design "회원가입 버튼 디자인을 바꾸면 가입 전환율�
 
   대화 중 명령:  /show  현재 spec 요약 출력      /quit  draft 저장 후 종료
 ```
+
+- `REQUEST`를 생략하면 입력을 받는다. 빈 요청은 입력 오류(종료 코드 1)다.
+- `--name`은 새 실험에만 쓴다. `--spec`과 함께 쓰거나 형식이 틀리면 사용법 오류(종료 코드 2)다.
+- API 키가 없으면 대화를 시작하기 전에 LLM 없이 쓸 수 있는 명령을 안내하고 종료 코드 1로 끝낸다. 파일을 만들지 않는다.
+- 새 실험은 spec이 처음 바뀔 때 `<out>/<id>/`를 만들고(§3.5), 이후 바뀔 때마다 `spec.json`과 `design.md`를 덮어쓴다. `--spec`이면 그 파일과 같은 폴더에 저장한다. 아무것도 바뀌지 않고 끝나면 파일을 만들지 않는다.
+- 확정 단계는 `validate --confirm`과 같은 설계 요약과 입력 표를 보여 주고 `y/N`을 묻는다. 거절하면 바꿀 점을 선택적으로 입력받아 대화를 이어 간다.
+- 끝날 때: 확정이면 저장 위치를, `/quit`·입력 끝·Ctrl+C·한도 초과면 draft 위치와 `expcopilot design --spec <path>`를 안내한다. 모두 종료 코드 0이다. LLM 오류는 종료 코드 1이며, draft가 있으면 이어 가는 명령을 함께 보여 준다.
+- 모델의 답은 서식(Rich markup) 해석 없이 `Copilot > ...`로 그대로 출력한다.
 
 **`validate`**
 
@@ -603,6 +612,18 @@ for turn in 1..AGENT_MAX_TURNS:
 - **spec이 상태다.** 대화 기록은 메모리에만 두고 저장하지 않는다. 이어서 진행할 때는 spec 요약을 context로 넣어 시작한다.
 - 확정은 LLM이 아니라 CLI가 한다. `finalize_design`이 ERROR 없이 통과하면 CLI가 설계 요약(입력값 ← 인용, 출처 표시)을 보여 주고 `y/N`을 묻는다. 사용자가 거절하면 그 사유를 사용자 메시지로 대화에 추가한다.
 
+구현 세부 (W2-5, `agent/design_agent.py`). 입력·출력·확인·저장은 `Session`으로 받아서 CLI와 테스트가 같은 루프를 쓴다.
+
+- 한 턴은 모델이 도구를 여러 번 부른 뒤 사용자에게 말할 때까지다. 마지막 턴(`AGENT_MAX_TURNS`)이 끝나면 답할 수 없는 입력을 받지 않고 바로 끝낸다(`turn_limit`).
+- 턴당 도구 호출 한도는 한 응답 안의 호출도 하나씩 센다. 한도에 닿으면 그 응답의 호출까지 실행·저장하고 끝낸다(`tool_limit`).
+- 연속 오류는 없는 도구·깨진 인자(`ToolOutcome.invalid_call`)만 센다. evidence나 범위로 거부된 항목은 사용자에게 다시 물어야 하는 정상 결과라서 세지 않는다. 3회 연속이면 사용자에게 다시 말해 달라고 알리고 입력을 받는다.
+- 도구가 spec을 바꿀 때마다 `updated_at`을 갱신해 저장한다. 확정(`designed`)된 spec이 바뀌면 `draft`로 되돌리고 `confirmed_at`을 지운다.
+- 첫 저장 뒤에는 slug를 바꿀 수 없다(§3.5). `--spec`이나 `--name`으로 시작하면 처음부터 고정이다. 고정된 뒤 받은 slug는 거부하고 나머지 필드는 반영한다.
+- 확인을 거절하면 "I am not confirming the design yet. <사유>"를 사용자 메시지로 넣는다. 사유도 사용자 발화이므로 evidence 인용 대상이다. 확정하면 `status=designed`, `confirmed_at`을 기록해 저장한다.
+- 매 요청은 [시스템 프롬프트, 최신 설계 JSON(스키마 버전·시각 제외), 대화 기록] 순서다. 재개할 때는 최초 요청 대신 빠진 것을 묻게 하는 시스템 안내로 시작한다.
+- `/show`는 LLM을 부르지 않고 요약(제목·id·상태, 빠진 입력, 계획, 이슈)을 보여 준다. 빈 입력은 무시한다. `/quit`과 입력 끝은 `quit`, Ctrl+C는 확인 프롬프트에서도 `interrupted`다.
+- LLM 오류는 루프 밖으로 전달한다. 그 전의 변경은 이미 저장되어 있다.
+
 ### 5.2 도구
 
 도구는 5개로 제한한다. 상태를 바꾸는 도구는 실행 후 항상 `recompute → validate_design → draft 저장`을 거치고,
@@ -621,7 +642,7 @@ for turn in 1..AGENT_MAX_TURNS:
 
 구현 세부 (W2-4, `agent/tools.py`):
 
-- 도구는 순수 함수다. `execute(spec, name, arguments, user_messages)`가 재계산된 새 spec과 LLM에 돌려줄 결과를 반환하고, draft 저장은 대화 루프(`design_agent.py`)가 한다.
+- 도구는 순수 함수다. `execute(spec, name, arguments, user_messages, *, slug_locked=False)`가 재계산된 새 spec과 LLM에 돌려줄 결과, 확인 단계로 넘길지(`finalize`), 잘못된 호출인지(`invalid_call`)를 `ToolOutcome`으로 반환하고, draft 저장은 대화 루프(`design_agent.py`)가 한다. `slug_locked`이면 slug만 거부한다(W2-5).
 - 상태를 바꾸는 도구의 결과: `{ok, applied, rejected, missing_inputs, plan, issues}`. `rejected`에는 항목별 거부 사유가 들어가고, 통과한 항목은 그대로 반영된다.
 - `update_experiment`: 넘긴 필드만 바꾼다. `hypothesis`는 넘긴 항목만 합치고, `slug`는 `^[a-z0-9-]{3,40}$`를 통과하면 `id`를 `<created_at 날짜>-<slug>`로 바꾼다. 형식이 틀린 slug는 거부하고 나머지는 반영한다.
 - `mde_tradeoff`: spec을 바꾸지 않고 `{ok, direction, rows, note}`를 돌려준다. 방향은 Primary 지표를 따른다. baseline이나 Primary가 없으면 무엇이 필요한지 알려 준다.
@@ -675,7 +696,7 @@ LLM이 사용자가 말하지 않은 숫자를 기록하지 못하게 하는 핵
 | 도구 인자 검증 실패 | 오류 메시지를 도구 결과로 돌려줘 LLM이 고치게 한다. 연속 `AGENT_MAX_CONSECUTIVE_TOOL_ERRORS`(3)회 실패하면 사용자에게 알리고 다음 입력을 받는다 |
 | 턴·도구 호출 한도 초과 | draft 저장 후 종료, 이어서 진행하는 방법 안내 |
 | API 오류·네트워크 오류 | SDK 기본 재시도 후에도 실패하면 draft 저장, 오류 메시지 출력, 종료 코드 1. `agent/client.py`가 오류를 할 일을 알려 주는 메시지로 바꾼다: 키 거부 → `OPENAI_API_KEY` 확인, 한도 초과 → 대기·요금제 확인, 연결 실패 → 네트워크·`OPENAI_BASE_URL` 확인, 모델 없음 → `EXPCOPILOT_MODEL` 확인, 요청 거부 → tool calling을 지원하는 모델 사용 |
-| API 키 없음 | 시작 전에 확인하고, LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내 |
+| API 키 없음 | 시작 전에 확인하고, LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내. `analyze`는 명령이 생기는 W3에서 안내에 넣는다 |
 | Ctrl+C | draft 저장 후 종료 |
 
 ### 5.6 결과 해석 (`interpret.py`)
@@ -1013,9 +1034,9 @@ B,14760,1640,5390,151
 | 판단 구조 | `analysis` | 판단표 전수 테스트와 시나리오 테스트 (§9.5) | 기본 |
 | 리포트 표현 | `report` | 사용자 진술·확인 불가 항목 표시 규칙, 단정 표현 금지 (§9.5, §10.4) | 기본 |
 | Agent 도구 | `agent/tools` | §5.3 evidence 규칙(통과 예시와 우회 시도), 도구별 동작, 잘못된 호출, 순수성, 스키마 (`tests/test_agent_tools.py`) | 기본 |
-| Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 | 기본 |
+| Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 (`tests/test_design_agent.py`, 수치 거부 규칙은 `tests/test_agent_tools.py`) | 기본 |
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 | 기본 |
-| E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
+| E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
 | LLM 클라이언트 | `agent/client` | SDK를 흉내 낸 stub으로 요청 형태(`reasoning_effort` 포함), 응답 변환, 오류 메시지, 키 없음, 환경 변수 읽기 확인 (`tests/test_llm_client.py`) | 기본 |
 | 구조 | 전체 | §2.3 의존성 규칙 (`tests/test_architecture.py`) | 기본 |
 | 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행. 키가 없으면 건너뛴다. 기본 모델이 Chat Completions에서 tool calling을 하는지 확인 (`tests/test_llm_live.py`) | 수동 |
@@ -1203,7 +1224,7 @@ B,14760,1640,5390,151
 | W2-2 ✅ | `report.py`: `design.md` 렌더링(분석 시 확인 항목 포함, §10.1) + golden 테스트 | 0.5일 | Must |
 | W2-3 ✅ | `agent/client.py`, `tests/fakes.py`, 기본 모델 결정, API 키 없음 처리 | 0.5일 | Must |
 | W2-4 ✅ | `agent/tools.py`: 도구 스키마·핸들러, evidence 검증(§5.3) + 테스트 | 1일 | Must (`mde_tradeoff`는 Should) |
-| W2-5 | `agent/design_agent.py`, `prompts.py`, `design` 명령: 루프, 한도, draft 저장·재개, 확정 단계 | 1일 | Must |
+| W2-5 ✅ | `agent/design_agent.py`, `prompts.py`, `design` 명령: 루프, 한도, draft 저장·재개, 확정 단계 | 1일 | Must |
 | W2-6 | 실제 LLM으로 회원가입 시나리오 프롬프트 튜닝(`llm` 마커 테스트), 설계 경로 E2E, README 초안(설치와 설계 기능 사용법) | 1일 | Must |
 
 진행 메모:
@@ -1211,15 +1232,16 @@ B,14760,1640,5390,151
 - W2-1 (2026-10-24): `design.py`(`recompute`, `validate_design`, `primary_metric`), `storage.py`(spec 읽기·쓰기), `validate` 명령 작성. `sample-size`와 확정 전 요약이 같은 입력 표를 쓰도록 정리했다(동작 변화 없음). 테스트 48개: D001~D015 각 규칙과 심각도(28가지 상황, D015 경계 2개), 계획 계산 조건, 순수성·결정성, 낡은 plan 무시, 감소 방향, 기간 없음, 메시지의 수정 안내, `validate`의 읽기 전용 동작, ERROR 시 종료 코드 1, `--confirm` 확정·거절·차단, `--yes` 단독 사용, 읽을 수 없거나 형식이 틀린 파일, 알 수 없는 필드 이름 안내. LLM 없이 직접 작성한 spec을 `validate --confirm --yes`로 확정·저장하는 것까지 확인했다(`design.md`는 W2-2). 실제 명령도 실행해 출력과 저장 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `7ed794b`)는 통과했다(사용자가 Actions에서 확인).
 - W2-2 (2026-10-24): `report.render_design`과 분석 시 확인 항목 문구(`analysis.py`의 Q01~Q07·V01·V02, U01~U04, N01~N06) 작성, `validate --confirm`이 `design.md`도 저장하도록 연결. golden 파일(`tests/golden/design_signup.md`)은 생성 후 직접 검토했다. 검토 중 통계 가정 목록의 제목을 "Statistical assumptions"로 바꿔 아래쪽 설계 가정 섹션과 구분했다. 테스트 7개 추가와 `validate` 테스트 보강: golden 일치, 섹션 순서, 확인 항목 전부 포함, 오류가 있는 draft, 기간 없음, 표 깨짐 방지, 결정성, 확정 시에만 design.md 생성. 실제 명령도 실행해 생성된 파일을 확인했다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `2c67a91`)는 통과했다(사용자가 Actions에서 확인).
 - W2-3 (2026-10-24): `agent/client.py`(`OpenAIClient.complete`, `Reply`, `ToolCall`, `LLMError`, `MissingApiKeyError`), `tests/fakes.py`(`FakeLLMClient`), `config.DEFAULT_MODEL`·`LLM_REASONING_EFFORT`·`model_name` 작성, `openai` 의존성 추가. OpenAI 공식 문서를 확인해 보니 최신 모델은 tool calling에 Responses API가 필요해서, 사용자와 D-34(Chat Completions 유지, `gpt-6-luna`)를 정했다. 설치된 openai 3.37.0의 인터페이스를 직접 확인한 뒤 구현했다. 테스트 20개: 요청 형태, 도구가 없을 때 생략, 응답 변환, 대화 메시지 형식, 기본 모델, 키 없음, 키·`OPENAI_BASE_URL` 읽기, 오류 7가지의 안내 메시지, 가짜 클라이언트의 재생·기록·소진, 모델 이름 우선순위, 문자열 상수 문서 일치, §2.3 의존성 규칙. 실제 API 테스트(`-m llm`)는 이 컴퓨터에 `OPENAI_API_KEY`가 없어 실행하지 못했다(건너뜀 확인). 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `b59aacf`)는 통과했다(사용자가 Actions에서 확인).
-- W2-4 (2026-10-24): `agent/tools.py`(도구 5개의 인자 모델·스키마·핸들러, `execute`, `evidence_problem`) 작성. 입력 허용 범위를 `design.out_of_range`로 꺼내 검증과 도구가 같은 정의를 쓰게 했다(검증 결과는 그대로). evidence 검증은 §5.3 규칙에 더해 잘린 숫자 인용 거부, 한국어 퍼센트 표현, 전각 숫자, 배수 단위 규칙을 정했다(§5.3 구현 세부). 테스트 45개: §5.3 예시를 포함한 통과 12가지와 우회 시도 9가지, 회원가입 시나리오 수치 기록 후 계획 계산, 부분 반영, 단위 혼동, 기본값 변경, 잘못된 값 4가지, 도구별 동작, 잘못된 호출 5가지(계산 도구에 숫자 전달 포함), 순수성, 스키마. 대화 루프 수준의 확인(누락 정보 질문, 한도 초과 시 draft 저장)은 W2-5에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W2-4 (2026-10-24): `agent/tools.py`(도구 5개의 인자 모델·스키마·핸들러, `execute`, `evidence_problem`) 작성. 입력 허용 범위를 `design.out_of_range`로 꺼내 검증과 도구가 같은 정의를 쓰게 했다(검증 결과는 그대로). evidence 검증은 §5.3 규칙에 더해 잘린 숫자 인용 거부, 한국어 퍼센트 표현, 전각 숫자, 배수 단위 규칙을 정했다(§5.3 구현 세부). 테스트 45개: §5.3 예시를 포함한 통과 12가지와 우회 시도 9가지, 회원가입 시나리오 수치 기록 후 계획 계산, 부분 반영, 단위 혼동, 기본값 변경, 잘못된 값 4가지, 도구별 동작, 잘못된 호출 5가지(계산 도구에 숫자 전달 포함), 순수성, 스키마. 대화 루프 수준의 확인(누락 정보 질문, 한도 초과 시 draft 저장)은 W2-5에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `f263238`)는 통과했다(사용자가 Actions에서 확인).
+- W2-5 (2026-11-05): `agent/design_agent.py`(대화 루프 `run`, `Session`, `/show` 요약), `agent/prompts.py`(설계 시스템 프롬프트와 최신 설계 context), `design` 명령 작성. `agent/tools.execute`에 slug 고정과 잘못된 호출 표시를 더했다. 루프 규칙은 §5.1 구현 세부, 명령 동작은 §4.2에 적었다. 계획과 달라진 점: `--name`의 형식이 틀리면 `experiment`로 바꾸지 않고 사용법 오류로 했다(사용자가 직접 준 값을 조용히 바꾸지 않기 위해, §3.5). 테스트 26개: 회원가입 시나리오(요청 → 질문 → 수치 기록 → 확정), 매 요청의 프롬프트와 최신 설계, 근거 없는 수치 거부, ERROR가 있으면 확인을 묻지 않음, 거절 사유 전달과 사유의 evidence 인정, 도구 호출·턴 한도, 잘못된 호출 3회 연속, `/show`·`/quit`·입력 끝·Ctrl+C, LLM 오류 전 변경 저장, 확정된 설계를 바꾸면 draft로 복귀, slug 고정, 재개 안내, CLI E2E 12개(확정 파일, 거절 후 draft, 확인 프롬프트에서 입력 끝, `design` → `validate --confirm --yes`, 빈 요청, 키 없음, 변경 없이 종료, LLM 오류 안내, `--spec` 재개, 폴더 접미사, 사용법 오류 2가지). 실제 명령으로 키 없음 안내·파일 미생성·`--help`를 확인했고, Rich가 `[...]`를 서식으로 읽어 `--model` 도움말이 사라지던 문제를 고쳤다. 실제 LLM 대화는 `OPENAI_API_KEY`가 없어 W2-6에서 한다. 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 **M1 완료 조건 — 설계 기능만으로 사용할 수 있다.** 분석 기능 없이도 이 상태로 쓸 수 있어야 한다.
 
 - [ ] 새로 clone한 저장소에서 README 초안대로 `uv sync` 후 `sample-size`, `design`, `validate`가 동작한다
 - [ ] 실제 LLM으로 회원가입 시나리오가 확정까지 진행되어 `spec.json`, `design.md`가 생성된다 (수동, 대화 기록 보관)
 - [x] `design.md` 하나로 실험을 실행할 수 있다: 가설, 지표 정의, 표본 크기·기간, 종료 기준, 분석 시 확인 항목이 모두 들어 있다 (W2-2, golden 파일 검토와 섹션 순서 테스트)
-- [ ] 스크립트 테스트가 통과한다: 누락 정보 → 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장
-- [ ] 설계 경로 E2E(`CliRunner` + `FakeLLMClient`): `design` → `validate --confirm --yes`
+- [x] 스크립트 테스트가 통과한다: 누락 정보 → 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장 (W2-4 `tests/test_agent_tools.py`, W2-5 `tests/test_design_agent.py`)
+- [x] 설계 경로 E2E(`CliRunner` + `FakeLLMClient`): `design` → `validate --confirm --yes` (W2-5, `tests/test_cli_design.py`)
 - [x] LLM 없이 직접 작성한 spec으로 `validate --confirm --yes`가 `design.md`를 만든다 (W2-2, `tests/test_cli_validate.py`와 실제 실행)
 - [ ] 기본 테스트가 네트워크 없이 통과하고 CI가 통과한다
 - 이 시점에는 `analyze` 명령을 등록하지 않는다(미완성 명령을 노출하지 않음). README에 "분석 기능은 개발 중"이라고 적는다.
@@ -1393,3 +1415,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-10-24 | W2-1 CI 통과 기록, W2-2 완료(M1 조건 2개 충족), §10.1 렌더링 규칙, §6.7.2 문구 정본 위치, §9.1 golden 갱신 절차, §4.2 design.md 저장 |
 | 2026-10-24 | W2-2 CI 통과 기록, W2-3 완료. 기본 모델·tool calling 방식(D-34) 결정, §6.8에 모델 상수, §4.3·§5.5·§13 R5·§15 갱신, §2.3의 `stats.py` 규칙을 실제(`models`·`config`)에 맞게 수정, §9.1에 클라이언트·구조 테스트 추가 |
 | 2026-10-24 | W2-3 CI 통과 기록, W2-4 완료. §5.2에 도구 구현 세부, §5.3에 evidence 검증 구현 세부, §2.2에 `out_of_range`, §9.1에 도구 테스트 추가 |
+| 2026-11-05 | W2-4 CI 통과 기록, W2-5 완료(M1 조건 2개 충족). §5.1에 루프 구현 세부, §4.2에 `design` 동작, §3.5에 `--name` 오류 처리와 폴더 이름 고정, §5.2 `execute` 반환값, §5.5 키 없음 안내 시점, §9.1 테스트 파일 |
