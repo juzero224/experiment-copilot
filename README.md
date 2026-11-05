@@ -17,7 +17,7 @@ asks for what it needs and writes a design document you can run the experiment f
 - **You confirm the design.** Nothing is marked as designed until you say yes in the
   terminal.
 - **Files, not a service.** Each experiment is a folder with `spec.json` (the design as
-  data) and `design.md` (the design document).
+  data), `design.md` (the design document) and `conversation.md` (the conversation).
 
 ## Requirements
 
@@ -75,6 +75,8 @@ confirm.
 - Type `/show` to see the design so far, or `/quit` to save a draft and stop.
 - The design is saved to `experiments/<date>-<name>/` (`spec.json` and `design.md`) after
   every change, so nothing is lost if you stop.
+- The conversation is added to `conversation.md` in the same folder, so you keep a record
+  of what was said. It stays on your computer and includes everything you typed.
 - Continue a draft later: `uv run expcopilot design --spec experiments/<folder>/spec.json`
 
 **Choosing a model.** The default, `gpt-6-luna`, is fast and costs about a cent per

@@ -254,7 +254,8 @@ def design_command(
         typer.Option(help=f"LLM model (default: EXPCOPILOT_MODEL or {config.DEFAULT_MODEL})."),
     ] = None,
 ) -> None:
-    """Design an experiment in conversation; saves spec.json and design.md as it goes."""
+    """Design an experiment in conversation; saves spec.json, design.md and the
+    conversation as it goes."""
     try:
         client = _llm_client(model)
     except MissingApiKeyError:
@@ -279,6 +280,16 @@ def design_command(
             )
         )
     saved_to: list[Path] = [spec_path] if spec_path is not None else []
+    transcript = [f"\n## {datetime.now(UTC):%Y-%m-%d %H:%M} UTC\n"]
+
+    def record(entry: str = "") -> None:
+        """Add to conversation.md (D-37); entries wait until the experiment folder exists."""
+        transcript.append(entry)
+        if saved_to:
+            path = saved_to[0].with_name("conversation.md")
+            heading = "" if path.exists() else f"# Design conversation: {path.parent.name}\n"
+            storage.append_text(path, heading + "".join(transcript))
+            transcript.clear()
 
     def save(updated: ExperimentSpec) -> ExperimentSpec:
         if not saved_to:
@@ -287,7 +298,18 @@ def design_command(
             saved_to.append(folder / "spec.json")
         storage.save_spec(updated, saved_to[0])
         storage.save_text(saved_to[0].with_name("design.md"), report.render_design(updated))
+        record()  # the folder may be new: write what the conversation held so far
         return updated
+
+    def ask() -> str:
+        message = input("You > ")
+        if message.strip():
+            record(f"\n**You:** {message.strip()}\n")
+        return message
+
+    def say(text: str) -> None:
+        console.print(Text(f"Copilot > {text}"))
+        record(f"\n**Copilot:** {text}\n")
 
     def confirm(proposed: ExperimentSpec) -> str | None:
         _print_design(console, proposed)
@@ -297,21 +319,22 @@ def design_command(
         except typer.Abort:  # Ctrl+C or end of input; the draft is already saved
             raise KeyboardInterrupt from None
         if confirmed:
+            record("\n*Confirm this design?* yes\n")
             return None
-        return input("What should change? (optional) > ").strip()
+        reason = input("What should change? (optional) > ").strip()
+        record(f"\n*Confirm this design?* no. {reason}".rstrip() + "\n")
+        return reason
 
-    session = design_agent.Session(
-        ask=lambda: input("You > "),
-        say=lambda text: console.print(Text(f"Copilot > {text}")),
-        confirm=confirm,
-        save=save,
-    )
+    if first_message:
+        record(f"\n**You:** {first_message}\n")
+    session = design_agent.Session(ask=ask, say=say, confirm=confirm, save=save)
     console.print("Type /show to see the design so far, or /quit to save and stop.")
     try:
         result = design_agent.run(
             client, spec, first_message, session, slug_locked=spec_path is not None
         )
     except LLMError as error:
+        record(f"\n*Ended: error. {error}*\n")
         resume = (
             f" Your draft is saved; continue with: expcopilot design --spec {saved_to[0]}"
             if saved_to
@@ -319,6 +342,7 @@ def design_command(
         )
         _fail(f"{error}{resume}")
 
+    record(f"\n*Ended: {result.ended}.*\n")
     if result.ended == "confirmed":
         console.print(f"Confirmed. Saved {saved_to[0]} and {saved_to[0].with_name('design.md')}.")
         return

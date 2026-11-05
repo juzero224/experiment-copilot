@@ -19,3 +19,10 @@ def save_text(path: Path, text: str) -> None:
     """Write a file as UTF-8 with LF line endings on every OS."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def append_text(path: Path, text: str) -> None:
+    """Add text to the end of a UTF-8 file with LF line endings, creating it if needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\n") as file:
+        file.write(text)

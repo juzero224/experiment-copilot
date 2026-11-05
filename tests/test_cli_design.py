@@ -75,10 +75,32 @@ def test_design_from_request_to_confirmed_files(tmp_path, monkeypatch, spec_data
     assert "Confirmed. Saved" in out
 
 
+def test_the_conversation_is_recorded_in_order(tmp_path, monkeypatch, spec_data):
+    use_fake(monkeypatch, signup_replies(spec_data))
+
+    result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\ny\n")
+
+    assert result.exit_code == 0, out
+    folder = next(tmp_path.glob("*-signup-cta"))
+    record = (folder / "conversation.md").read_text(encoding="utf-8")
+    assert record.startswith(f"# Design conversation: {folder.name}\n\n## ")
+    expected = [
+        f"**You:** {REQUEST}",
+        "**Copilot:** 현재 전환율, 하루 신규 방문자 수, 개선 폭을 알려 주세요.",
+        f"**You:** {NUMBERS}",
+        "*Confirm this design?* yes",
+        "*Ended: confirmed.*",
+    ]
+    positions = [record.index(entry) for entry in expected]
+    assert positions == sorted(positions)
+
+
 def test_declining_at_the_prompt_keeps_a_draft_with_design_md(tmp_path, monkeypatch, spec_data):
     use_fake(monkeypatch, [*signup_replies(spec_data), text("무엇을 바꿀까요?")])
 
-    result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\nn\n\n/quit\n")
+    result, out = run(
+        REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\nn\n표본이 너무 커\n/quit\n"
+    )
 
     assert result.exit_code == 0, out
     folder = next(tmp_path.glob("*-signup-cta"))
@@ -86,6 +108,9 @@ def test_declining_at_the_prompt_keeps_a_draft_with_design_md(tmp_path, monkeypa
     assert spec.status == "draft"
     assert "| Status | draft |" in (folder / "design.md").read_text(encoding="utf-8")
     assert "Continue with: expcopilot design --spec" in out
+    record = (folder / "conversation.md").read_text(encoding="utf-8")
+    assert "*Confirm this design?* no. 표본이 너무 커\n" in record
+    assert record.endswith("*Ended: quit.*\n")
 
 
 def test_input_ending_at_the_confirm_prompt_keeps_the_draft(tmp_path, monkeypatch, spec_data):
@@ -165,7 +190,9 @@ def test_an_llm_error_exits_1_and_says_how_to_continue(tmp_path, monkeypatch, sp
     assert result.exit_code == 1
     assert "Could not reach the OpenAI API." in out
     assert "expcopilot design --spec" in out
-    assert next(tmp_path.glob("*-signup-cta/spec.json")).exists()
+    record = next(tmp_path.glob("*-signup-cta/conversation.md")).read_text(encoding="utf-8")
+    assert f"**You:** {REQUEST}" in record
+    assert record.endswith("*Ended: error. Could not reach the OpenAI API.*\n")
 
 
 def test_resuming_with_spec_saves_to_the_same_file(tmp_path, monkeypatch, spec_data):
@@ -181,6 +208,24 @@ def test_resuming_with_spec_saves_to_the_same_file(tmp_path, monkeypatch, spec_d
     assert saved.title == "Renamed"
     assert (path.parent / "design.md").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["my-experiment"]
+    record = (path.parent / "conversation.md").read_text(encoding="utf-8")
+    assert "**You:** 제목을 바꿔줘\n" in record
+    assert "**Copilot:** 바꿨어요.\n" in record
+
+
+def test_each_continued_run_is_added_to_the_same_record(tmp_path, monkeypatch, spec_data):
+    path = tmp_path / "my-experiment" / "spec.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(spec_data, ensure_ascii=False), encoding="utf-8")
+
+    for message in ("첫 번째", "두 번째"):
+        use_fake(monkeypatch, [text(f"{message} 답")])
+        run(message, "--spec", str(path), input="/quit\n")
+
+    record = (path.parent / "conversation.md").read_text(encoding="utf-8")
+    assert record.count("# Design conversation: my-experiment\n") == 1
+    assert record.count("\n## ") == 2
+    assert record.index("**Copilot:** 첫 번째 답") < record.index("**You:** 두 번째")
 
 
 def test_an_existing_folder_gets_a_suffix(tmp_path, monkeypatch, spec_data):
