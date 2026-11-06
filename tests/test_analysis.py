@@ -1,0 +1,152 @@
+"""Tests for the judgment rules in analysis.py (docs/IMPLEMENTATION_PLAN.md §6.7, §9.5)."""
+
+import itertools
+
+import pytest
+from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
+
+from experiment_copilot.analysis import DECISION_LABELS, NEXT_ACTIONS, analyze, decide
+from experiment_copilot.data import check_quality, load_csv
+from experiment_copilot.models import Check, GroupStats, MetricResult, Validity
+
+VALIDITY = {
+    "valid": Check(code="V02", kind="data", status="pass", effect="none", message="ok"),
+    "incomplete": Check(
+        code="V02", kind="data", status="fail", effect="incomplete", message="short"
+    ),
+    "invalid": Check(code="V01", kind="data", status="fail", effect="invalid", message="srm"),
+}
+OUTCOMES = ("improvement", "degradation", "not_significant", "not_testable")
+GUARDRAILS = ("none", "no_degradation", "degradation", "not_testable")
+
+
+def metric(role, outcome, worst=None, ci=(-0.002, 0.004)):
+    group = GroupStats(variant="A", users=100, conversions=10, rate=0.1)
+    return MetricResult(
+        metric=f"{role}_metric",
+        role=role,
+        control=group,
+        treatment=group.model_copy(update={"variant": "B"}),
+        abs_diff=0.001,
+        abs_ci=ci,
+        rel_lift=0.01,
+        rel_ci=(-0.02, 0.04),
+        z=None if outcome == "not_testable" else 1.0,
+        p_value=None if outcome == "not_testable" else 0.3,
+        alpha=0.05,
+        outcome=outcome,
+        worst_case_degradation=worst,
+        method="test",
+    )
+
+
+def metrics_for(primary, guardrail):
+    results = [metric("primary", primary)]
+    if guardrail != "none":
+        outcome = "not_significant" if guardrail == "no_degradation" else guardrail
+        worst = 0.002 if guardrail == "no_degradation" else None
+        results.append(metric("guardrail", outcome, worst=worst))
+    return results
+
+
+def expected_code(validity, primary, guardrail):
+    """§6.7.3, read top to bottom."""
+    if validity != "valid" or primary == "not_testable":
+        return "HOLD"
+    if primary == "degradation" or guardrail == "degradation":
+        return "DO_NOT_LAUNCH"
+    return "LAUNCH_CANDIDATE" if primary == "improvement" else "NO_CLEAR_BENEFIT"
+
+
+@pytest.mark.parametrize(
+    ("validity", "primary", "guardrail"), list(itertools.product(VALIDITY, OUTCOMES, GUARDRAILS))
+)
+def test_every_combination_follows_the_decision_table(spec_data, validity, primary, guardrail):
+    spec = designed_spec(spec_data)
+    status = Validity(status=validity, checks=[VALIDITY[validity]])
+
+    decision = decide(spec, status, metrics_for(primary, guardrail))
+
+    assert decision.code == expected_code(validity, primary, guardrail)
+    assert decision.reasons and decision.next_actions
+    if decision.code == "LAUNCH_CANDIDATE":
+        assert validity == "valid" and primary == "improvement"
+        assert guardrail != "degradation"
+        assert decision.before_launch
+    else:
+        assert decision.before_launch == []
+
+
+def test_the_combination_table_has_48_rows():
+    assert len(list(itertools.product(VALIDITY, OUTCOMES, GUARDRAILS))) == 48
+
+
+def test_before_launch_lists_untestable_and_unanalyzed_guardrails(spec_data):
+    spec_data["metrics"].append(
+        {
+            "name": "complaints",
+            "role": "guardrail",
+            "type": "unsupported",
+            "definition": "Support tickets per user",
+            "desired_direction": "decrease",
+        }
+    )
+    spec = designed_spec(spec_data)
+    valid = Validity(status="valid", checks=[VALIDITY["valid"]])
+
+    decision = decide(spec, valid, metrics_for("improvement", "not_testable"))
+
+    items = "\n".join(decision.before_launch)
+    assert "`guardrail_metric` could not be tested" in items
+    assert "`complaints` is not analyzed in v0.1" in items
+    assert "N01–N06" in items
+    assert "lower end of the primary metric's confidence interval" in items
+
+
+@pytest.mark.parametrize(
+    ("ci", "phrase"),
+    [
+        ((-0.005, 0.008), "an effect as large as the MDE is unlikely"),
+        ((-0.005, 0.012), "not evidence that there is no effect"),
+    ],
+)
+def test_no_clear_benefit_says_what_the_interval_rules_out(spec_data, ci, phrase):
+    spec = designed_spec(spec_data)  # planned absolute effect: 1 percentage point
+    valid = Validity(status="valid", checks=[VALIDITY["valid"]])
+
+    decision = decide(spec, valid, [metric("primary", "not_significant", ci=ci)])
+
+    assert decision.code == "NO_CLEAR_BENEFIT"
+    assert phrase in decision.reasons[-1]
+
+
+def test_secondary_metrics_never_change_the_decision(spec_data):
+    spec = designed_spec(spec_data)
+    valid = Validity(status="valid", checks=[VALIDITY["valid"]])
+    results = [metric("primary", "improvement"), metric("secondary", "degradation")]
+
+    assert decide(spec, valid, results).code == "LAUNCH_CANDIDATE"
+
+
+def test_decision_labels_and_actions_cover_every_code():
+    assert set(DECISION_LABELS) == {"HOLD", "DO_NOT_LAUNCH", "LAUNCH_CANDIDATE", "NO_CLEAR_BENEFIT"}
+    assert set(DECISION_LABELS) - {"HOLD"} <= set(NEXT_ACTIONS)
+
+
+def test_analysis_needs_a_confirmed_design(tmp_path, spec_data):
+    path = results_csv(tmp_path / "results.csv", SCENARIO_B)
+    spec = designed_spec(spec_data).model_copy(update={"status": "draft"})
+    loaded = load_csv(path)
+
+    with pytest.raises(ValueError, match="confirmed design"):
+        analyze(spec, loaded, check_quality(loaded, spec), {}, ANALYZED_AT)
+
+
+@pytest.mark.parametrize("answers", [{"U09": "yes"}, {"U01": "maybe"}])
+def test_unexpected_answers_are_rejected(tmp_path, spec_data, answers):
+    path = results_csv(tmp_path / "results.csv", SCENARIO_B)
+    spec = designed_spec(spec_data)
+    loaded = load_csv(path)
+
+    with pytest.raises(ValueError, match="unexpected answers"):
+        analyze(spec, loaded, check_quality(loaded, spec), answers, ANALYZED_AT)

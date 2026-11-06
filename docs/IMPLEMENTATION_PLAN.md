@@ -212,6 +212,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── data.py
 │   ├── analysis.py
 │   ├── report.py
+│   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
 │   ├── storage.py
 │   └── agent/
 │       ├── __init__.py
@@ -240,9 +241,12 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
 | `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙), `primary_metric(spec)`, `out_of_range(field, value)`(입력 허용 범위, 도구와 공유) | LLM 호출, 파일 저장 |
 | `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계 | 통계 검정 |
-| `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 사용자 확인 질문 정의, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
-| `report.py` | `design.md`·`report.md` 렌더링(Python 문자열 템플릿), 판단별 기본 다음 행동, 표현 규칙(§10.4) | 계산, LLM |
+| `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 확인 항목·사용자 확인 질문·판단 표시 문구·기본 다음 행동 문구의 정본, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
+| `report.py` | 숫자 서식(§10.3), `design.md` 렌더링(Python 문자열 템플릿), 두 리포트가 함께 쓰는 Markdown 도우미 | 계산, LLM |
+| `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `storage.py` | 실험 디렉터리 경로, JSON·MD 읽기/쓰기, 입력 파일 SHA-256 | 데이터 해석 |
+
+기본 다음 행동 문구는 `Decision.next_actions`(§3.3)에 담겨 `analysis.json`에도 남아야 해서 `analysis.py`에 둔다(W3-5). `report.py`가 `analysis.py`를 import하므로 반대로 두면 순환 import가 된다.
 | `agent/client.py` | OpenAI SDK 얇은 래퍼 `complete(messages, tools, tool_choice)`, 응답을 내부 타입으로 변환, API 오류 매핑 | 프로바이더 추상화 계층 |
 | `agent/prompts.py` | 설계·해석 시스템 프롬프트 문자열 | 로직 |
 | `agent/tools.py` | 도구 JSON Schema(Pydantic 모델에서 생성), 핸들러, evidence 검증(§5.3) | 대화 흐름 제어 |
@@ -253,7 +257,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 
 1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만 import한다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `storage`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `analysis_report`, `storage`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -438,7 +442,11 @@ class AnalysisResult(BaseModel):
     interpretation: Interpretation | None   # --no-llm이거나 검사 실패면 None
 ```
 
-`GroupStats`, `MetricResult`, `SRMResult`는 통계 함수가 돌려주므로 W3-1에서 만들었다. 나머지는 W3-5에서 만든다.
+`GroupStats`, `MetricResult`, `SRMResult`는 통계 함수가 돌려주므로 W3-1에서 만들었고, 나머지는 W3-3~W3-5에서 만들었다. 위 스케치와 달라진 점:
+
+- `InputInfo`는 `path, sha256, format, encoding, rows`이고, `format`은 지금 `"user"`만 있다(집계형은 Should로 미룸, §8.1).
+- `Check.status`의 `skipped`: data 항목은 앞선 검사가 실패해 돌리지 못한 경우(Q01 실패 시 Q02~Q07, 품질 검사 실패 시 V01·V02), user 항목은 품질 검사 실패로 묻지 않은 경우다.
+- `AnalysisResult.interpretation`의 기본값은 `None`이다.
 
 ### 3.4 생명주기
 
@@ -811,7 +819,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 - 시그니처: `group_stats(variant, users, conversions) -> GroupStats`, `meets_normal_approximation(*groups) -> bool`, `compare_proportions(metric, role, desired_direction, control, treatment, alpha) -> MetricResult`. 사용자 수가 1 미만이거나 전환 수가 0~사용자 수 밖이면, 또는 α가 (0, 1) 밖이면 `ValueError`다.
 - `compare_proportions`가 §6.7.1 outcome과 최대 악화 폭까지 정한다. 최대 악화 폭은 Guardrail이고 검정할 수 있을 때만 계산한다(`not_testable`이면 `None`).
 - `not_testable`이어도 Δ̂와 신뢰구간은 계산해 두고, `z`·`p_value`만 `None`이다. 리포트가 이 값을 어떻게 보일지는 W3-6에서 정한다.
-- 상대 개선은 점추정(`rel_lift`, 대조군 전환율이 0이면 `None`)만 계산하고, 신뢰구간(`rel_ci`)은 W3-2(Should)까지 `None`이다.
+- 상대 개선: 점추정 `rel_lift`(대조군 전환율이 0이면 `None`)와 W3-2의 신뢰구간 `rel_ci`(한쪽 전환 수가 0이면 `None`, 근사 조건 미충족이어도 계산). `(1−p)/(n·p)`는 `(1−p)/x`로 계산한다.
 - 정규분포 분위수는 `statistics.NormalDist`, p-value는 `math.erfc(|z|/√2)`(= 2·(1−Φ(|z|)))로 계산한다. 꼬리에서도 정확하고, 시뮬레이션에서 수만 번 불러도 빠르다.
 
 ### 6.6 SRM 검사
@@ -939,6 +947,15 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `LAUNCH_CANDIDATE` | "출시 전 확인 필요" 목록(Guardrail 최대 악화 폭, 검정 불가·미지원 Guardrail, 확인하지 못한 항목, 신뢰구간 하한의 비즈니스적 의미)을 검토한 뒤 사용자가 결정한다 |
 | `NO_CLEAR_BENEFIT` | 신뢰구간 범위를 확인한다. MDE보다 작은 효과는 감지하지 못했을 수 있다. 가설을 다시 검토한다 |
 
+구현 세부 (W3-5, `analysis.py`):
+
+- `analyze(spec, loaded, quality, answers, analyzed_at) -> AnalysisResult`. 확정(`designed`)되고 계획이 있는 spec만 받고, 답은 U01~U04에 대한 `yes`·`no`·`unknown`이다. 빠진 답은 `unknown`, 그 밖의 코드나 값은 `ValueError`다.
+- 품질 검사가 하나라도 FAIL이면 SRM·지표를 계산하지 않고, V01·V02는 `skipped`, U 항목은 묻지 않은 것(`skipped`)으로 기록한다.
+- `decide(spec, validity, metrics) -> Decision`은 §6.7.3 규칙만 본다. Secondary는 판단에 쓰지 않는다. `NO_CLEAR_BENEFIT`의 MDE는 계획의 절대 효과 크기 `|p_t − p_c|`다.
+- `HOLD`의 근거와 다음 행동은 해당하는 원인마다 하나씩 넣는다(품질 FAIL, SRM, "아니요", 계획 표본 미달, "모름", Primary 검정 불가). 지표가 계산됐고 Primary나 Guardrail이 `degradation`이면 `Warning:`으로 시작하는 근거와 다음 행동을 더한다(S13). 리포트 요약은 이 근거를 강조한다.
+- `before_launch`·`reasons`에는 숫자를 넣지 않는다. 숫자 서식은 리포트(§10.3)에서만 정하고, 최대 악화 폭 같은 값은 리포트의 표에서 보여 준다.
+- `data.py`(pandas)는 `analyze` 안에서 import한다. `report.py`를 거쳐 모든 CLI 명령이 `analysis.py`를 불러오므로, 분석하지 않는 명령이 pandas 로딩 시간(약 0.7초)을 내지 않게 한다.
+
 ### 6.8 상수 (`config.py`)
 
 임계값과 기본값은 이 표와 `config.py`에만 둔다. 코드에 숫자를 직접 쓰지 않는다.
@@ -957,6 +974,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `MDE_GRID_RELATIVE` | (0.02, 0.05, 0.10, 0.15, 0.20, 0.30) | MDE 트레이드오프 표 |
 | `SRM_P_THRESHOLD` | 0.001 | SRM 판정 기준 |
 | `MIN_CELL_COUNT` | 10 | 정규 근사 조건 |
+| `EXAMPLE_VALUES_SHOWN` | 5 | 품질 검사 실패 때 보여 주는 예시 값의 최대 개수(Q04의 잘못된 값, Q06의 교차 배정 ID는 터미널에만) |
 | `GUARDRAIL_WARN_COUNT` | 3 | binary Guardrail이 이보다 많으면 다중 비교 경고(D015) |
 | `AGENT_MAX_TURNS` | 30 | 설계 대화 최대 턴 |
 | `AGENT_MAX_TOOL_CALLS_PER_TURN` | 8 | 턴당 최대 도구 호출 |
@@ -1042,6 +1060,15 @@ B,14760,1640,5390,151
 - 정규 근사 조건은 품질 검사가 아니라 통계 결과의 outcome(§6.7.1)에서 다룬다.
 - 집계형 입력에는 Q01, Q03, Q07과 "값이 0 이상 정수이고 전환 수 ≤ 사용자 수"(아니면 FAIL)를 적용한다. Q02, Q05, Q06은 `skipped`로 기록하고, 대신 사용자 확인 항목 U05를 묻는다(§6.7.2).
 
+구현 세부 (W3-3·W3-4, `data.py`):
+
+- `load_csv(path, encoding=None, user_col="user_id") -> LoadedCsv`(표, `InputInfo`, 경고). 파일 바이트에서 SHA-256(`storage.sha256`)을 구하고, 인코딩은 `utf-8-sig` → `cp949`(경고) 순서다. 컬럼 이름과 값의 앞뒤 공백은 지운다(앞자리 0이 있는 ID는 그대로 남는다). 읽을 수 없거나 비어 있거나 CSV가 아니면 `DataError`다.
+- 집계형(Should)은 아직 지원하지 않는다. `users` 컬럼이 있고 사용자 컬럼이 없으면 지원하지 않는다고 안내하는 `DataError`를 낸다. §12.5에서 가장 먼저 빼는 Should라 W3에서는 미뤘다.
+- `check_quality(loaded, spec, user_col, variant_col) -> Quality`는 실패한 코드와 사유만 돌려주고, 문구는 `analysis.DATA_CHECKS`가 붙인다(`data.py`가 `analysis.py`를 import하지 않게). 지표 컬럼은 binary 지표만 본다.
+- Q01이 FAIL이면 나머지는 돌리지 않는다(`skipped`). 그 밖의 검사는 서로 독립으로 모두 돌려 문제를 한 번에 보여 준다.
+- 예시 값은 `EXAMPLE_VALUES_SHOWN`(5)개까지다(Q03 variant 값, Q04 잘못된 값, Q06 ID). Q06의 ID는 `Quality.cross_assigned_examples`에만 두고 메시지·`analysis.json`·리포트에는 수만 남긴다.
+- `group_counts(loaded, spec, quality)`는 품질 검사를 통과한 데이터에서만 그룹별 사용자 수와 지표별 전환 수를 센다. `1`·`true`(대소문자 무시)가 전환이다.
+
 ---
 
 ## 9. 테스트·검증 전략
@@ -1079,7 +1106,7 @@ B,14760,1640,5390,151
 | 신뢰구간 포함률 (20,000회) | \|관측 − (1−α)\| ≤ 0.01 |
 | p-value·신뢰구간 경계값 비교 | 절대 오차 1e-9 (같은 공식), 1e-6 (다른 라이브러리) |
 
-교차 검증에 쓸 statsmodels 함수와 그 가정은 W1-3(표본 크기)과 W3-1(검정)에서 확인해 테스트 docstring에 적는다. W1-3: `samplesize_proportions_2indep_onetail`(귀무가설 합동 분산, 대립가설 비합동 분산). W3-1: `test_proportions_2indep`·`confint_proportions_2indep`(`method="wald"`, 두 그룹 분산을 따로 추정하는 Wald 검정과 구간으로 우리 방법과 같다), SRM은 `proportions_ztest`(귀무가설 비율의 분산, 두 그룹이면 z² = χ²). 시뮬레이션 검사는 검정 함수가 생기는 W3-1에서 한다. 위 기준을 바꾸면 이 표를 먼저 고친다.
+교차 검증에 쓸 statsmodels 함수와 그 가정은 W1-3(표본 크기)과 W3-1(검정)에서 확인해 테스트 docstring에 적는다. W1-3: `samplesize_proportions_2indep_onetail`(귀무가설 합동 분산, 대립가설 비합동 분산). W3-1: `test_proportions_2indep`·`confint_proportions_2indep`(`method="wald"`, 두 그룹 분산을 따로 추정하는 Wald 검정과 구간으로 우리 방법과 같다), SRM은 `proportions_ztest`(귀무가설 비율의 분산, 두 그룹이면 z² = χ²). W3-2: `confint_proportions_2indep`(`method="log"`, `compare="ratio"`, 비율 로그의 델타 방법 구간)에서 1을 빼면 상대 개선 신뢰구간과 같다. 시뮬레이션 검사는 검정 함수가 생기는 W3-1에서 한다. 위 기준을 바꾸면 이 표를 먼저 고친다.
 
 ### 9.3 테스트 원칙
 
@@ -1165,6 +1192,14 @@ B,14760,1640,5390,151
 7. AI 해석 (검토 필요): LLM 출력 (`--no-llm`이거나 검사에 실패하면 생략)
 8. 다음 행동: §6.7.5 기본 행동 + LLM 제안
 9. 재현 정보: 도구 버전, 입력 파일 SHA-256, spec 경로, 실행 명령, 사용자 확인 답과 시각
+
+구현 세부 (W3-6, `analysis_report.render_report(result, spec, *, spec_path, command)`):
+
+- 문구는 영어(O-2)다. 판단은 `analysis.DECISION_LABELS`(§6.7.3 표시 문구), 데이터 항목은 passed/failed/not run, 사용자 진술은 yes/no/don't know/not asked("Your statements (not verified by the data)" 아래), 확인 불가 항목은 "Not checked"로 쓴다.
+- 통계 결과 표: 대조군·처리군(전환율, 전환 수/사용자 수), 차이와 신뢰구간(pp), 상대 개선과 신뢰구간, p-value, 결과. Guardrail 표에는 최대 악화 폭 열을 더하고, 검정할 수 없으면 `-`다. 품질 검사가 FAIL이면 숫자 없이 "Not computed"만 쓴다.
+- 요약 줄은 Primary 결과 한 줄과 `Warning:` 근거(있을 때)다.
+- golden 파일은 `tests/golden/report_scenario_b.md`(시나리오 B, 입력 경로와 도구 버전은 고정값)다.
+- 표현 테스트는 시나리오 8개의 리포트 전부에서 단정 표현(테스트의 `OVERCLAIMS` 목록)이 없고, U 행이 확인 표현과 함께 나오지 않으며, N01~N06이 항상 있는지 본다.
 
 ### 10.3 렌더링 원칙
 
@@ -1292,11 +1327,11 @@ B,14760,1640,5390,151
 | ID | 작업 | 추정 | 우선순위 |
 |---|---|---|---|
 | W3-1 ✅ | `stats`: z-검정, 절대 차이 신뢰구간, SRM, 근사 조건 + 참조값·교차 검증·시뮬레이션(A/A 1종 오류율, 계획 표본 검정력, 신뢰구간 포함률) 테스트 | 1일 | Must |
-| W3-2 | `stats`: 상대 개선 신뢰구간 | 0.25일 | Should |
-| W3-3 | `data.py` 로딩: 인코딩, 형식 판별, 컬럼 매핑 | 0.5일 | Must (집계형은 Should) |
-| W3-4 | `data.py` 품질 검사 Q01~Q07(교차 배정 FAIL 포함), 그룹별 집계 | 1일 | Must |
-| W3-5 | `models.py` 분석 결과 모델(§3.3), `analysis.py`: 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), `analysis.json` | 1일 | Must |
-| W3-6 | `report.py`: `report.md`(§10.2), 표현 규칙(§10.4), 기본 다음 행동, golden 테스트 | 0.5일 | Must |
+| W3-2 ✅ | `stats`: 상대 개선 신뢰구간 | 0.25일 | Should |
+| W3-3 ✅ | `data.py` 로딩: 인코딩, 형식 판별, 컬럼 매핑 | 0.5일 | Must (집계형은 Should) |
+| W3-4 ✅ | `data.py` 품질 검사 Q01~Q07(교차 배정 FAIL 포함), 그룹별 집계 | 1일 | Must |
+| W3-5 ✅ | `models.py` 분석 결과 모델(§3.3), `analysis.py`: 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), `analysis.json` | 1일 | Must |
+| W3-6 ✅ | `report.py`: `report.md`(§10.2), 표현 규칙(§10.4), 기본 다음 행동, golden 테스트 | 0.5일 | Must |
 | W3-7 | `agent/interpret.py`: 해석 호출, 판단 일치·숫자 금지 검사(§5.6) | 0.5일 | Must |
 | W3-8 | `analyze` 명령: 사용자 확인 질문, `--no-input`, `--no-llm` | 0.5일 | Must |
 
@@ -1306,15 +1341,22 @@ B,14760,1640,5390,151
   - **테스트 77개:** §6.5 기준값 3개와 §6.6 기준값, statsmodels 교차 검증(검정·구간 7개 조합 × α 3개, SRM 5개), 검정과 구간의 일치, 대칭성, α와 구간 폭, outcome 방향 6가지, 최대 악화 폭 4가지, SE = 0과 근사 조건 미충족, 근사 조건 경계, 잘못된 입력, SRM 탐지·비대칭 배정·잘못된 입력.
   - **시뮬레이션** (20,000회, seed 고정, 각 0.2초): A/A 1종 오류율 0.0502, 계획 표본(14,749명씩) 검정력 0.7973, 신뢰구간 포함률 0.9498·0.9502·0.9484(낮은 전환율·불균형 그룹). 모두 §9.2 허용 오차 안이다.
   - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W3-2~W3-6 (2026-11-06, 사용자 요청으로 이어서 진행): 구현 세부는 §6.5(상대 개선 신뢰구간), §8.3(로딩·품질 검사), §6.7.5 아래(판단), §10.2(리포트), 모델 변경은 §3.3, 모듈 구성은 §2에 적었다.
+  - **W3-2:** `compare_proportions`가 상대 개선 신뢰구간을 계산한다. 기준값(+4.0%, +18.7%), statsmodels 로그 비율 구간과의 교차 검증, 0건 처리, 시뮬레이션 포함률 0.9501·0.9500·0.9498을 확인했다.
+  - **W3-3·W3-4:** `data.py`(`load_csv`, `check_quality`, `group_counts`), `storage.sha256`, `InputInfo`, 상수 `EXAMPLE_VALUES_SHOWN`(§6.8). `pandas`를 명시했다(§15). 집계형 CSV(Should)는 미뤘다. 테스트 20개: 인코딩 4가지, 공백·앞자리 0, 빈 파일, 집계형 안내, Q01~Q07 각각, true/false, 집계 수.
+  - **W3-5:** `models.py`에 §3.3 나머지 모델, `analysis.py`에 `analyze`·`decide`·판단 문구·기본 다음 행동. 테스트 72개: 판단표 48개 조합 전수와 불변 조건, 출시 전 확인 목록, MDE 문구 두 갈래, Secondary 무시, 잘못된 답, 시나리오 S01~S13(S04는 경계 2개), 결정성.
+  - **W3-6:** `analysis_report.py`의 `render_report`. `report.py`가 400줄을 넘어(§2.3 규칙 5) `report.md` 렌더링을 나누고, 공유 도우미를 공개 함수로 바꿨다. golden 파일은 생성 후 직접 검토해 방법 줄의 중복, 행 수 서식, 단수·복수를 고쳤다. 테스트 48개: golden, 섹션 순서·단정 표현·확인 불가 항목·사용자 진술 표현(시나리오 8개 전부), 타당성별 제목, S01 최대 악화 폭, 중간 관측의 출시 문구 없음과 경고, 품질 FAIL, `NO_CLEAR_BENEFIT` 문구, 검정 불가 행, 해석 섹션, p-value 서식.
+  - `analyze` 명령(W3-8) 전이라, 같은 입력을 두 번 넣었을 때 결과가 같은지는 `analyze()` 수준에서만 확인했다.
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 완료 조건:
 
-- [x] §6.5·§6.6 기준값을 재현하고, §9.2의 시뮬레이션 허용 오차를 만족한다 (W3-1. 상대 개선 신뢰구간 기준값은 W3-2에서)
-- [ ] §9.5 판단표 전수 테스트와 시나리오 S01~S13이 통과한다 (S14는 집계형을 구현한 경우)
-- [ ] §9.5 리포트 표현 테스트와 해석 테스트가 통과한다
+- [x] §6.5·§6.6 기준값을 재현하고, §9.2의 시뮬레이션 허용 오차를 만족한다 (W3-1, 상대 개선 신뢰구간은 W3-2)
+- [x] §9.5 판단표 전수 테스트와 시나리오 S01~S13이 통과한다 (W3-5. S14는 집계형을 구현하지 않아 없다)
+- [ ] §9.5 리포트 표현 테스트와 해석 테스트가 통과한다 (리포트 표현은 W3-6에서 통과, 해석은 W3-7)
 - [ ] 같은 입력과 답으로 `analyze --no-llm`을 두 번 실행하면 `analysis.json`이 타임스탬프를 빼고 같다
 - [ ] API 키가 없거나 LLM 해석이 실패해도 리포트가 생성된다
-- [ ] UTF-8 BOM, CP949 CSV를 읽는다
+- [x] UTF-8 BOM, CP949 CSV를 읽는다 (W3-3)
 - [ ] LLM payload에 `user_id`와 원시 행이 없다
 
 ### 12.4 4주 차 — E2E 테스트, 안정화, 오픈소스 공개
@@ -1411,7 +1453,7 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 | 런타임 | `pydantic` (v2) | 데이터 모델, 도구 스키마 |
 | 런타임 | `openai` | LLM 호출 (3.x, HTTP 라이브러리 `httpx2`를 함께 설치한다) |
 | 런타임 | `numpy`, `scipy` | 통계 계산 (`numpy`는 W3-1 시뮬레이션 테스트에서 처음 직접 써서 그때 `pyproject.toml`에 명시했다) |
-| 런타임 | `pandas` | CSV 로딩·집계 |
+| 런타임 | `pandas` | CSV 로딩·집계 (W3-3에서 `pyproject.toml`에 명시. 분석할 때만 불러온다) |
 | 개발 | `pytest` | 테스트 |
 | 개발 | `ruff` | lint, format |
 | 개발 | `statsmodels` | 교차 검증 |
@@ -1469,3 +1511,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-06 | M1 체크박스 2개 갱신(GitHub clone 재확인, 사용자 직접 대화). 대화 자동 기록(D-37): §3.5 폴더 구성, §4.2 `design`, §5.1 |
 | 2026-11-06 | W2-5·W2-6 CI 통과 기록(#14까지), M1 달성 |
 | 2026-11-06 | W3-1 완료. §6.5·§6.6에 구현 세부와 시그니처, §3.3에 W3-1에서 만든 모델, §9.2에 W3-1 교차 검증 함수, §15에 `numpy` 명시 |
+| 2026-11-06 | W3-2~W3-6 완료. §2(`analysis_report.py` 분리, 다음 행동 문구 위치), §3.3 모델 차이, §6.5 상대 개선 신뢰구간, §6.7·§8.3·§10.2 구현 세부, §6.8 `EXAMPLE_VALUES_SHOWN`, §9.2 W3-2 교차 검증, §15 `pandas` |

@@ -171,7 +171,7 @@ class MetricResult(_Model):
     abs_diff: float  # treatment rate - control rate
     abs_ci: tuple[float, float]
     rel_lift: float | None  # None when the control rate is 0
-    rel_ci: tuple[float, float] | None  # relative-lift interval (§6.5), not computed yet
+    rel_ci: tuple[float, float] | None  # None when a group has 0 conversions
     z: float | None  # None when not testable
     p_value: float | None
     alpha: float
@@ -189,3 +189,66 @@ class SRMResult(_Model):
     p_value: float
     threshold: float
     detected: bool
+
+
+class InputInfo(_Model):
+    """The results file an analysis read (§8.2)."""
+
+    path: str
+    sha256: str
+    format: Literal["user"]  # one row per user; the aggregated format is not supported yet
+    encoding: str
+    rows: int
+
+
+class Check(_Model):
+    """One item of experiment validity, layer ② (§6.7.2)."""
+
+    code: str  # Q01…Q07, V01, V02, U01…U04, N01…N06
+    kind: Literal["data", "user", "unverifiable"]
+    # data: pass / fail / skipped (could not run because of an earlier failure)
+    # user: pass (yes) / fail (no) / unknown (don't know) / skipped (not asked)
+    # unverifiable: always not_checked
+    status: Literal["pass", "fail", "unknown", "skipped", "not_checked"]
+    effect: Literal["none", "incomplete", "invalid"]  # what this item did to validity
+    message: str
+
+
+class Validity(_Model):
+    status: Literal["valid", "incomplete", "invalid"]
+    checks: list[Check]
+
+
+class Decision(_Model):
+    """Decision guidance, layer ③ (§6.7.3)."""
+
+    code: Literal["LAUNCH_CANDIDATE", "NO_CLEAR_BENEFIT", "DO_NOT_LAUNCH", "HOLD"]
+    reasons: list[str]
+    before_launch: list[str]  # only for LAUNCH_CANDIDATE
+    next_actions: list[str]  # default next actions (§6.7.5)
+
+
+class Interpretation(_Model):
+    """LLM output, kept only when it passes the checks in §5.6."""
+
+    summary: str
+    interpretation: str
+    limitations: list[str]
+    next_actions: list[str]
+    model: str
+
+
+class AnalysisResult(_Model):
+    """Contents of analysis.json (§3.3)."""
+
+    schema_version: Literal["0.1"] = "0.1"
+    spec_id: str
+    analyzed_at: AwareDatetime
+    tool_version: str
+    input: InputInfo
+    planned: dict[str, int]  # {"n_control": …, "n_treatment": …} from the spec
+    srm: SRMResult | None  # None when a data quality check failed
+    metrics: list[MetricResult]  # empty when a data quality check failed
+    validity: Validity
+    decision: Decision
+    interpretation: Interpretation | None = None

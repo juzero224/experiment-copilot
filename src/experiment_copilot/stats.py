@@ -195,8 +195,8 @@ def compare_proportions(
     p_t = treatment.conversions / treatment.users
     diff = p_t - p_c
     se = math.sqrt(p_c * (1 - p_c) / control.users + p_t * (1 - p_t) / treatment.users)
-    margin = NormalDist().inv_cdf(1 - alpha / 2) * se
-    ci = (diff - margin, diff + margin)
+    z_crit = NormalDist().inv_cdf(1 - alpha / 2)
+    ci = (diff - z_crit * se, diff + z_crit * se)
 
     z = p_value = None
     if se > 0 and meets_normal_approximation(control, treatment):
@@ -210,7 +210,7 @@ def compare_proportions(
         abs_diff=diff,
         abs_ci=ci,
         rel_lift=p_t / p_c - 1 if p_c > 0 else None,
-        rel_ci=None,
+        rel_ci=_relative_ci(control, treatment, z_crit),
         z=z,
         p_value=p_value,
         alpha=alpha,
@@ -266,6 +266,23 @@ def _outcome(
         return "not_significant"
     improved = diff > 0 if direction == "increase" else diff < 0
     return "improvement" if improved else "degradation"
+
+
+def _relative_ci(
+    control: GroupStats, treatment: GroupStats, z_crit: float
+) -> tuple[float, float] | None:
+    """Interval for p_t / p_c - 1 on the log scale (§6.5); None if a group has 0 conversions.
+
+    SE_log = √((1-p_t)/(n_t·p_t) + (1-p_c)/(n_c·p_c))
+    CI     = exp(ln(p_t/p_c) ± z_{1-α/2} · SE_log) - 1
+    """
+    if control.conversions == 0 or treatment.conversions == 0:
+        return None
+    p_c = control.conversions / control.users
+    p_t = treatment.conversions / treatment.users
+    se_log = math.sqrt((1 - p_t) / treatment.conversions + (1 - p_c) / control.conversions)
+    log_ratio = math.log(p_t / p_c)
+    return (math.exp(log_ratio - z_crit * se_log) - 1, math.exp(log_ratio + z_crit * se_log) - 1)
 
 
 def _worst_case_degradation(

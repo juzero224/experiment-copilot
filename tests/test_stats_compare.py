@@ -43,6 +43,7 @@ def test_scenario_b_primary_matches_the_reference():
     assert result.z == pytest.approx(3.109, abs=5e-4)
     assert result.p_value == pytest.approx(0.00188, abs=5e-6)
     assert result.rel_lift == pytest.approx(0.111, abs=5e-4)
+    assert result.rel_ci == pytest.approx((0.040, 0.187), abs=5e-4)
     assert result.outcome == "improvement"
     assert result.worst_case_degradation is None  # not a guardrail
     assert result.method == TEST_METHOD
@@ -91,6 +92,20 @@ def test_matches_statsmodels_wald_test_and_interval(x_c, n_c, x_t, n_t, alpha):
     assert result.z == pytest.approx(test.statistic, abs=1e-6)
     assert result.p_value == pytest.approx(test.pvalue, abs=1e-6)
     assert result.abs_ci == pytest.approx((low, high), abs=1e-6)
+
+
+@pytest.mark.parametrize(("x_c", "n_c", "x_t", "n_t"), CROSS_CHECK)
+@pytest.mark.parametrize("alpha", [0.05, 0.01])
+def test_relative_interval_matches_statsmodels_log_ratio_interval(x_c, n_c, x_t, n_t, alpha):
+    """statsmodels method="log" for compare="ratio" is the same delta-method interval on
+    the log of the ratio, so subtracting 1 gives our relative-lift interval."""
+    result = compare(x_c, n_c, x_t, n_t, alpha=alpha)
+    low, high = proportion.confint_proportions_2indep(
+        x_t, n_t, x_c, n_c, method="log", compare="ratio", alpha=alpha
+    )
+
+    assert result.rel_ci == pytest.approx((low - 1, high - 1), abs=1e-6)
+    assert result.rel_ci[0] < result.rel_lift < result.rel_ci[1]
 
 
 @pytest.mark.parametrize(("x_c", "n_c", "x_t", "n_t"), CROSS_CHECK)
@@ -194,7 +209,18 @@ def test_the_approximation_condition_includes_its_boundary():
 def test_relative_lift_needs_a_nonzero_control_rate():
     assert compare(0, 1000, 20, 1000).rel_lift is None
     assert compare(100, 1000, 120, 1000).rel_lift == pytest.approx(0.2)
-    assert compare(100, 1000, 120, 1000).rel_ci is None  # W3-2
+
+
+@pytest.mark.parametrize(("x_c", "x_t"), [(0, 20), (20, 0), (0, 0)])
+def test_relative_interval_needs_conversions_in_both_groups(x_c, x_t):
+    assert compare(x_c, 1000, x_t, 1000).rel_ci is None
+
+
+def test_relative_interval_is_computed_even_below_the_approximation_condition():
+    result = compare(5, 1000, 9, 1000)
+
+    assert result.outcome == "not_testable"
+    assert result.rel_ci is not None
 
 
 def test_group_stats_computes_the_rate():

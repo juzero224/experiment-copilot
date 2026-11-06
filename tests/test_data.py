@@ -1,0 +1,207 @@
+"""Tests for results CSV loading and data quality checks (docs/IMPLEMENTATION_PLAN.md §8)."""
+
+import hashlib
+
+import pytest
+from csvdata import SCENARIO_B, designed_spec, results_csv
+
+from experiment_copilot import config
+from experiment_copilot.data import DataError, check_quality, group_counts, load_csv
+
+SMALL = {"A": (30, 12, 3), "B": (30, 15, 2)}
+
+
+def quality_of(tmp_path, spec_data, groups=SMALL, extra_rows=(), header=None):
+    kwargs = {"header": header} if header else {}
+    path = results_csv(tmp_path / "results.csv", groups, extra_rows, **kwargs)
+    return check_quality(load_csv(path), designed_spec(spec_data))
+
+
+def test_loading_records_where_the_data_came_from(tmp_path):
+    path = results_csv(tmp_path / "results.csv", SMALL)
+
+    loaded = load_csv(path)
+
+    assert loaded.info.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert (loaded.info.rows, loaded.info.format, loaded.info.encoding) == (60, "user", "utf-8-sig")
+    assert loaded.warnings == ()
+
+
+def test_values_are_text_with_spaces_removed(tmp_path):
+    path = tmp_path / "results.csv"
+    path.write_text(" user_id , variant ,signup\n 007 , A , 1\n", encoding="utf-8")
+
+    frame = load_csv(path).frame
+
+    assert list(frame.columns) == ["user_id", "variant", "signup"]
+    assert frame.iloc[0].tolist() == ["007", "A", "1"]  # the leading zero survives
+
+
+def test_a_utf8_bom_is_removed(tmp_path):
+    path = tmp_path / "results.csv"
+    path.write_bytes("user_id,variant,signup\nu1,A,1\n".encode("utf-8-sig"))
+
+    assert list(load_csv(path).frame.columns) == ["user_id", "variant", "signup"]
+
+
+def test_cp949_is_read_with_a_warning(tmp_path):
+    path = tmp_path / "results.csv"
+    path.write_bytes("user_id,variant,가입\nu1,A,1\n".encode("cp949"))
+
+    loaded = load_csv(path)
+
+    assert loaded.info.encoding == "cp949"
+    assert "가입" in loaded.frame.columns
+    assert "CP949" in loaded.warnings[0]
+
+
+def test_an_explicit_encoding_is_used_as_given(tmp_path):
+    path = tmp_path / "results.csv"
+    path.write_bytes("user_id,variant,가입\nu1,A,1\n".encode("cp949"))
+
+    assert load_csv(path, encoding="cp949").warnings == ()
+    with pytest.raises(DataError, match="utf-8"):
+        load_csv(path, encoding="utf-8")
+    with pytest.raises(DataError, match="no-such-codec"):
+        load_csv(path, encoding="no-such-codec")
+
+
+def test_unreadable_bytes_ask_for_an_encoding(tmp_path):
+    path = tmp_path / "results.csv"
+    path.write_bytes(b"user_id,variant\n\xff\xff,A\n")
+
+    with pytest.raises(DataError, match="--encoding"):
+        load_csv(path)
+
+
+def test_an_empty_file_is_an_error(tmp_path):
+    path = tmp_path / "results.csv"
+    path.write_text("", encoding="utf-8")
+
+    with pytest.raises(DataError):
+        load_csv(path)
+
+
+def test_aggregated_input_is_not_supported_yet(tmp_path):
+    path = tmp_path / "results.csv"
+    path.write_text("variant,users,signup\nA,14800,1480\nB,14760,1640\n", encoding="utf-8")
+
+    with pytest.raises(DataError, match="aggregated"):
+        load_csv(path)
+
+
+def test_clean_data_passes_every_check(tmp_path, spec_data):
+    quality = quality_of(tmp_path, spec_data)
+
+    assert quality.passed
+    assert (quality.failures, quality.skipped, quality.cross_assigned_examples) == ({}, (), ())
+
+
+def test_q01_missing_columns_skip_the_other_checks(tmp_path, spec_data):
+    quality = quality_of(tmp_path, spec_data, header="user_id,group,signup,had_error")
+
+    assert list(quality.failures) == ["Q01"]
+    assert "variant" in quality.failures["Q01"]
+    assert quality.skipped == ("Q02", "Q03", "Q04", "Q05", "Q06", "Q07")
+
+
+def test_q02_empty_values_are_not_treated_as_zero(tmp_path, spec_data):
+    quality = quality_of(tmp_path, spec_data, extra_rows=["X1,A,,0", ",B,1,0"])
+
+    assert "user_id 1, signup 1" in quality.failures["Q02"]
+    assert "not treated as 0" in quality.failures["Q02"]
+
+
+def test_q03_variants_not_in_the_design(tmp_path, spec_data):
+    quality = quality_of(tmp_path, spec_data, extra_rows=["X1,C,1,0", "X2,a,1,0"])
+
+    assert "'C', 'a'" in quality.failures["Q03"]
+    assert "A, B" in quality.failures["Q03"]
+
+
+def test_q04_non_binary_values_are_listed(tmp_path, spec_data):
+    rows = [
+        f"X{i},A,{value},0" for i, value in enumerate(["2", "yes", "0.5", "-1", "y", "no", "Z"])
+    ]
+    quality = quality_of(tmp_path, spec_data, extra_rows=rows)
+
+    message = quality.failures["Q04"]
+    assert message.startswith("Values that are not 0/1 or true/false: signup:")
+    assert f"and {7 - config.EXAMPLE_VALUES_SHOWN} more" in message
+    assert "had_error" not in message
+
+
+def test_true_false_in_any_case_are_binary(tmp_path, spec_data):
+    path = tmp_path / "results.csv"
+    rows = ["user_id,variant,signup,had_error"] + [
+        f"u{i},{'A' if i % 2 else 'B'},{'TRUE' if i % 3 else 'False'},0" for i in range(60)
+    ]
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    spec = designed_spec(spec_data)
+    loaded = load_csv(path)
+    quality = check_quality(loaded, spec)
+
+    users, conversions = group_counts(loaded, spec, quality)
+
+    assert quality.passed
+    assert users == {"A": 30, "B": 30}
+    assert sum(conversions["signup"].values()) == 40
+
+
+def test_q05_repeated_users_in_a_group_look_like_event_data(tmp_path, spec_data):
+    quality = quality_of(tmp_path, spec_data, extra_rows=["A000001,A,1,0", "A000002,A,0,0"])
+
+    assert quality.failures["Q05"].startswith("2 user ids appear more than once")
+    assert "event-level" in quality.failures["Q05"]
+
+
+def test_q06_cross_assigned_users_fail_and_ids_stay_out_of_the_message(tmp_path, spec_data):
+    rows = [f"A{i:06d},B,0,0" for i in range(7)]
+    quality = quality_of(tmp_path, spec_data, extra_rows=rows)
+
+    message = quality.failures["Q06"]
+    assert message.startswith("7 user ids appear in both groups. They are not removed")
+    assert "A000000" not in message
+    assert quality.cross_assigned_examples == tuple(
+        f"A{i:06d}" for i in range(config.EXAMPLE_VALUES_SHOWN)
+    )
+
+
+def test_q07_a_group_without_users(tmp_path, spec_data):
+    quality = quality_of(tmp_path, spec_data, groups={"A": (30, 12, 3)})
+
+    assert quality.failures["Q07"] == "No users in group B."
+
+
+def test_group_counts_need_data_that_passed(tmp_path, spec_data):
+    path = results_csv(tmp_path / "results.csv", SMALL, ["X1,C,1,0"])
+    spec = designed_spec(spec_data)
+    loaded = load_csv(path)
+
+    with pytest.raises(ValueError):
+        group_counts(loaded, spec, check_quality(loaded, spec))
+
+
+def test_group_counts_for_scenario_b(tmp_path, spec_data):
+    path = results_csv(tmp_path / "results.csv", SCENARIO_B)
+    spec = designed_spec(spec_data)
+    loaded = load_csv(path)
+
+    users, conversions = group_counts(loaded, spec, check_quality(loaded, spec))
+
+    assert users == {"A": 14800, "B": 14760}
+    assert conversions == {"signup": {"A": 1480, "B": 1640}, "had_error": {"A": 148, "B": 151}}
+
+
+def test_unsupported_metrics_need_no_column(tmp_path, spec_data):
+    spec_data["metrics"].append(
+        {
+            "name": "revenue",
+            "role": "secondary",
+            "type": "unsupported",
+            "definition": "Revenue per user",
+            "desired_direction": "increase",
+        }
+    )
+
+    assert quality_of(tmp_path, spec_data).passed

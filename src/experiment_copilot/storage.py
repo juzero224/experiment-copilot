@@ -1,5 +1,6 @@
 """Reading and writing experiment files (docs/IMPLEMENTATION_PLAN.md §3.5)."""
 
+import hashlib
 from pathlib import Path
 
 from experiment_copilot.models import ExperimentSpec
@@ -19,6 +20,11 @@ def save_text(path: Path, text: str) -> None:
     """Write a file as UTF-8 with LF line endings on every OS."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def sha256(data: bytes) -> str:
+    """Hex SHA-256 of a file's bytes, recorded so an analysis can be traced to its input."""
+    return hashlib.sha256(data).hexdigest()
 
 
 def append_text(path: Path, text: str) -> None:

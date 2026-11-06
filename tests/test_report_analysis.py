@@ -1,0 +1,204 @@
+"""Tests for analysis_report.render_report (docs/IMPLEMENTATION_PLAN.md §10.2, §10.4, §9.5).
+
+The golden file is the reviewed reference output. After an intended change, regenerate
+it with UPDATE_GOLDEN=1, review the diff, and commit it together with the change.
+"""
+
+import os
+import re
+from pathlib import Path
+
+import pytest
+from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
+
+from experiment_copilot.analysis import DECISION_LABELS, UNVERIFIABLE, analyze
+from experiment_copilot.analysis_report import render_report
+from experiment_copilot.data import check_quality, load_csv
+from experiment_copilot.models import Interpretation
+from experiment_copilot.report import p_value
+
+GOLDEN = Path(__file__).parent / "golden" / "report_scenario_b.md"
+YES = {f"U0{i}": "yes" for i in range(1, 5)}
+SPEC_PATH = "experiments/20261024-signup-button/spec.json"
+COMMAND = f"expcopilot analyze results.csv --spec {SPEC_PATH}"
+SECTIONS = [
+    "# Analysis report: ",
+    "## Summary",
+    "## Experiment",
+    "## Experiment validity",
+    "### Checked from the data",
+    "### Your statements (not verified by the data)",
+    "### Not checked by this analysis",
+    "## ",  # results; its heading depends on validity
+    "## Decision guidance",
+    "## Method and assumptions",
+    "## Next steps",
+    "## Reproducibility",
+]
+# Words that would claim more than the analysis shows (§10.4, CLAUDE.md rule 5).
+OVERCLAIMS = re.compile(
+    r"\bsuccess|\blaunch it\b|\bproven\b|\bproves that\b|\bguarantee|\bis safe\b|"
+    r"\bhas no effect\b|\bno effect\.|\bconfirmed\b|\bverified\b(?! by the data)",
+    re.IGNORECASE,
+)
+
+SCENARIOS = {
+    "launch_candidate": (SCENARIO_B, YES, ()),
+    "interim": ({"A": (9000, 900, 90), "B": (9000, 1000, 160)}, YES, ()),
+    "srm": ({"A": (15371, 1537, 154), "B": (14189, 1576, 145)}, YES, ()),
+    "quality_fail": (SCENARIO_B, YES, ("A000001,B,0,0",)),
+    "no_input": (SCENARIO_B, {}, ()),
+    "do_not_launch": ({"A": (14800, 1480, 148), "B": (14760, 1640, 220)}, YES, ()),
+    "no_clear_benefit": ({"A": (14800, 1480, 148), "B": (14760, 1500, 151)}, YES, ()),
+    "not_testable": ({"A": (14800, 5, 148), "B": (14760, 8, 151)}, YES, ()),
+}
+
+
+def report_for(tmp_path, spec_data, name):
+    groups, answers, extra = SCENARIOS[name]
+    spec = designed_spec(spec_data)
+    loaded = load_csv(results_csv(tmp_path / "results.csv", groups, extra))
+    result = analyze(spec, loaded, check_quality(loaded, spec), answers, ANALYZED_AT)
+    # A stable input path and tool version keep the golden file the same everywhere.
+    result = result.model_copy(
+        update={
+            "input": result.input.model_copy(update={"path": "results.csv"}),
+            "tool_version": "TEST",
+        }
+    )
+    return result, render_report(result, spec, spec_path=SPEC_PATH, command=COMMAND)
+
+
+def test_matches_the_reviewed_golden_file(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "launch_candidate")
+
+    if os.environ.get("UPDATE_GOLDEN") == "1":
+        GOLDEN.write_text(rendered, encoding="utf-8", newline="\n")
+        pytest.skip("golden file updated; review the diff before committing")
+    assert rendered == GOLDEN.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_every_report_has_its_sections_in_order(tmp_path, spec_data, name):
+    _, rendered = report_for(tmp_path, spec_data, name)
+
+    position = 0
+    for section in SECTIONS:
+        position = rendered.index(section, position) + len(section)
+
+
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_reports_never_overclaim(tmp_path, spec_data, name):
+    _, rendered = report_for(tmp_path, spec_data, name)
+
+    assert OVERCLAIMS.findall(rendered) == []
+
+
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_unverifiable_items_are_always_listed_as_not_checked(tmp_path, spec_data, name):
+    _, rendered = report_for(tmp_path, spec_data, name)
+
+    for code, text in UNVERIFIABLE:
+        assert f"- **{code}** {text} Not checked." in rendered
+
+
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_user_statements_are_never_shown_as_checked(tmp_path, spec_data, name):
+    _, rendered = report_for(tmp_path, spec_data, name)
+
+    rows = [line for line in rendered.splitlines() if re.match(r"\| U0\d ", line)]
+    assert len(rows) == 4
+    for row in rows:
+        assert row.rsplit("|", 2)[1].strip() in {"yes", "no", "don't know", "not asked"}
+        assert not re.search(r"passed|verified|confirmed|checked", row, re.IGNORECASE)
+
+
+@pytest.mark.parametrize(
+    ("name", "heading"),
+    [
+        ("launch_candidate", "## Results\n"),
+        ("interim", "## Interim observations (for reference only, not a basis for decisions)"),
+        ("srm", "## Unreliable results (for reference only)"),
+    ],
+)
+def test_the_results_heading_follows_validity(tmp_path, spec_data, name, heading):
+    _, rendered = report_for(tmp_path, spec_data, name)
+
+    assert heading in rendered
+
+
+def test_s01_shows_the_guardrail_worst_case_and_what_it_does_not_show(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "launch_candidate")
+
+    assert DECISION_LABELS["LAUNCH_CANDIDATE"] in rendered
+    assert "Not significant does not mean safe" in rendered
+    assert "| +0.25 pp |" in rendered  # worst case for had_error
+    assert "### Check before launch" in rendered
+
+
+def test_interim_reports_mention_no_launch_and_flag_the_worsening(tmp_path, spec_data):
+    result, rendered = report_for(tmp_path, spec_data, "interim")
+
+    assert result.decision.code == "HOLD"
+    assert "launch" not in rendered.lower()
+    assert "- **Warning: `had_error` got significantly worse in this result.**" in rendered
+
+
+def test_a_quality_failure_reports_no_numbers(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "quality_fail")
+
+    assert "Not computed: a data quality check failed." in rendered
+    assert "| Q06 | No user id appears in both groups. 1 user id appears in both" in rendered
+    assert "A000001" not in rendered
+    assert "not computed (a data quality check failed)" in rendered
+
+
+def test_no_clear_benefit_says_what_the_result_does_not_show(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "no_clear_benefit")
+
+    assert DECISION_LABELS["NO_CLEAR_BENEFIT"] in rendered
+    assert "an effect as large as the MDE is unlikely" in rendered
+
+
+def test_an_untestable_metric_has_no_p_value(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "not_testable")
+
+    row = next(line for line in rendered.splitlines() if line.startswith("| `signup`"))
+    assert "not tested (too few conversions or non-conversions)" in row
+    assert "| - |" in row
+
+
+def test_an_interpretation_is_shown_as_needing_review(tmp_path, spec_data):
+    result, _ = report_for(tmp_path, spec_data, "launch_candidate")
+    note = Interpretation(
+        summary="Summary text.",
+        interpretation="Interpretation text.",
+        limitations=["A limitation."],
+        next_actions=["A suggestion."],
+        model="fake-model",
+    )
+
+    rendered = render_report(
+        result.model_copy(update={"interpretation": note}),
+        designed_spec(spec_data),
+        spec_path=SPEC_PATH,
+        command=COMMAND,
+    )
+
+    assert "## AI interpretation (review needed)" in rendered
+    assert "It cannot change the decision guidance above." in rendered
+    assert rendered.index("- A suggestion.") > rendered.index("## Next steps")
+
+
+def test_reports_without_an_interpretation_leave_the_section_out(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "launch_candidate")
+
+    assert "AI interpretation" not in rendered
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(0.0018772, "0.0019"), (0.843, "0.84"), (0.0153, "0.015"), (0.00009, "< 0.0001"), (1.0, "1")],
+)
+def test_p_values_have_two_significant_digits(value, text):
+    assert p_value(value) == text
