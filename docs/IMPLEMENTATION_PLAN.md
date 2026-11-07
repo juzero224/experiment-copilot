@@ -734,6 +734,15 @@ W2-6 실제 모델 시험에서 더한 원칙(`agent/prompts.py`, 도구 설명)
 - **실패 시:** 해석 섹션 없이 리포트를 만들고 경고를 출력한다. 분석 자체는 실패로 처리하지 않는다.
 - 리포트에서 해석 섹션은 "AI 해석 (검토 필요)"로 표시하고, 판단·수치 섹션과 분리한다.
 
+구현 세부 (W3-7, `agent/interpret.py`):
+
+- `interpret(client, result, spec) -> (Interpretation | None, 경고 | None)`. 도구 `write_interpretation` 하나를 `tool_choice`로 강제한다.
+- payload: 원래 요청, 가설, 변형, 지표(CSV 컬럼 제외), 계획 표본, SRM, 지표별 결과(집계 수·신뢰구간·outcome), 타당성 항목, 판단(표시 문구 포함). 입력 파일 경로·SHA-256·행 수, 원시 행, `user_id`는 넣지 않는다. 품질 검사 메시지에도 ID는 없다(§8.3).
+- `decision_echo`·`validity_echo`가 다르면 다시 묻지 않고 버린다(§9.5). 판단을 다르게 읽은 모델에게 값을 베끼게 하지 않기 위해서다.
+- 숫자 검사는 요약·해석·한계·다음 행동 전체에서 유니코드 숫자(전각 숫자 포함)를 찾는다. 지표 이름과 variant key 안의 숫자는 지운 뒤 검사한다.
+- 숫자, 형식 오류, 도구 호출 없음은 `LLM_OUTPUT_MAX_RETRIES`(1)회 다시 요청한다. 다시 요청할 때는 거부 사유를 도구 결과로 돌려준다. API 오류는 다시 요청하지 않고 경고와 함께 해석을 뺀다.
+- 해석의 언어는 원래 요청의 언어를 따른다(O-2). `Interpretation.model`에 쓴 모델 이름을 남긴다.
+
 ---
 
 ## 6. 통계 엔진 명세
@@ -1089,11 +1098,12 @@ B,14760,1640,5390,151
 | 리포트 표현 | `report` | 사용자 진술·확인 불가 항목 표시 규칙, 단정 표현 금지 (§9.5, §10.4) | 기본 |
 | Agent 도구 | `agent/tools` | §5.3 evidence 규칙(통과 예시와 우회 시도), 도구별 동작, 잘못된 호출, 순수성, 스키마 (`tests/test_agent_tools.py`) | 기본 |
 | Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 (`tests/test_design_agent.py`, 수치 거부 규칙은 `tests/test_agent_tools.py`) | 기본 |
-| 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 | 기본 |
+| 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 (`tests/test_interpret.py`) | 기본 |
+| 해석 검사 | `agent/interpret` | `FakeLLMClient`로 판단 불일치 폐기, 숫자·형식 오류 재요청과 폐기, API 오류 처리 (`tests/test_interpret.py`) | 기본 |
 | E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
 | LLM 클라이언트 | `agent/client` | SDK를 흉내 낸 stub으로 요청 형태(`reasoning_effort` 포함), 응답 변환, 오류 메시지, 키 없음, 환경 변수 읽기 확인 (`tests/test_llm_client.py`) | 기본 |
 | 구조 | 전체 | §2.3 의존성 규칙 (`tests/test_architecture.py`) | 기본 |
-| 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행. 키가 없으면 건너뛴다. 기본 모델이 Chat Completions에서 tool calling을 하는지 확인 (`tests/test_llm_live.py`). 회원가입 시나리오를 고정 대본으로 설계 루프에 넣어 확정까지 가는지, 입력값·계획·지표 구성과 답의 언어를 확인 (`tests/test_design_live.py`, `-s`로 대화 출력) | 수동 |
+| 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행. 키가 없으면 건너뛴다. 기본 모델이 Chat Completions에서 tool calling을 하는지 확인 (`tests/test_llm_live.py`). 회원가입 시나리오를 고정 대본으로 설계 루프에 넣어 확정까지 가는지, 입력값·계획·지표 구성과 답의 언어를 확인 (`tests/test_design_live.py`, `-s`로 대화 출력). 판단 3가지(`LAUNCH_CANDIDATE`, 중간 관측 `HOLD`, `NO_CLEAR_BENEFIT`)의 해석이 검사를 통과하고 요청 언어로 나오는지 확인 (`tests/test_interpret_live.py`) | 수동 |
 
 ### 9.2 허용 오차
 
@@ -1332,7 +1342,7 @@ B,14760,1640,5390,151
 | W3-4 ✅ | `data.py` 품질 검사 Q01~Q07(교차 배정 FAIL 포함), 그룹별 집계 | 1일 | Must |
 | W3-5 ✅ | `models.py` 분석 결과 모델(§3.3), `analysis.py`: 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), `analysis.json` | 1일 | Must |
 | W3-6 ✅ | `report.py`: `report.md`(§10.2), 표현 규칙(§10.4), 기본 다음 행동, golden 테스트 | 0.5일 | Must |
-| W3-7 | `agent/interpret.py`: 해석 호출, 판단 일치·숫자 금지 검사(§5.6) | 0.5일 | Must |
+| W3-7 ✅ | `agent/interpret.py`: 해석 호출, 판단 일치·숫자 금지 검사(§5.6) | 0.5일 | Must |
 | W3-8 | `analyze` 명령: 사용자 확인 질문, `--no-input`, `--no-llm` | 0.5일 | Must |
 
 진행 메모:
@@ -1348,16 +1358,22 @@ B,14760,1640,5390,151
   - **W3-6:** `analysis_report.py`의 `render_report`. `report.py`가 400줄을 넘어(§2.3 규칙 5) `report.md` 렌더링을 나누고, 공유 도우미를 공개 함수로 바꿨다. golden 파일은 생성 후 직접 검토해 방법 줄의 중복, 행 수 서식, 단수·복수를 고쳤다. 테스트 48개: golden, 섹션 순서·단정 표현·확인 불가 항목·사용자 진술 표현(시나리오 8개 전부), 타당성별 제목, S01 최대 악화 폭, 중간 관측의 출시 문구 없음과 경고, 품질 FAIL, `NO_CLEAR_BENEFIT` 문구, 검정 불가 행, 해석 섹션, p-value 서식.
   - `analyze` 명령(W3-8) 전이라, 같은 입력을 두 번 넣었을 때 결과가 같은지는 `analyze()` 수준에서만 확인했다.
   - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+- W3-7 (2026-11-07): `agent/interpret.py`(`interpret`, `payload`, 도구 `write_interpretation`)와 `prompts.INTERPRET_SYSTEM_PROMPT`를 작성했다. 구현 세부는 §5.6에 적었다.
+  - **계획에서 정한 점:** 판단 불일치는 다시 묻지 않고 버리고(§9.5), 숫자·형식 오류는 한 번 다시 묻는다.
+  - **테스트 15개:** 통과한 해석 보관과 요청 형태, 판단·타당성 불일치 폐기(재요청 없음), 숫자 5가지(전각 숫자 포함)의 재요청, 숫자 두 번이면 폐기, 지표 이름 속 숫자 허용, 형식 오류·도구 호출 없음의 재요청과 폐기, API 오류, payload 구성과 개인정보(교차 배정 ID 포함).
+  - **실제 LLM** (`gpt-6-luna`, `tests/test_interpret_live.py`): `LAUNCH_CANDIDATE`, 중간 관측 `HOLD`, `NO_CLEAR_BENEFIT` 세 경우를 3번씩 돌려 9번 모두 검사를 통과했다. 해석은 요청 언어(한국어)로 나왔고 숫자와 단정 표현이 없었다. `HOLD`에서는 결론을 내리지 않았고, 유의하지 않은 결과를 효과 없음·안전함으로 쓰지 않았다.
+  - CLI 연결(해석 실패 시 경고 출력, `--no-llm`)은 W3-8에서 한다.
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 완료 조건:
 
 - [x] §6.5·§6.6 기준값을 재현하고, §9.2의 시뮬레이션 허용 오차를 만족한다 (W3-1, 상대 개선 신뢰구간은 W3-2)
 - [x] §9.5 판단표 전수 테스트와 시나리오 S01~S13이 통과한다 (W3-5. S14는 집계형을 구현하지 않아 없다)
-- [ ] §9.5 리포트 표현 테스트와 해석 테스트가 통과한다 (리포트 표현은 W3-6에서 통과, 해석은 W3-7)
+- [x] §9.5 리포트 표현 테스트와 해석 테스트가 통과한다 (리포트 표현은 W3-6, 해석은 W3-7)
 - [ ] 같은 입력과 답으로 `analyze --no-llm`을 두 번 실행하면 `analysis.json`이 타임스탬프를 빼고 같다
 - [ ] API 키가 없거나 LLM 해석이 실패해도 리포트가 생성된다
 - [x] UTF-8 BOM, CP949 CSV를 읽는다 (W3-3)
-- [ ] LLM payload에 `user_id`와 원시 행이 없다
+- [x] LLM payload에 `user_id`와 원시 행이 없다 (W3-7, `tests/test_interpret.py`)
 
 ### 12.4 4주 차 — E2E 테스트, 안정화, 오픈소스 공개
 
@@ -1512,3 +1528,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-06 | W2-5·W2-6 CI 통과 기록(#14까지), M1 달성 |
 | 2026-11-06 | W3-1 완료. §6.5·§6.6에 구현 세부와 시그니처, §3.3에 W3-1에서 만든 모델, §9.2에 W3-1 교차 검증 함수, §15에 `numpy` 명시 |
 | 2026-11-06 | W3-2~W3-6 완료. §2(`analysis_report.py` 분리, 다음 행동 문구 위치), §3.3 모델 차이, §6.5 상대 개선 신뢰구간, §6.7·§8.3·§10.2 구현 세부, §6.8 `EXAMPLE_VALUES_SHOWN`, §9.2 W3-2 교차 검증, §15 `pandas` |
+| 2026-11-07 | W3-7 완료. §5.6 구현 세부, §9.1 해석·개인정보·실제 LLM 테스트 파일 |
