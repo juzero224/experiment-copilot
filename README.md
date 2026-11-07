@@ -1,11 +1,13 @@
 # Experiment Copilot
 
 A local command-line agent that helps people with little A/B testing experience design
-statistically sound experiments. You describe the change in your own words; the agent
-asks for what it needs and writes a design document you can run the experiment from.
+statistically sound experiments and read their results correctly. You describe the
+change in your own words; the agent asks for what it needs and writes a design document
+you can run the experiment from. Afterwards, `analyze` checks the data and tells you
+what the result does and does not support.
 
-> **Status: v0.1 in development.** Experiment design works today. Result analysis
-> (`expcopilot analyze`) is still being built and is not available yet.
+> **Status: v0.1 in development.** Design and analysis both work. Release preparation
+> (examples, more documentation) is still in progress.
 
 ## How it works
 
@@ -16,14 +18,19 @@ asks for what it needs and writes a design document you can run the experiment f
   own message that states it. Numbers it guesses or invents are rejected.
 - **You confirm the design.** Nothing is marked as designed until you say yes in the
   terminal.
+- **Rules decide, not the AI.** The analysis keeps three things apart: what the data
+  shows, whether the experiment can be trusted, and what that means for the decision.
+  Fixed rules in code set all three; an optional AI interpretation can explain them but
+  never change them, and it contains no numbers.
 - **Files, not a service.** Each experiment is a folder with `spec.json` (the design as
-  data), `design.md` (the design document) and `conversation.md` (the conversation).
+  data), `design.md` (the design document), `conversation.md` (the conversation), and
+  after analysis `analysis.json` and `report.md`.
 
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (it installs Python 3.11 for you if needed)
-- An OpenAI API key, only for the `design` conversation. Everything else works without
-  one.
+- An OpenAI API key, only for the `design` conversation and the optional AI
+  interpretation in `analyze`. Everything else works without one.
 
 ## Install
 
@@ -97,16 +104,47 @@ uv run expcopilot validate experiments/<folder>/spec.json --confirm
 marks a design without errors as confirmed and saves `spec.json` and `design.md`. You can
 also write `spec.json` by hand and confirm it this way, without an API key.
 
+### 4. Analyze the results
+
+Export one row per user, with the variant and a 0/1 (or true/false) column for each
+metric named in the design:
+
+```csv
+user_id,variant,signup,had_error
+u00001,A,0,0
+u00002,B,1,0
+```
+
+```bash
+uv run expcopilot analyze results.csv --spec experiments/<folder>/spec.json
+```
+
+- The data is checked first: missing values, unknown variants, non-0/1 values, users
+  repeated in a group, and users in both groups each stop the analysis. Nothing is
+  guessed or dropped; fix the source data and run again.
+- You are then asked four questions the data cannot answer (did it run for the planned
+  time, did anyone stop it early, did anything change, are the metrics defined as
+  designed). Answer `y`, `n` or `?`. Answers are recorded as your statements.
+- `analysis.json` and `report.md` are saved next to the spec. The report gives the
+  results, which checks passed, which items could not be checked, and one of four
+  decision guidances: candidate for launch review, no evidence of improvement, launch
+  not recommended, or on hold.
+- `--no-llm` skips the AI interpretation; `--no-input` records every question as "don't
+  know" (the decision is then on hold). CSV files saved by Korean Excel (CP949) are read
+  too. Aggregated input (one row per group) is not supported yet.
+
 ## Configuration
 
 | Variable | Purpose |
 |---|---|
-| `OPENAI_API_KEY` | Needed for `design`. Read by the OpenAI SDK. |
+| `OPENAI_API_KEY` | Needed for `design` and the AI interpretation in `analyze`. Read by the OpenAI SDK. |
 | `EXPCOPILOT_MODEL` | Model to use (default `gpt-6-luna`). It must support tool calling in the Chat Completions API. `--model` overrides it for one run. |
 | `OPENAI_BASE_URL` | An OpenAI-compatible endpoint. Best effort; not officially supported. |
 
 OpenAI bills API usage separately from ChatGPT subscriptions. The design conversation
-sends only the text of the conversation and the design to the API.
+sends only the text of the conversation and the design. The AI interpretation sends only
+the design and aggregate results (counts per group); user ids and raw rows never leave
+your computer.
 
 ## Scope of v0.1
 

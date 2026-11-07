@@ -205,6 +205,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 ├── src/experiment_copilot/
 │   ├── __init__.py           # __version__
 │   ├── cli.py
+│   ├── cli_design.py         # design 명령 (W3-8에서 cli.py에서 나눔)
+│   ├── cli_analyze.py        # analyze 명령
 │   ├── config.py
 │   ├── models.py
 │   ├── stats.py
@@ -235,7 +237,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 
 | 모듈 | 책임 | 하지 않는 것 |
 |---|---|---|
-| `cli.py` | Typer 명령 정의, 인자 파싱, Rich 출력, 사용자 확인 질문 입력 받기, 예외 → 메시지·종료 코드 변환 | 계산, 비즈니스 규칙 |
+| `cli.py` | Typer 앱, `sample-size`·`validate` 명령, 공통 출력·오류 도우미(예외 → 메시지·종료 코드) | 계산, 비즈니스 규칙 |
+| `cli_design.py`, `cli_analyze.py` | `design`·`analyze` 명령, 사용자 확인 질문 입력 받기. `cli.py`가 400줄을 넘어 W3-8에서 나눴다(§2.3 규칙 5) | 계산, 비즈니스 규칙 |
 | `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
 | `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
@@ -564,7 +567,6 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 
   DATA                      결과 CSV 경로
   --spec PATH               [필수] 확정된(status=designed) 설계서
-  --format [auto|user|aggregate]   [기본 auto] (aggregate는 Should)
   --user-col TEXT           [기본 user_id]
   --variant-col TEXT        [기본 variant]
   --encoding TEXT           [기본: utf-8-sig → cp949 순서로 시도]
@@ -577,6 +579,16 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 - 사용자 확인 질문은 CLI가 고정 문구로 묻는다(LLM을 쓰지 않는다). 표준 입력으로 답을 넘길 수 있다.
 - 품질 검사(Q)에서 FAIL이 나면 질문하지 않는다.
 
+구현 세부 (W3-8, `cli_analyze.py`):
+
+- `--format`은 집계형 입력(Should)을 구현할 때 더한다. 지금은 사용자 단위만 읽고, 집계형으로 보이면 지원하지 않는다고 안내한다(§8.3 구현 세부).
+- 순서: spec 읽기 → CSV 읽기(인코딩 경고 출력) → 품질 검사 → (통과하면) 질문 → 분석 → (`--no-llm`이 아니면) 해석 → `analysis.json`·`report.md` 저장 → 요약 출력.
+- 품질 검사가 FAIL이면 실패한 항목과 사유를 출력하고, Q06이면 교차 배정 ID 예시(최대 `EXAMPLE_VALUES_SHOWN`개)를 터미널에만 보여 준다. 리포트는 그대로 만든다(판단 `HOLD`).
+- 질문의 답은 `y`(예), `n`(아니요), `?`(모름)이다(`yes`, `no`, `don't know`도 받는다). 그 밖의 입력은 다시 묻는다. 입력이 끝나면 남은 질문은 "모름"으로 기록하고 그렇게 알린다. `--no-input`이면 묻지 않고 모두 "모름"이다.
+- 해석에는 `EXPCOPILOT_MODEL`(없으면 기본 모델)을 쓴다. API 키가 없거나 해석이 빠지면 해석 섹션 없이 리포트를 만들고 이유를 출력한다. 종료 코드는 0이다(§5.6).
+- 저장 위치는 `--out`(없으면 spec이 있는 폴더)이며, 다시 분석하면 덮어쓴다(§3.5). 리포트의 실행 명령은 받은 인자로 다시 만든다.
+- 종료 코드: spec·CSV를 읽을 수 없거나 `draft`면 1, 그 밖에는 판단과 상관없이 리포트를 만들었으면 0이다(§4.4).
+
 ### 4.3 환경 변수
 
 | 변수 | 용도 | 필요 시점 |
@@ -586,7 +598,7 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 | `EXPCOPILOT_MODEL` | 사용할 모델 이름 | 선택. 기본 `gpt-6-luna`(D-34). Chat Completions에서 tool calling을 지원하는 모델이어야 한다 |
 
 - 요청에는 항상 `reasoning_effort: "none"`(D-34)과 `max_completion_tokens`(D-36)를 보낸다. OpenAI 호환 서버는 이 값들을 받아들여야 한다(best-effort, D-01).
-- `agent/client.py`는 키가 없으면 요청 전에 `MissingApiKeyError`를 낸다. 명령은 이때 LLM 없이 쓸 수 있는 명령을 안내한다(W2-5).
+- `agent/client.py`는 키가 없으면 요청 전에 `MissingApiKeyError`를 낸다. `design`은 이때 LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내하고(W2-5, W3-8), `analyze`는 해석 없이 리포트를 만든다.
 
 `.env` 파일 자동 로딩은 하지 않는다(의존성 추가 없음).
 
@@ -1100,7 +1112,7 @@ B,14760,1640,5390,151
 | Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 (`tests/test_design_agent.py`, 수치 거부 규칙은 `tests/test_agent_tools.py`) | 기본 |
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 (`tests/test_interpret.py`) | 기본 |
 | 해석 검사 | `agent/interpret` | `FakeLLMClient`로 판단 불일치 폐기, 숫자·형식 오류 재요청과 폐기, API 오류 처리 (`tests/test_interpret.py`) | 기본 |
-| E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
+| E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 분석 경로(`analyze`, W3-8, `tests/test_cli_analyze.py`), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
 | LLM 클라이언트 | `agent/client` | SDK를 흉내 낸 stub으로 요청 형태(`reasoning_effort` 포함), 응답 변환, 오류 메시지, 키 없음, 환경 변수 읽기 확인 (`tests/test_llm_client.py`) | 기본 |
 | 구조 | 전체 | §2.3 의존성 규칙 (`tests/test_architecture.py`) | 기본 |
 | 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행. 키가 없으면 건너뛴다. 기본 모델이 Chat Completions에서 tool calling을 하는지 확인 (`tests/test_llm_live.py`). 회원가입 시나리오를 고정 대본으로 설계 루프에 넣어 확정까지 가는지, 입력값·계획·지표 구성과 답의 언어를 확인 (`tests/test_design_live.py`, `-s`로 대화 출력). 판단 3가지(`LAUNCH_CANDIDATE`, 중간 관측 `HOLD`, `NO_CLEAR_BENEFIT`)의 해석이 검사를 통과하고 요청 언어로 나오는지 확인 (`tests/test_interpret_live.py`) | 수동 |
@@ -1343,26 +1355,33 @@ B,14760,1640,5390,151
 | W3-5 ✅ | `models.py` 분석 결과 모델(§3.3), `analysis.py`: 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), `analysis.json` | 1일 | Must |
 | W3-6 ✅ | `report.py`: `report.md`(§10.2), 표현 규칙(§10.4), 기본 다음 행동, golden 테스트 | 0.5일 | Must |
 | W3-7 ✅ | `agent/interpret.py`: 해석 호출, 판단 일치·숫자 금지 검사(§5.6) | 0.5일 | Must |
-| W3-8 | `analyze` 명령: 사용자 확인 질문, `--no-input`, `--no-llm` | 0.5일 | Must |
+| W3-8 ✅ | `analyze` 명령: 사용자 확인 질문, `--no-input`, `--no-llm` | 0.5일 | Must |
 
 진행 메모:
 
 - W3-1 (2026-11-06): `stats.py`에 `group_stats`, `meets_normal_approximation`, `compare_proportions`(z-검정, Wald 구간, §6.7.1 outcome, Guardrail 최대 악화 폭), `srm_check`를 더하고, `models.py`에 `GroupStats`·`MetricResult`·`SRMResult`(§3.3)를 만들었다. 구현 세부는 §6.5·§6.6에 적었다. `numpy`를 `pyproject.toml`에 명시했다(§15).
   - **테스트 77개:** §6.5 기준값 3개와 §6.6 기준값, statsmodels 교차 검증(검정·구간 7개 조합 × α 3개, SRM 5개), 검정과 구간의 일치, 대칭성, α와 구간 폭, outcome 방향 6가지, 최대 악화 폭 4가지, SE = 0과 근사 조건 미충족, 근사 조건 경계, 잘못된 입력, SRM 탐지·비대칭 배정·잘못된 입력.
   - **시뮬레이션** (20,000회, seed 고정, 각 0.2초): A/A 1종 오류율 0.0502, 계획 표본(14,749명씩) 검정력 0.7973, 신뢰구간 포함률 0.9498·0.9502·0.9484(낮은 전환율·불균형 그룹). 모두 §9.2 허용 오차 안이다.
-  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `4420e30`)는 통과했다(2026-11-07, 사용자가 Actions에서 확인).
 - W3-2~W3-6 (2026-11-06, 사용자 요청으로 이어서 진행): 구현 세부는 §6.5(상대 개선 신뢰구간), §8.3(로딩·품질 검사), §6.7.5 아래(판단), §10.2(리포트), 모델 변경은 §3.3, 모듈 구성은 §2에 적었다.
   - **W3-2:** `compare_proportions`가 상대 개선 신뢰구간을 계산한다. 기준값(+4.0%, +18.7%), statsmodels 로그 비율 구간과의 교차 검증, 0건 처리, 시뮬레이션 포함률 0.9501·0.9500·0.9498을 확인했다.
   - **W3-3·W3-4:** `data.py`(`load_csv`, `check_quality`, `group_counts`), `storage.sha256`, `InputInfo`, 상수 `EXAMPLE_VALUES_SHOWN`(§6.8). `pandas`를 명시했다(§15). 집계형 CSV(Should)는 미뤘다. 테스트 20개: 인코딩 4가지, 공백·앞자리 0, 빈 파일, 집계형 안내, Q01~Q07 각각, true/false, 집계 수.
   - **W3-5:** `models.py`에 §3.3 나머지 모델, `analysis.py`에 `analyze`·`decide`·판단 문구·기본 다음 행동. 테스트 72개: 판단표 48개 조합 전수와 불변 조건, 출시 전 확인 목록, MDE 문구 두 갈래, Secondary 무시, 잘못된 답, 시나리오 S01~S13(S04는 경계 2개), 결정성.
   - **W3-6:** `analysis_report.py`의 `render_report`. `report.py`가 400줄을 넘어(§2.3 규칙 5) `report.md` 렌더링을 나누고, 공유 도우미를 공개 함수로 바꿨다. golden 파일은 생성 후 직접 검토해 방법 줄의 중복, 행 수 서식, 단수·복수를 고쳤다. 테스트 48개: golden, 섹션 순서·단정 표현·확인 불가 항목·사용자 진술 표현(시나리오 8개 전부), 타당성별 제목, S01 최대 악화 폭, 중간 관측의 출시 문구 없음과 경고, 품질 FAIL, `NO_CLEAR_BENEFIT` 문구, 검정 불가 행, 해석 섹션, p-value 서식.
   - `analyze` 명령(W3-8) 전이라, 같은 입력을 두 번 넣었을 때 결과가 같은지는 `analyze()` 수준에서만 확인했다.
-  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `2457401`)는 통과했다(2026-11-07, 사용자가 Actions에서 확인).
 - W3-7 (2026-11-07): `agent/interpret.py`(`interpret`, `payload`, 도구 `write_interpretation`)와 `prompts.INTERPRET_SYSTEM_PROMPT`를 작성했다. 구현 세부는 §5.6에 적었다.
   - **계획에서 정한 점:** 판단 불일치는 다시 묻지 않고 버리고(§9.5), 숫자·형식 오류는 한 번 다시 묻는다.
   - **테스트 15개:** 통과한 해석 보관과 요청 형태, 판단·타당성 불일치 폐기(재요청 없음), 숫자 5가지(전각 숫자 포함)의 재요청, 숫자 두 번이면 폐기, 지표 이름 속 숫자 허용, 형식 오류·도구 호출 없음의 재요청과 폐기, API 오류, payload 구성과 개인정보(교차 배정 ID 포함).
   - **실제 LLM** (`gpt-6-luna`, `tests/test_interpret_live.py`): `LAUNCH_CANDIDATE`, 중간 관측 `HOLD`, `NO_CLEAR_BENEFIT` 세 경우를 3번씩 돌려 9번 모두 검사를 통과했다. 해석은 요청 언어(한국어)로 나왔고 숫자와 단정 표현이 없었다. `HOLD`에서는 결론을 내리지 않았고, 유의하지 않은 결과를 효과 없음·안전함으로 쓰지 않았다.
   - CLI 연결(해석 실패 시 경고 출력, `--no-llm`)은 W3-8에서 한다.
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI(커밋 `f809af2`)는 통과했다(2026-11-07, 사용자가 Actions에서 확인).
+- W3-8 (2026-11-07): `analyze` 명령을 `cli_analyze.py`에 만들었다. 동작은 §4.2 구현 세부에 적었다.
+  - **CLI 분리:** `cli.py`가 400줄을 넘어(§2.3 규칙 5) `design` 명령을 `cli_design.py`로 옮겼다. `cli.py`는 433줄이다. 두 명령 모듈은 `cli.py` 끝에서 import해 앱에 등록하고, 테스트가 바꿔 끼우는 `cli._llm_client`를 모듈 경로로 부른다. `tests/test_architecture.py`의 Core 목록에서 `cli*` 모듈을 뺐다.
+  - **계획과 달라진 점:** `--format`은 집계형 입력(Should)을 구현할 때 더한다(§4.2). `design`의 키 없음 안내에 `analyze --no-llm`을 넣었다(§4.3).
+  - **실제 실행에서 찾은 문제:** PowerShell이 파이프로 넘긴 입력 앞에 BOM(U+FEFF)을 붙여 첫 답 `y`가 거부되고 답이 한 칸씩 밀렸다. 회귀 테스트를 먼저 추가하고, 답을 읽을 때 BOM을 지우게 고쳤다.
+  - **테스트 16개:** CSV에서 리포트까지, `--no-input`, 답 해석과 다시 묻기, BOM, 입력 끝, 품질 FAIL(질문 없음, ID는 터미널에만), `draft` 거부, 읽을 수 없는 CSV와 집계형 CSV, CP949 경고, `--out`, 리포트의 실행 명령과 답, 같은 입력의 같은 결과, 해석 저장, 키 없음, 해석 폐기.
+  - **실제 실행:** 사용자가 확정한 설계(`experiments/20261105-signup-button-design`, 읽기만 함)에 맞춘 시나리오 B CSV로 `analyze`를 실제 LLM 해석까지 실행했다. `LAUNCH_CANDIDATE`가 나왔고, 한국어 지표 이름이 리포트에 그대로 나왔으며, 해석은 검사를 통과했다(결과는 scratch 폴더에 저장).
   - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 완료 조건:
@@ -1370,8 +1389,8 @@ B,14760,1640,5390,151
 - [x] §6.5·§6.6 기준값을 재현하고, §9.2의 시뮬레이션 허용 오차를 만족한다 (W3-1, 상대 개선 신뢰구간은 W3-2)
 - [x] §9.5 판단표 전수 테스트와 시나리오 S01~S13이 통과한다 (W3-5. S14는 집계형을 구현하지 않아 없다)
 - [x] §9.5 리포트 표현 테스트와 해석 테스트가 통과한다 (리포트 표현은 W3-6, 해석은 W3-7)
-- [ ] 같은 입력과 답으로 `analyze --no-llm`을 두 번 실행하면 `analysis.json`이 타임스탬프를 빼고 같다
-- [ ] API 키가 없거나 LLM 해석이 실패해도 리포트가 생성된다
+- [x] 같은 입력과 답으로 `analyze --no-llm`을 두 번 실행하면 `analysis.json`이 타임스탬프를 빼고 같다 (W3-8, `tests/test_cli_analyze.py`)
+- [x] API 키가 없거나 LLM 해석이 실패해도 리포트가 생성된다 (W3-8)
 - [x] UTF-8 BOM, CP949 CSV를 읽는다 (W3-3)
 - [x] LLM payload에 `user_id`와 원시 행이 없다 (W3-7, `tests/test_interpret.py`)
 
@@ -1529,3 +1548,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-06 | W3-1 완료. §6.5·§6.6에 구현 세부와 시그니처, §3.3에 W3-1에서 만든 모델, §9.2에 W3-1 교차 검증 함수, §15에 `numpy` 명시 |
 | 2026-11-06 | W3-2~W3-6 완료. §2(`analysis_report.py` 분리, 다음 행동 문구 위치), §3.3 모델 차이, §6.5 상대 개선 신뢰구간, §6.7·§8.3·§10.2 구현 세부, §6.8 `EXAMPLE_VALUES_SHOWN`, §9.2 W3-2 교차 검증, §15 `pandas` |
 | 2026-11-07 | W3-7 완료. §5.6 구현 세부, §9.1 해석·개인정보·실제 LLM 테스트 파일 |
+| 2026-11-07 | W3-1~W3-7 CI 통과 기록, W3-8 완료로 3주 차 마무리. §2(CLI 분리), §4.2 `analyze` 구현 세부와 `--format` 보류, §4.3 키 없음 안내, §9.1 분석 경로 E2E |

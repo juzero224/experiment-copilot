@@ -34,8 +34,12 @@ def test_only_the_agent_client_imports_openai():
 
 
 def test_core_modules_do_not_import_the_agent_layer():
-    core = [p for p in PACKAGE.glob("*.py") if p.stem not in ("cli", "__init__")]
+    # The CLI modules (cli.py, cli_design.py, cli_analyze.py) wire the agent in; nothing else may.
+    core = [
+        p for p in PACKAGE.glob("*.py") if p.stem != "__init__" and not p.stem.startswith("cli")
+    ]
 
+    assert {p.stem for p in core} >= {"models", "stats", "analysis", "report", "data"}
     for path in core:
         assert "agent" not in project_modules(path), path.name
 
