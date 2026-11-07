@@ -1,6 +1,6 @@
 [project]
 name = "experiment-copilot"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "An AI agent that guides you through designing and analyzing statistically sound A/B tests."
 license = "MIT"
 license-files = ["LICENSE"]

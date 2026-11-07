@@ -123,6 +123,8 @@ def design_command(
             else ""
         )
         cli._fail(f"{error}{resume}")
+    except OSError as error:  # saving the draft failed; the transcript cannot be written either
+        cli._save_failed(saved_to[0].parent if saved_to else out, error)
 
     record(f"\n*Ended: {result.ended}.*\n")
     if result.ended == "confirmed":

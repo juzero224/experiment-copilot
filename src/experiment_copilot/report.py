@@ -38,6 +38,12 @@ def p_value(value: float) -> str:
     return "< 0.0001" if value < 0.0001 else f"{value:.2g}"
 
 
+def p_phrase(value: float) -> str:
+    """'p = 0.0019', or 'p < 0.0001' below the display floor"""
+    text = p_value(value)
+    return f"p {text}" if text.startswith("<") else f"p = {text}"
+
+
 def render_design(spec: ExperimentSpec) -> str:
     """design.md for a recomputed spec (§10.1)."""
     plan, inputs = spec.plan, spec.inputs

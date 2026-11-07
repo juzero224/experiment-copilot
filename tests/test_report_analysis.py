@@ -113,6 +113,19 @@ def test_user_statements_are_never_shown_as_checked(tmp_path, spec_data, name):
         assert not re.search(r"passed|verified|confirmed|checked", row, re.IGNORECASE)
 
 
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_tiny_p_values_read_p_below_not_p_equals_below(tmp_path, spec_data, name):
+    _, rendered = report_for(tmp_path, spec_data, name)
+
+    assert "p = <" not in rendered
+
+
+def test_a_sample_ratio_mismatch_shows_p_below_the_floor(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "srm")
+
+    assert "p < 0.0001 (mismatch)" in rendered
+
+
 @pytest.mark.parametrize(
     ("name", "heading"),
     [

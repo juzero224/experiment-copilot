@@ -607,8 +607,14 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 | 코드 | 의미 |
 |---|---|
 | 0 | 명령 수행 완료. 경고가 있거나, 타당성이 무효이거나, 의사결정 가이드가 `HOLD`여도 리포트를 만들었다면 0 |
-| 1 | 입력·실행 오류로 산출물을 만들지 못함, `validate`에서 ERROR 이슈 발견, `draft` spec으로 `analyze` 실행 |
+| 1 | 입력·실행 오류로 산출물을 만들지 못함(파일을 읽거나 저장할 수 없음 포함), `validate`에서 ERROR 이슈 발견, `draft` spec으로 `analyze` 실행 |
 | 2 | CLI 사용법 오류 (Typer 기본) |
+| 130 | `analyze` 중 Ctrl+C. 아무것도 저장하지 않았다고 알린다(W4-2). `design`의 Ctrl+C는 draft가 이미 저장되어 있으므로 0이다 |
+
+안정화 규칙 (W4-2):
+
+- 파일을 읽거나 저장하지 못하면 트레이스백 대신 경로와 이유를 알리고 종료 코드 1로 끝낸다.
+- 출력을 파일로 리디렉션하면 Windows는 로캘 인코딩(예: CP949)을 쓰고, 여기에 없는 문자("—" 등)는 오류를 낸다. CLI는 시작할 때 stdout·stderr를 표시할 수 없는 문자만 `?`로 바꾸도록 설정한다. 저장하는 파일은 언제나 UTF-8이다.
 
 ---
 
@@ -1112,7 +1118,9 @@ B,14760,1640,5390,151
 | Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 (`tests/test_design_agent.py`, 수치 거부 규칙은 `tests/test_agent_tools.py`) | 기본 |
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 (`tests/test_interpret.py`) | 기본 |
 | 해석 검사 | `agent/interpret` | `FakeLLMClient`로 판단 불일치 폐기, 숫자·형식 오류 재요청과 폐기, API 오류 처리 (`tests/test_interpret.py`) | 기본 |
-| E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 분석 경로(`analyze`, W3-8, `tests/test_cli_analyze.py`), 전체 경로(+ `analyze`, 사용자 확인 답은 입력으로 전달, W4) | 기본 |
+| E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 분석 경로(`analyze`, W3-8, `tests/test_cli_analyze.py`), 전체 경로(`design` → `validate` → `analyze`, 사용자 확인 답은 입력으로 전달, W4-1, `tests/test_e2e.py`) | 기본 |
+| 실패 경로 | CLI | 저장 실패, Ctrl+C, 좁은 인코딩으로 리디렉션한 출력(W4-2, `tests/test_cli_robustness.py`) | 기본 |
+| 예제 | `examples/` | 생성 스크립트로 다시 만든 파일이 저장소의 예제와 같은지(W4-3, `tests/test_examples.py`) | 기본 |
 | LLM 클라이언트 | `agent/client` | SDK를 흉내 낸 stub으로 요청 형태(`reasoning_effort` 포함), 응답 변환, 오류 메시지, 키 없음, 환경 변수 읽기 확인 (`tests/test_llm_client.py`) | 기본 |
 | 구조 | 전체 | §2.3 의존성 규칙 (`tests/test_architecture.py`) | 기본 |
 | 실제 LLM | `agent` | `pytest -m llm`, API 키가 있을 때만 수동 실행. 키가 없으면 건너뛴다. 기본 모델이 Chat Completions에서 tool calling을 하는지 확인 (`tests/test_llm_live.py`). 회원가입 시나리오를 고정 대본으로 설계 루프에 넣어 확정까지 가는지, 입력값·계획·지표 구성과 답의 언어를 확인 (`tests/test_design_live.py`, `-s`로 대화 출력). 판단 3가지(`LAUNCH_CANDIDATE`, 중간 관측 `HOLD`, `NO_CLEAR_BENEFIT`)의 해석이 검사를 통과하고 요청 언어로 나오는지 확인 (`tests/test_interpret_live.py`) | 수동 |
@@ -1398,12 +1406,23 @@ B,14760,1640,5390,151
 
 | ID | 작업 | 추정 | 우선순위 |
 |---|---|---|---|
-| W4-1 | 전체 E2E 테스트(`CliRunner` + `FakeLLMClient`): `design` → `validate` → `analyze`(사용자 확인 답 포함) | 1일 | Must |
-| W4-2 | 안정화: API 키 없음, 네트워크 오류, 잘못된 파일·경로, Ctrl+C, 오류 메시지 품질, Windows 경로·인코딩 점검 | 1일 | Must |
-| W4-3 | `examples/`: 고정 seed 데이터 생성 스크립트, 시나리오별 CSV(개선, 효과 없음, 표본 미달, SRM, 교차 배정, Guardrail 악화), 예제 spec과 산출물 | 0.5일 | Must |
-| W4-4 | README(빠른 시작, LLM 없이 쓰기, 통계 방법과 한계), `README.ko.md`, CONTRIBUTING, CHANGELOG | 1일 | Must (`README.ko.md`는 Should) |
+| W4-1 ✅ | 전체 E2E 테스트(`CliRunner` + `FakeLLMClient`): `design` → `validate` → `analyze`(사용자 확인 답 포함) | 1일 | Must |
+| W4-2 ✅ | 안정화: API 키 없음, 네트워크 오류, 잘못된 파일·경로, Ctrl+C, 오류 메시지 품질, Windows 경로·인코딩 점검 | 1일 | Must |
+| W4-3 ✅ | `examples/`: 고정 seed 데이터 생성 스크립트, 시나리오별 CSV(개선, 효과 없음, 표본 미달, SRM, 교차 배정, Guardrail 악화), 예제 spec과 산출물 | 0.5일 | Must |
+| W4-4 ✅ | README(빠른 시작, LLM 없이 쓰기, 통계 방법과 한계), `README.ko.md`, CONTRIBUTING, CHANGELOG | 1일 | Must (`README.ko.md`는 Should) |
 | W4-5 | 새 환경 설치 검증(Windows·Linux, 가능하면 macOS), `v0.1.0` 태그, GitHub Release | 0.5일 | Must |
 | — | 버퍼 | 1일 | |
+
+진행 메모:
+
+- W4-1~W4-4, W4-5 일부 (2026-11-07, 사용자 요청으로 이어서 진행):
+  - **W4-1:** `tests/test_e2e.py`. 대화 설계 → `validate` → `analyze`(답과 AI 해석 포함) 전체 경로와, API 키 없이 직접 쓴 spec → `validate --confirm` → `analyze --no-llm` 경로.
+  - **W4-2:** 실제로 건드려 찾은 문제 세 가지를 고쳤다. (1) 저장할 수 없는 경로에서 트레이스백 → 경로와 이유를 알리고 종료 코드 1(`analyze`·`validate`·`design`). (2) `analyze` 질문 중 Ctrl+C → "Nothing was saved"와 종료 코드 130. (3) 한국어 Windows에서 출력을 파일로 리디렉션하면 판단 문구의 "—"에서 `UnicodeEncodeError` → 시작할 때 stdout·stderr를 표시할 수 없는 문자만 `?`로 바꾸게 했다(§4.4). 테스트 5개(`tests/test_cli_robustness.py`).
+  - **W4-3:** `examples/generate.py`(고정 seed)가 확정된 예제 spec·`design.md`, 6개 시나리오 CSV, 시나리오별 `analysis.json`·`report.md`를 만들고 시나리오마다 기대한 판단이 나오는지 확인한다. 저장소 크기를 줄이려고 MDE를 상대 20%로 잡아 계획 표본이 그룹당 3,839명이다(전체 약 0.7MB). 예제를 만들다 "p = < 0.0001" 표시 버그를 찾아 회귀 테스트와 함께 `report.p_phrase`로 고쳤다.
+  - **W4-4:** README(빠른 시작, 단계별 사용법, API 키 없이 쓰기, 통계 방법, v0.1의 한계, 설정), `README.ko.md`(Should), `CONTRIBUTING.md`, `CHANGELOG.md`.
+  - **W4-5 (일부):** 버전을 `0.1.0`으로 올렸다. 로컬 저장소 clone에 커밋 전 변경을 덮어써 README 빠른 시작을 재현했다. `uv sync` 포함 2분 23초였고(목표 5분, 이 컴퓨터가 평소보다 크게 느린 상태), 같은 clone에서 테스트 581개가 통과했다. Linux·macOS는 CI(Ubuntu)로만 확인한다.
+  - **남은 것:** 커밋·push 후 CI 확인, GitHub에서 받은 clone 재확인, 실제 LLM으로 설계부터 분석까지 사용자가 직접 완주하고 결과를 보관하기, 저장소 공개 여부 결정, `v0.1.0` 태그와 GitHub Release(외부 공개 작업이라 사용자 확인 후).
+  - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
 
 완료 조건: §14.2 릴리스 완료 조건을 모두 만족한다.
 
@@ -1469,11 +1488,11 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 - [ ] §12의 모든 주차 완료 조건(M1 포함)을 만족한다
 - [ ] PROJECT_OVERVIEW.md §9의 성공 기준을 만족한다. 자동 기준은 테스트로, 수동 기준은 이 체크리스트로 확인한다
 - [ ] CI가 Ubuntu·Windows에서 통과한다
-- [ ] (수동) 새 환경 1곳 이상에서 README 빠른 시작을 재현했다 (목표 5분, 걸린 시간 기록)
+- [x] (수동) 새 환경 1곳 이상에서 README 빠른 시작을 재현했다 (목표 5분, 걸린 시간 기록) — 2026-11-07, Windows의 새 clone에서 2분 23초
 - [ ] (수동) 실제 LLM으로 회원가입 시나리오를 설계부터 분석까지 1회 완주하고 결과를 보관했다
-- [ ] 예제 데이터와 예제 산출물이 저장소에 있다
-- [ ] README에 v0.1의 통계 가정과 한계(§0.1, PROJECT_OVERVIEW.md §8.3)를 적었다
-- [ ] LICENSE, CHANGELOG가 있고 버전이 `0.1.0`이다
+- [x] 예제 데이터와 예제 산출물이 저장소에 있다 (W4-3, `examples/`)
+- [x] README에 v0.1의 통계 가정과 한계(§0.1, PROJECT_OVERVIEW.md §8.3)를 적었다 (W4-4)
+- [x] LICENSE, CHANGELOG가 있고 버전이 `0.1.0`이다 (W4-4, W4-5)
 
 ---
 
@@ -1549,3 +1568,4 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-06 | W3-2~W3-6 완료. §2(`analysis_report.py` 분리, 다음 행동 문구 위치), §3.3 모델 차이, §6.5 상대 개선 신뢰구간, §6.7·§8.3·§10.2 구현 세부, §6.8 `EXAMPLE_VALUES_SHOWN`, §9.2 W3-2 교차 검증, §15 `pandas` |
 | 2026-11-07 | W3-7 완료. §5.6 구현 세부, §9.1 해석·개인정보·실제 LLM 테스트 파일 |
 | 2026-11-07 | W3-1~W3-7 CI 통과 기록, W3-8 완료로 3주 차 마무리. §2(CLI 분리), §4.2 `analyze` 구현 세부와 `--format` 보류, §4.3 키 없음 안내, §9.1 분석 경로 E2E |
+| 2026-11-07 | W4-1~W4-4 완료, W4-5 일부(버전 0.1.0, 새 환경 재현). §4.4 종료 코드 130과 안정화 규칙, §9.1 전체 경로·실패 경로·예제 테스트, §14.2 체크박스 4개 |

@@ -11,6 +11,7 @@ from experiment_copilot.report import (
     bullets,
     cell,
     count,
+    p_phrase,
     p_value,
     points,
     rate,
@@ -186,7 +187,7 @@ def _primary_line(primary: MetricResult | None) -> str:
     if primary.p_value is not None:
         low, high = primary.abs_ci
         line += f", {1 - primary.alpha:.0%} CI {points(low)} to {points(high)}, "
-        line += f"p = {p_value(primary.p_value)}"
+        line += p_phrase(primary.p_value)
     return f"{line}): {OUTCOME_TEXT[primary.outcome]}."
 
 
@@ -200,7 +201,7 @@ def _results(result: AnalysisResult, spec: ExperimentSpec) -> list[str]:
         verdict = "mismatch" if srm.detected else "no mismatch"
         lines += [
             f"Users: {observed}. Sample ratio check: χ² = {srm.chi2:.3g}, "
-            f"p = {p_value(srm.p_value)} ({verdict}).",
+            f"{p_phrase(srm.p_value)} ({verdict}).",
             "",
         ]
     roles = {role: [m for m in result.metrics if m.role == role] for role in SECTION_ROLES}

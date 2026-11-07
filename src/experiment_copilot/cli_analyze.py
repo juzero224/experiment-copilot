@@ -71,20 +71,24 @@ def analyze_command(
     for warning in loaded.warnings:
         console.print(Text(f"Warning: {warning}"))
     quality = data.check_quality(loaded, spec, user_col, variant_col)
-    if not quality.passed:
-        _print_quality_failures(console, quality)
-        answers = {}
-    elif no_input:
-        answers = {}
-    else:
-        answers = _ask(console, analysis.user_questions(spec.plan.recommended_days))
+    try:
+        if not quality.passed:
+            _print_quality_failures(console, quality)
+            answers = {}
+        elif no_input:
+            answers = {}
+        else:
+            answers = _ask(console, analysis.user_questions(spec.plan.recommended_days))
 
-    result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))
-    if not no_llm:
-        note, warning = _interpretation(result, spec)
-        result = result.model_copy(update={"interpretation": note})
-        if warning is not None:
-            console.print(Text(f"Note: {warning}"))
+        result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))
+        if not no_llm:
+            note, warning = _interpretation(result, spec)
+            result = result.model_copy(update={"interpretation": note})
+            if warning is not None:
+                console.print(Text(f"Note: {warning}"))
+    except KeyboardInterrupt:
+        console.print("\nStopped. Nothing was saved.")
+        raise typer.Exit(130) from None
 
     folder = out if out is not None else spec_path.parent
     command = _command(
@@ -100,8 +104,11 @@ def analyze_command(
     report_md = analysis_report.render_report(
         result, spec, spec_path=str(spec_path), command=command
     )
-    storage.save_text(folder / "analysis.json", result.model_dump_json(indent=2) + "\n")
-    storage.save_text(folder / "report.md", report_md)
+    try:
+        storage.save_text(folder / "analysis.json", result.model_dump_json(indent=2) + "\n")
+        storage.save_text(folder / "report.md", report_md)
+    except OSError as error:
+        cli._save_failed(folder, error)
     _print_summary(console, result, folder)
 
 

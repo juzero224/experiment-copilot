@@ -2,6 +2,7 @@
 
 import json
 import math
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal, NoReturn
@@ -49,6 +50,16 @@ def main(
     ] = False,
 ) -> None:
     """Design and analyze statistically sound A/B tests."""
+    _replace_unencodable_output()
+
+
+def _replace_unencodable_output() -> None:
+    """Redirected output uses the locale encoding on Windows (e.g. CP949), which lacks some
+    characters such as '—'. Show those as '?' instead of failing (§4.4)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="replace")
 
 
 @app.command("sample-size")
@@ -224,8 +235,11 @@ def validate_command(
         update={"status": "designed", "confirmed_at": now, "updated_at": now}
     )
     design_path = spec_path.with_name("design.md")
-    storage.save_spec(confirmed, spec_path)
-    storage.save_text(design_path, report.render_design(confirmed))
+    try:
+        storage.save_spec(confirmed, spec_path)
+        storage.save_text(design_path, report.render_design(confirmed))
+    except OSError as error:
+        _save_failed(spec_path.parent, error)
     console.print(f"Confirmed. Saved {spec_path} and {design_path}.")
 
 
@@ -243,6 +257,10 @@ def _design_inputs_table(spec: ExperimentSpec) -> Table:
         f"primary metric '{primary.name}'",
         spec.plan,
     )
+
+
+def _save_failed(folder: Path, error: OSError) -> NoReturn:
+    _fail(f"Cannot save to {folder}: {error.strerror or error}")
 
 
 def _fail(message: str) -> NoReturn:
