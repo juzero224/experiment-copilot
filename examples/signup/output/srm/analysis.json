@@ -172,7 +172,7 @@
         "kind": "user",
         "status": "pass",
         "effect": "none",
-        "message": "Did you avoid stopping the experiment or drawing conclusions before both groups reached the planned sample size?"
+        "message": "Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as \"yes\".)"
       },
       {
         "code": "U03",
@@ -242,7 +242,11 @@
     "next_actions": [
       "Check the assignment and logging logic. Do not use this result.",
       "Keep the experiment running until both groups reach the planned sample size. Do not draw conclusions from interim results (peeking)."
-    ]
+    ],
+    "provisional": {
+      "direction": "improvement",
+      "sample_progress": 0.9377442042198489
+    }
   },
   "interpretation": null
 }

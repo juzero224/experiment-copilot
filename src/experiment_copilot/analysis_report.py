@@ -6,7 +6,7 @@ describe a decision. Number formats come from report.py (§10.3). The report is 
 in the request's language (D-41).
 """
 
-from experiment_copilot import analysis, config, text
+from experiment_copilot import analysis, config, interim, text
 from experiment_copilot.models import AnalysisResult, ExperimentSpec, GroupStats, MetricResult
 from experiment_copilot.report import (
     bullets,
@@ -84,6 +84,11 @@ def render_report(
         f"- **{t('Decision guidance')}:** {label}",
         f"- **{t('Experiment validity')}:** {status}. {t(VALIDITY_TEXT[validity.status])}",
         f"- **{t('Primary metric')}:** {_primary_line(primary, lang)}",
+        *(
+            [f"- **{t('Direction so far (not a conclusion)')}:** {interim.summary(result, lang)}"]
+            if decision.provisional is not None
+            else []
+        ),
         *[f"- **{reason}**" for reason in decision.reasons if reason.startswith(warning)],
         "",
         f"## {t('Experiment')}",
@@ -160,6 +165,13 @@ def render_report(
         "",
         *bullets(decision.reasons, lang),
     ]
+    if decision.provisional is not None:  # D-42: never a decision, never a conclusion
+        lines += [
+            "",
+            f"### {t('Direction so far (not a conclusion)')}",
+            "",
+            *bullets(interim.report_items(result, lang), lang),
+        ]
     if decision.before_launch:
         lines += [
             "",

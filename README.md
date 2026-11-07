@@ -149,7 +149,8 @@ uv run expcopilot analyze results.csv --spec experiments/<folder>/spec.json
 - `analysis.json` and `report.md` are saved next to the spec (or in `--out`). The report
   gives the results, which checks passed, which items could not be checked, and one of
   four decision guidances: candidate for launch review, no evidence of improvement,
-  launch not recommended, or on hold.
+  launch not recommended, or on hold. A result on hold also says where the data
+  points so far ("Direction so far, not a conclusion") and what would settle it.
 - `--no-llm` skips the AI interpretation; `--no-input` records every question as "don't
   know" (the decision is then on hold). CSV files saved by Korean Excel (CP949) are read
   too.

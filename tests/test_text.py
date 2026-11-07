@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from experiment_copilot import analysis, analysis_report, config, stats, text
+from experiment_copilot import analysis, analysis_report, config, interim, stats, text
 from experiment_copilot.agent import design_agent
 from experiment_copilot.cli_design import NO_API_KEY_HELP
 from experiment_copilot.models import (
@@ -101,6 +101,7 @@ CONSTANTS = {
     *stats.SAMPLE_SIZE_ASSUMPTIONS,
     stats.DURATION_ASSUMPTION,
     NO_API_KEY_HELP,
+    interim.INVALID_WARNING,
     design_agent.INVALID_CALLS_NOTICE,
     *typing.get_args(design_agent.Ending),
     *literal_values(Variant, "role"),

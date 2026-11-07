@@ -100,7 +100,7 @@ Analyze once, after both groups reach the planned sample (3,839 control and 3,83
 Answers are recorded as your statements, not as verified facts. "No" makes the result invalid; "don't know" puts the decision on hold.
 
 - **U01** Did the experiment run for at least 14 days, in whole weeks?
-- **U02** Did you avoid stopping the experiment or drawing conclusions before both groups reached the planned sample size?
+- **U02** Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as "yes".)
 - **U03** Did the variants, the split between groups, and the eligibility rules stay the same for the whole experiment?
 - **U04** Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)?
 

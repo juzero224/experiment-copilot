@@ -75,6 +75,13 @@ def test_every_combination_follows_the_decision_table(spec_data, validity, prima
         assert decision.before_launch
     else:
         assert decision.before_launch == []
+    # D-42: a direction only for a result on hold with a testable primary; never a new code.
+    if decision.code == "HOLD" and primary != "not_testable":
+        expected = "unclear" if primary == "not_significant" else primary
+        assert decision.provisional.direction == expected
+        assert decision.provisional.sample_progress == pytest.approx(100 / 14749)
+    else:
+        assert decision.provisional is None
 
 
 def test_the_combination_table_has_48_rows():

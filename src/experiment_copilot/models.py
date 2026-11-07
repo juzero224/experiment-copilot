@@ -230,6 +230,13 @@ class Validity(_Model):
     checks: list[Check]
 
 
+class Provisional(_Model):
+    """Where a result on hold points so far (D-42). Never a decision; the report writes it."""
+
+    direction: Literal["improvement", "degradation", "unclear"]  # the primary's interim outcome
+    sample_progress: float  # share of the planned sample reached, the smaller of the two groups
+
+
 class Decision(_Model):
     """Decision guidance, layer ③ (§6.7.3)."""
 
@@ -237,6 +244,7 @@ class Decision(_Model):
     reasons: list[str]
     before_launch: list[str]  # only for LAUNCH_CANDIDATE
     next_actions: list[str]  # default next actions (§6.7.5)
+    provisional: Provisional | None = None  # only for HOLD with a testable primary (D-42)
 
 
 class Interpretation(_Model):

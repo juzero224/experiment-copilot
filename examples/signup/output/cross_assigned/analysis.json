@@ -94,7 +94,7 @@
         "kind": "user",
         "status": "skipped",
         "effect": "none",
-        "message": "Did you avoid stopping the experiment or drawing conclusions before both groups reached the planned sample size? Not asked because a data quality check failed."
+        "message": "Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as \"yes\".) Not asked because a data quality check failed."
       },
       {
         "code": "U03",
@@ -162,7 +162,8 @@
     "before_launch": [],
     "next_actions": [
       "Fix the data problems listed under the data checks in the source data, then analyze again."
-    ]
+    ],
+    "provisional": null
   },
   "interpretation": null
 }

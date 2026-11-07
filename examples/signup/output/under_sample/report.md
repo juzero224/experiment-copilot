@@ -14,6 +14,7 @@
 - **Decision guidance:** On hold — do not make a decision from this result
 - **Experiment validity:** incomplete. Something is still missing: the planned sample was not reached, or a question was answered "don't know". Results are for reference only.
 - **Primary metric:** `signup` 9.40% → 11.95% (+2.55 pp, 95% CI +0.64 pp to +4.46 pp, p = 0.009): improved (significant).
+- **Direction so far (not a conclusion):** The primary metric points toward improvement (95% CI +0.64 pp to +4.46 pp), with 52% of the planned sample.
 
 ## Experiment
 
@@ -51,7 +52,7 @@ These are your answers, recorded as statements. The data cannot check them.
 | Code | Question | Your statement |
 |---|---|---|
 | U01 | Did the experiment run for at least 14 days, in whole weeks? | yes |
-| U02 | Did you avoid stopping the experiment or drawing conclusions before both groups reached the planned sample size? | yes |
+| U02 | Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as "yes".) | yes |
 | U03 | Did the variants, the split between groups, and the eligibility rules stay the same for the whole experiment? | yes |
 | U04 | Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)? | yes |
 
@@ -99,6 +100,12 @@ None.
 **On hold — do not make a decision from this result**
 
 - The planned sample size was not reached (V02).
+
+### Direction so far (not a conclusion)
+
+- The primary metric points toward improvement (95% CI +0.64 pp to +4.46 pp), with 52% of the planned sample.
+- Results checked before the planned sample look significant by chance more often than the significance level.
+- To decide, keep running to the planned sample; if you cannot, plan a re-run to confirm this direction.
 
 ## Method and assumptions
 

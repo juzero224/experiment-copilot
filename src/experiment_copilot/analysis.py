@@ -18,6 +18,7 @@ from experiment_copilot.models import (
     Decision,
     ExperimentSpec,
     MetricResult,
+    Provisional,
     Validity,
 )
 
@@ -105,9 +106,12 @@ def user_questions(
         ("U01", t("Did the experiment run for at least {days} days, in whole weeks?", days=days)),
         (
             "U02",
+            # Only a stop driven by the results biases them; an unavoidable stop is "yes" and
+            # leaves the result incomplete through V02 (D-42).
             t(
-                "Did you avoid stopping the experiment or drawing conclusions before both "
-                "groups reached the planned sample size?"
+                "Did you avoid stopping the experiment or drawing conclusions because of "
+                "results you saw before both groups reached the planned sample size? (A stop "
+                'for a reason unrelated to the results counts as "yes".)'
             ),
         ),
         (
@@ -235,7 +239,8 @@ def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
     worse = [m.metric for m in metrics if m.role != "secondary" and m.outcome == "degradation"]
 
     if validity.status != "valid" or primary is None or primary.outcome == "not_testable":
-        return _hold(validity, primary, worse, t)
+        hold = _hold(validity, primary, worse, t)
+        return hold.model_copy(update={"provisional": _provisional(spec, primary)})
 
     worse_guardrails = [m.metric for m in guardrails if m.outcome == "degradation"]
     if primary.outcome == "degradation" or worse_guardrails:
@@ -315,6 +320,19 @@ def _hold(validity: Validity, primary: MetricResult | None, worse: list[str], t)
         )
         actions.append(t(NEXT_ACTIONS["hold_degradation"]))
     return Decision(code="HOLD", reasons=reasons, before_launch=[], next_actions=actions)
+
+
+def _provisional(spec: ExperimentSpec, primary: MetricResult | None) -> Provisional | None:
+    """Where a result on hold points so far (D-42): the primary's interim outcome and how
+    much of the planned sample there is. None when there is no testable primary."""
+    if primary is None or primary.outcome == "not_testable":
+        return None
+    plan = spec.plan
+    progress = min(
+        primary.control.users / plan.n_control, primary.treatment.users / plan.n_treatment
+    )
+    direction = "unclear" if primary.outcome == "not_significant" else primary.outcome
+    return Provisional(direction=direction, sample_progress=progress)
 
 
 def _decision(code: str, reasons: list[str], t, before_launch: list[str] | None = None) -> Decision:

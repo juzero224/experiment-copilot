@@ -54,6 +54,7 @@ SCENARIOS = {
     "do_not_launch": ({"A": (14800, 1480, 148), "B": (14760, 1640, 220)}, YES, ()),
     "no_clear_benefit": ({"A": (14800, 1480, 148), "B": (14760, 1500, 151)}, YES, ()),
     "not_testable": ({"A": (14800, 5, 148), "B": (14760, 8, 151)}, YES, ()),
+    "interim_unclear": ({"A": (9000, 900, 90), "B": (9000, 920, 90)}, YES, ()),
 }
 
 
@@ -300,3 +301,71 @@ def test_korean_numbers_use_percentage_points_and_named_units(tmp_path, spec_dat
     assert "대조군 고객사 14,749, 처리군 고객사 14,749; 권장 기간 21일" in rendered
     assert "그룹 크기(고객사): `A` 14,800" in rendered
     assert "고객사 하나당 값 하나)? | 예 |" in rendered
+
+
+# D-42: where a result on hold points so far, never a decision or a conclusion.
+DIRECTION = "### Direction so far (not a conclusion)"
+PEEKING = "look significant by chance more often than the significance level"
+
+
+def direction_section(rendered: str) -> str:
+    return rendered.split(DIRECTION)[1].split("\n## ")[0]
+
+
+@pytest.mark.parametrize("name", ["launch_candidate", "quality_fail", "not_testable"])
+def test_no_direction_without_a_testable_primary_on_hold(tmp_path, spec_data, name):
+    _, rendered = report_for(tmp_path, spec_data, name)
+
+    assert "Direction so far" not in rendered
+
+
+def test_an_interim_result_says_where_it_points_and_what_would_settle_it(tmp_path, spec_data):
+    result, rendered = report_for(tmp_path, spec_data, "interim")
+
+    assert result.decision.code == "HOLD"
+    section = direction_section(rendered)
+    assert "points toward improvement (95% CI " in section
+    assert "with 61% of the planned sample." in section
+    assert PEEKING in section
+    assert "keep running to the planned sample; if you cannot, plan a re-run" in section
+    summary = rendered.split("## Experiment\n")[0]
+    assert "- **Direction so far (not a conclusion):** The primary metric points" in summary
+    assert "conclusion:" not in rendered.lower().replace("(not a conclusion)", "")
+
+
+def test_an_unclear_interim_result_does_not_read_as_no_effect(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "interim_unclear")
+
+    section = direction_section(rendered)
+    assert "cannot tell improvement from harm" in section
+    assert "This does not show that the change makes no difference." in section
+    assert PEEKING not in section
+
+
+def test_an_invalid_result_warns_before_its_direction(tmp_path, spec_data):
+    _, rendered = report_for(tmp_path, spec_data, "srm")
+
+    items = [line for line in direction_section(rendered).splitlines() if line.startswith("- ")]
+    assert items[0].startswith("- This result is invalid (see Experiment validity)")
+    assert "points toward improvement" in items[1]
+    assert items[2] == "- To decide, fix the cause and run the experiment again."
+
+
+def test_a_result_with_the_full_sample_but_unknown_answers_skips_the_peeking_note(
+    tmp_path, spec_data
+):
+    _, rendered = report_for(tmp_path, spec_data, "no_input")
+
+    section = direction_section(rendered)
+    assert "of the planned sample" in section
+    assert PEEKING not in section
+    assert "keep running" not in section
+
+
+def test_korean_direction_so_far(tmp_path, spec_data_ko):
+    _, rendered = report_for(tmp_path, spec_data_ko, "interim")
+
+    assert "### 현재까지의 방향 (결론 아님)" in rendered
+    assert "Primary 지표는 개선 쪽을 가리킵니다 (95% 신뢰구간 " in rendered
+    assert "계획 표본의 61%)." in rendered
+    assert "잠정 결론" not in rendered

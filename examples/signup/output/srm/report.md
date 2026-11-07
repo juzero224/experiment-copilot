@@ -14,6 +14,7 @@
 - **Decision guidance:** On hold — do not make a decision from this result
 - **Experiment validity:** invalid. A check failed or a question was answered no. The results cannot be trusted.
 - **Primary metric:** `signup` 9.70% → 12.50% (+2.80 pp, 95% CI +1.41 pp to +4.19 pp, p < 0.0001): improved (significant).
+- **Direction so far (not a conclusion):** This result is invalid (see Experiment validity): the data may be biased, so this direction may be wrong. The primary metric points toward improvement (95% CI +1.41 pp to +4.19 pp), with 94% of the planned sample.
 
 ## Experiment
 
@@ -51,7 +52,7 @@ These are your answers, recorded as statements. The data cannot check them.
 | Code | Question | Your statement |
 |---|---|---|
 | U01 | Did the experiment run for at least 14 days, in whole weeks? | yes |
-| U02 | Did you avoid stopping the experiment or drawing conclusions before both groups reached the planned sample size? | yes |
+| U02 | Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as "yes".) | yes |
 | U03 | Did the variants, the split between groups, and the eligibility rules stay the same for the whole experiment? | yes |
 | U04 | Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)? | yes |
 
@@ -100,6 +101,12 @@ None.
 
 - Sample ratio mismatch (V01): the group sizes do not fit the planned split.
 - The planned sample size was not reached (V02).
+
+### Direction so far (not a conclusion)
+
+- This result is invalid (see Experiment validity): the data may be biased, so this direction may be wrong.
+- The primary metric points toward improvement (95% CI +1.41 pp to +4.19 pp), with 94% of the planned sample.
+- To decide, fix the cause and run the experiment again.
 
 ## Method and assumptions
 

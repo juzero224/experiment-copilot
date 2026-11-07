@@ -172,7 +172,7 @@
         "kind": "user",
         "status": "pass",
         "effect": "none",
-        "message": "Did you avoid stopping the experiment or drawing conclusions before both groups reached the planned sample size?"
+        "message": "Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as \"yes\".)"
       },
       {
         "code": "U03",
@@ -241,7 +241,8 @@
     "before_launch": [],
     "next_actions": [
       "Look at the confidence interval: effects smaller than the MDE may have gone undetected. Revisit the hypothesis."
-    ]
+    ],
+    "provisional": null
   },
   "interpretation": null
 }

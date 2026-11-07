@@ -51,7 +51,7 @@ These are your answers, recorded as statements. The data cannot check them.
 | Code | Question | Your statement |
 |---|---|---|
 | U01 | Did the experiment run for at least 14 days, in whole weeks? Not asked because a data quality check failed. | not asked |
-| U02 | Did you avoid stopping the experiment or drawing conclusions before both groups reached the planned sample size? Not asked because a data quality check failed. | not asked |
+| U02 | Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as "yes".) Not asked because a data quality check failed. | not asked |
 | U03 | Did the variants, the split between groups, and the eligibility rules stay the same for the whole experiment? Not asked because a data quality check failed. | not asked |
 | U04 | Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)? Not asked because a data quality check failed. | not asked |
 

@@ -253,3 +253,18 @@ def test_a_rejected_interpretation_is_left_out_with_a_note(monkeypatch, paths):
     assert analysis["interpretation"] is None
     assert analysis["decision"]["code"] == "LAUNCH_CANDIDATE"
     assert "AI interpretation" not in report_md
+
+
+def test_a_result_on_hold_shows_its_direction_so_far(tmp_path, paths):
+    """D-42: one line in the terminal; the decision stays on hold."""
+    spec_path, _ = paths
+    data = results_csv(tmp_path / "interim.csv", {"A": (9000, 900, 90), "B": (9000, 1000, 90)})
+
+    result, out = run(data, spec_path, "--no-llm", input=YES)
+
+    assert result.exit_code == 0, out
+    assert f"Decision guidance: {DECISION_LABELS['HOLD']}" in out
+    assert (
+        "Direction so far (not a conclusion): toward improvement, with 61% of the planned "
+        "sample." in " ".join(out.split())
+    )

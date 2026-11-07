@@ -325,9 +325,11 @@ KO: dict[str, str] = {
     "Did the experiment run for at least {days} days, in whole weeks?": (
         "실험을 {days}일 이상, 주 단위로 운영했나요?"
     ),
-    "Did you avoid stopping the experiment or drawing conclusions before both groups "
-    "reached the planned sample size?": (
-        "두 그룹이 계획 표본에 도달하기 전에 실험을 멈추거나 결론을 내리지 않았나요?"
+    "Did you avoid stopping the experiment or drawing conclusions because of results you "
+    "saw before both groups reached the planned sample size? (A stop for a reason unrelated "
+    'to the results counts as "yes".)': (
+        "두 그룹이 계획 표본에 도달하기 전에 결과를 보고 실험을 멈추거나 결론을 내리지 "
+        '않았나요? (결과와 상관없는 사정으로 멈췄다면 "예")'
     ),
     "Did the variants, the split between groups, and the eligibility rules stay the "
     "same for the whole experiment?": (
@@ -394,6 +396,40 @@ KO: dict[str, str] = {
     "The items this analysis did not check (N01–N06).": ("이 분석이 확인하지 못한 항목 (N01~N06)."),
     "What the lower end of the primary metric's confidence interval would mean for your "
     "business.": "Primary 지표 신뢰구간의 하한이 비즈니스에 어떤 의미인지.",
+    # --- Direction so far for a result on hold (interim.py, D-42) ------------------
+    "Direction so far (not a conclusion)": "현재까지의 방향 (결론 아님)",
+    "This result is invalid (see Experiment validity): the data may be biased, so this "
+    "direction may be wrong.": (
+        "이 결과는 무효로 판정됐습니다(실험 타당성 참고). 데이터가 치우쳤을 수 있어 이 방향은 "
+        "틀릴 수 있습니다."
+    ),
+    "To decide, fix the cause and run the experiment again.": (
+        "판단하려면 원인을 바로잡고 실험을 다시 하세요."
+    ),
+    "Results checked before the planned sample look significant by chance more often than "
+    "the significance level.": (
+        "계획 표본 전에 본 결과는 우연히 유의하게 보일 확률이 유의수준보다 큽니다."
+    ),
+    "To decide, keep running to the planned sample; if you cannot, plan a re-run to confirm "
+    "this direction.": (
+        "판단하려면 계획 표본까지 실험을 계속하세요. 계속할 수 없다면 이 방향을 확인할 "
+        "재실험을 검토하세요."
+    ),
+    "The primary metric points toward improvement ({interval}), with {progress} of the "
+    "planned sample.": "Primary 지표는 개선 쪽을 가리킵니다 ({interval}, 계획 표본의 {progress}).",
+    "The primary metric points toward getting worse ({interval}), with {progress} of the "
+    "planned sample.": "Primary 지표는 악화 쪽을 가리킵니다 ({interval}, 계획 표본의 {progress}).",
+    "The data so far cannot tell improvement from harm ({interval}), with {progress} of the "
+    "planned sample. This does not show that the change makes no difference.": (
+        "지금까지의 데이터로는 개선인지 악화인지 말할 수 없습니다 ({interval}, 계획 표본의 "
+        "{progress}). 효과가 없다는 뜻은 아닙니다."
+    ),
+    "toward improvement": "개선 쪽",
+    "toward getting worse": "악화 쪽",
+    "cannot tell yet": "아직 알 수 없음",
+    "Direction so far (not a conclusion): {direction}, with {progress} of the planned "
+    "sample.{note}": "현재까지의 방향 (결론 아님): {direction}, 계획 표본의 {progress}.{note}",
+    " The result is invalid, so this may be wrong.": " 무효 판정이라 틀릴 수 있습니다.",
     # --- report.md (analysis_report.py) --------------------------------------------
     "passed": "통과",
     "failed": "실패",

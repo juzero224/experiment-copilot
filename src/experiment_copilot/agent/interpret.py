@@ -62,7 +62,8 @@ def payload(result: AnalysisResult, spec: ExperimentSpec) -> dict:
         "results": [m.model_dump(exclude={"method"}) for m in result.metrics],
         "validity": result.validity.model_dump(),
         "decision": {
-            **result.decision.model_dump(),
+            # The direction so far stays out, so the model cannot strengthen it (D-42).
+            **result.decision.model_dump(exclude={"provisional"}),
             "label": text.tr(
                 text.language(spec.request), analysis.DECISION_LABELS[result.decision.code]
             ),

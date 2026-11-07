@@ -13,7 +13,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from experiment_copilot import analysis, analysis_report, cli, storage, text
+from experiment_copilot import analysis, analysis_report, cli, interim, storage, text
 from experiment_copilot.agent import interpret
 from experiment_copilot.agent.client import MissingApiKeyError
 from experiment_copilot.models import AnalysisResult, ExperimentSpec
@@ -214,6 +214,8 @@ def _print_summary(console: Console, result: AnalysisResult, folder: Path, lang:
     console.print(Text(t("Experiment validity: {status}", status=t(result.validity.status))))
     for reason in result.decision.reasons:
         console.print(Text(f"  - {reason}"))
+    if result.decision.provisional is not None:
+        console.print(Text(interim.terminal_line(result, lang)))
     console.print(
         Text(
             t(

@@ -27,6 +27,7 @@ def test_s01_launch_candidate(tmp_path, spec_data):
     result = run(tmp_path, spec_data, SCENARIO_B)
 
     assert result.decision.code == "LAUNCH_CANDIDATE"
+    assert result.decision.provisional is None
     assert result.validity.status == "valid"
     assert outcome(result, "signup") == "improvement"
     assert outcome(result, "had_error") == "not_significant"
@@ -43,6 +44,8 @@ def test_s02_interim_significant_result_is_on_hold(tmp_path, spec_data):
     assert result.validity.status == "incomplete"
     assert result.decision.code == "HOLD"
     assert "planned sample size was not reached" in " ".join(result.decision.reasons)
+    assert result.decision.provisional.direction == "improvement"  # D-42
+    assert result.decision.provisional.sample_progress == pytest.approx(9000 / 14749)
 
 
 def test_s03_interim_not_significant_is_on_hold_not_no_clear_benefit(tmp_path, spec_data):
@@ -50,6 +53,7 @@ def test_s03_interim_not_significant_is_on_hold_not_no_clear_benefit(tmp_path, s
 
     assert outcome(result, "signup") == "not_significant"
     assert result.decision.code == "HOLD"
+    assert result.decision.provisional.direction == "unclear"
 
 
 @pytest.mark.parametrize(
@@ -72,6 +76,7 @@ def test_s05_one_cross_assigned_user_invalidates_the_data(tmp_path, spec_data):
     assert (result.metrics, result.srm) == ([], None)
     assert status(result, "U01") == "skipped"
     assert result.decision.code == "HOLD"
+    assert result.decision.provisional is None  # nothing computed, so no direction
     assert "A000001" not in result.model_dump_json()
 
 
@@ -82,6 +87,7 @@ def test_s06_sample_ratio_mismatch_is_invalid(tmp_path, spec_data):
     assert status(result, "V01") == "fail"
     assert result.validity.status == "invalid"
     assert result.decision.code == "HOLD"
+    assert result.decision.provisional.direction == "improvement"  # shown with a warning
 
 
 def test_s07_no_answers_put_a_significant_result_on_hold(tmp_path, spec_data):
@@ -91,6 +97,7 @@ def test_s07_no_answers_put_a_significant_result_on_hold(tmp_path, spec_data):
     assert {status(result, f"U0{i}") for i in range(1, 5)} == {"unknown"}
     assert result.validity.status == "incomplete"
     assert result.decision.code == "HOLD"
+    assert result.decision.provisional.sample_progress >= 1
 
 
 def test_s08_a_no_answer_makes_the_result_invalid(tmp_path, spec_data):
@@ -129,6 +136,7 @@ def test_s12_untestable_primary_is_on_hold(tmp_path, spec_data):
     assert outcome(result, "signup") == "not_testable"
     assert result.validity.status == "valid"
     assert result.decision.code == "HOLD"
+    assert result.decision.provisional is None
 
 
 def test_s13_interim_guardrail_degradation_is_flagged(tmp_path, spec_data):
