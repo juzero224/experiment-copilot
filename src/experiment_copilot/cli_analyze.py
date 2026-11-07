@@ -1,7 +1,7 @@
 """The `analyze` command (docs/IMPLEMENTATION_PLAN.md §4.2, §6.7, §10.2).
 
 Every judgment comes from analysis.py; this module only reads input, asks the fixed
-questions, and writes analysis.json and report.md.
+questions, and writes analysis.json and report.md, in the request's language (D-41).
 """
 
 import shlex
@@ -13,7 +13,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from experiment_copilot import analysis, analysis_report, cli, storage
+from experiment_copilot import analysis, analysis_report, cli, storage, text
 from experiment_copilot.agent import interpret
 from experiment_copilot.agent.client import MissingApiKeyError
 from experiment_copilot.models import AnalysisResult, ExperimentSpec
@@ -26,73 +26,101 @@ ANSWERS = {
     "?": "unknown",
     "don't know": "unknown",
     "dont know": "unknown",
+    "예": "yes",
+    "네": "yes",
+    "아니요": "no",
+    "아니오": "no",
+    "모름": "unknown",
 }
+HELP = cli.HELP
 
 
-@cli.app.command("analyze")
+@cli.app.command(
+    "analyze",
+    help=HELP("Analyze results against a confirmed design; saves analysis.json and report.md."),
+)
 def analyze_command(
     data_path: Annotated[
-        Path, typer.Argument(metavar="DATA", help="Results CSV with one row per user.")
+        Path, typer.Argument(metavar="DATA", help=HELP("Results CSV with one row per user."))
     ],
-    spec_path: Annotated[Path, typer.Option("--spec", help="The confirmed design (spec.json).")],
+    spec_path: Annotated[
+        Path, typer.Option("--spec", help=HELP("The confirmed design (spec.json)."))
+    ],
     user_col: Annotated[
-        str, typer.Option("--user-col", help="Id column of the randomized unit (user, account...).")
+        str,
+        typer.Option(
+            "--user-col", help=HELP("Id column of the randomized unit (user, account...).")
+        ),
     ] = "user_id",
-    variant_col: Annotated[str, typer.Option("--variant-col", help="Variant column.")] = "variant",
+    variant_col: Annotated[
+        str, typer.Option("--variant-col", help=HELP("Variant column."))
+    ] = "variant",
     encoding: Annotated[
         str | None,
-        typer.Option(help="CSV encoding (default: UTF-8, then CP949 with a warning)."),
+        typer.Option(help=HELP("CSV encoding (default: UTF-8, then CP949 with a warning).")),
     ] = None,
     no_input: Annotated[
         bool,
-        typer.Option("--no-input", help="Do not ask the questions; record them as don't know."),
+        typer.Option(
+            "--no-input", help=HELP("Do not ask the questions; record them as don't know.")
+        ),
     ] = False,
-    no_llm: Annotated[bool, typer.Option("--no-llm", help="Skip the AI interpretation.")] = False,
+    no_llm: Annotated[
+        bool, typer.Option("--no-llm", help=HELP("Skip the AI interpretation."))
+    ] = False,
     out: Annotated[
         Path | None,
-        typer.Option("--out", help="Folder for analysis.json and report.md (default: the spec's)."),
+        typer.Option(
+            "--out", help=HELP("Folder for analysis.json and report.md (default: the spec's).")
+        ),
     ] = None,
 ) -> None:
-    """Analyze results against a confirmed design; saves analysis.json and report.md."""
     from experiment_copilot import data  # pandas loads only for this command
 
     spec = cli._load_spec(spec_path)
+    lang = text.language(spec.request)
+    t = text.translator(lang)
     if spec.status != "designed" or spec.plan is None:
         cli._fail(
-            f"{spec_path} is not confirmed (status: {spec.status}). Confirm it first: "
-            f"expcopilot validate {spec_path} --confirm"
+            t(
+                "{path} is not confirmed (status: {status}). Confirm it first: "
+                "expcopilot validate {path} --confirm",
+                path=spec_path,
+                status=t(spec.status),
+            ),
+            lang,
         )
     try:
-        loaded = data.load_csv(data_path, encoding, user_col)
+        loaded = data.load_csv(data_path, encoding, user_col, lang)
     except OSError as error:
-        cli._fail(f"Cannot read {data_path}: {error.strerror or error}")
+        cli._fail(t("Cannot read {path}: {error}", path=data_path, error=cli._reason(error)), lang)
     except data.DataError as error:
-        cli._fail(str(error))
+        cli._fail(str(error), lang)
 
     console = Console()
     for warning in loaded.warnings:
-        console.print(Text(f"Warning: {warning}"))
+        console.print(Text(t("Warning: {warning}", warning=warning)))
     quality = data.check_quality(loaded, spec, user_col, variant_col)
     try:
         if not quality.passed:
-            _print_quality_failures(console, quality)
+            _print_quality_failures(console, quality, lang)
             answers = {}
         elif no_input:
             answers = {}
         else:
+            unit = text.unit_name(spec.randomization_unit, lang)
             answers = _ask(
-                console,
-                analysis.user_questions(spec.plan.recommended_days, spec.randomization_unit),
+                console, analysis.user_questions(spec.plan.recommended_days, unit, lang), lang
             )
 
         result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))
         if not no_llm:
-            note, warning = _interpretation(result, spec)
+            note, warning = _interpretation(result, spec, lang)
             result = result.model_copy(update={"interpretation": note})
             if warning is not None:
-                console.print(Text(f"Note: {warning}"))
+                console.print(Text(t("Note: {warning}", warning=warning)))
     except KeyboardInterrupt:
-        console.print("\nStopped. Nothing was saved.")
+        console.print(t("\nStopped. Nothing was saved."))
         raise typer.Exit(130) from None
 
     folder = out if out is not None else spec_path.parent
@@ -113,15 +141,18 @@ def analyze_command(
         storage.save_text(folder / "analysis.json", result.model_dump_json(indent=2) + "\n")
         storage.save_text(folder / "report.md", report_md)
     except OSError as error:
-        cli._save_failed(folder, error)
-    _print_summary(console, result, folder)
+        cli._save_failed(folder, error, lang)
+    _print_summary(console, result, folder, lang)
 
 
-def _ask(console: Console, questions: list[tuple[str, str]]) -> dict[str, str]:
+def _ask(console: Console, questions: list[tuple[str, str]], lang: str) -> dict[str, str]:
     """The fixed questions (§6.7.2 (b)). Answers are statements, never checked facts."""
+    t = text.translator(lang)
     console.print(
-        "Answer each question with y (yes), n (no) or ? (don't know). Your answers are "
-        "recorded as your statements; the data cannot check them."
+        t(
+            "Answer each question with y (yes), n (no) or ? (don't know). Your answers are "
+            "recorded as your statements; the data cannot check them."
+        )
     )
     answers = {}
     for code, question in questions:
@@ -129,53 +160,67 @@ def _ask(console: Console, questions: list[tuple[str, str]]) -> dict[str, str]:
             try:
                 raw = input(f"{code} {question} [y/n/?] > ")
             except EOFError:
-                console.print("No more input: the remaining questions are recorded as don't know.")
+                console.print(
+                    t("No more input: the remaining questions are recorded as don't know.")
+                )
                 return answers
             # PowerShell puts a byte order mark in front of text piped into a program.
             answer = ANSWERS.get(raw.replace("﻿", "").strip().lower())
             if answer is not None:
                 answers[code] = answer
                 break
-            console.print("Please answer y, n or ?.")
+            console.print(t("Please answer y, n or ?."))
     return answers
 
 
-def _interpretation(result: AnalysisResult, spec: ExperimentSpec):
+def _interpretation(result: AnalysisResult, spec: ExperimentSpec, lang: str):
     try:
         client = cli._llm_client(None)
     except MissingApiKeyError:
-        return None, (
+        return None, text.tr(
+            lang,
             "OPENAI_API_KEY is not set, so the report has no AI interpretation. "
-            "Use --no-llm to skip it."
+            "Use --no-llm to skip it.",
         )
     return interpret.interpret(client, result, spec)
 
 
-def _print_quality_failures(console: Console, quality) -> None:
+def _print_quality_failures(console: Console, quality, lang: str) -> None:
+    t = text.translator(lang)
     console.print(
-        "Data quality checks failed, so nothing was computed and no questions were asked:"
+        t("Data quality checks failed, so nothing was computed and no questions were asked:")
     )
     for code, problem in quality.failures.items():
         console.print(Text(f"  {code} {problem}"))
     if quality.skipped:
-        console.print(Text(f"  Not run because Q01 failed: {', '.join(quality.skipped)}."))
+        console.print(
+            Text(t("  Not run because Q01 failed: {codes}.", codes=", ".join(quality.skipped)))
+        )
     if quality.cross_assigned_examples:
         console.print(
             Text(
-                "  Example ids in both groups (shown here only, not saved): "
-                f"{', '.join(quality.cross_assigned_examples)}"
+                t(
+                    "  Example ids in both groups (shown here only, not saved): {ids}",
+                    ids=", ".join(quality.cross_assigned_examples),
+                )
             )
         )
 
 
-def _print_summary(console: Console, result: AnalysisResult, folder: Path) -> None:
-    console.print(Text(f"Decision guidance: {analysis.DECISION_LABELS[result.decision.code]}"))
-    console.print(Text(f"Experiment validity: {result.validity.status}"))
+def _print_summary(console: Console, result: AnalysisResult, folder: Path, lang: str) -> None:
+    t = text.translator(lang)
+    label = analysis_report.decision_label(result.decision.code, lang)
+    console.print(Text(t("Decision guidance: {label}", label=label)))
+    console.print(Text(t("Experiment validity: {status}", status=t(result.validity.status))))
     for reason in result.decision.reasons:
         console.print(Text(f"  - {reason}"))
     console.print(
         Text(
-            f"Saved {folder / 'analysis.json'} and {folder / 'report.md'} (numbers in the report)."
+            t(
+                "Saved {analysis} and {report} (numbers in the report).",
+                analysis=folder / "analysis.json",
+                report=folder / "report.md",
+            )
         )
     )
 

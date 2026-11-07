@@ -2,10 +2,11 @@
 
 Both functions are pure: the same spec always gives the same result, and timestamps
 are left alone. validate_design() works from the inputs and never trusts spec.plan,
-so a hand-edited spec with a stale plan is still judged correctly.
+so a hand-edited spec with a stale plan is still judged correctly. Messages are written
+in the request's language (D-41).
 """
 
-from experiment_copilot import __version__, config, report, stats
+from experiment_copilot import __version__, config, report, stats, text
 from experiment_copilot.models import ExperimentSpec, Metric, SampleSizePlan, ValidationIssue
 
 _ALPHA_LOW, _ALPHA_HIGH = config.ALPHA_RANGE
@@ -35,21 +36,26 @@ def recompute(spec: ExperimentSpec) -> ExperimentSpec:
 
 def validate_design(spec: ExperimentSpec) -> list[ValidationIssue]:
     """Deterministic design checks D001-D017 (§7)."""
-    issues = [*_variant_issues(spec), *_metric_issues(spec), *_input_issues(spec)]
-    issues += _plan_issues(spec, _plan(spec))
-    return issues + _context_issues(spec)
+    lang = text.language(spec.request)
+    t = text.translator(lang)
+    issues = [*_variant_issues(spec, t), *_metric_issues(spec, t), *_input_issues(spec, t)]
+    issues += _plan_issues(_plan(spec), t)
+    return issues + _context_issues(spec, lang)
 
 
-def _context_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
+def _context_issues(spec: ExperimentSpec, lang: str) -> list[ValidationIssue]:
     """Warnings for what the design does not yet say (D-40); they never block confirming."""
+    t = text.translator(lang)
     issues = []
     if spec.context is None or not spec.context.decision.strip():
         issues.append(
             _issue(
                 "D016",
                 "warning",
-                "The decision this experiment informs is not written: say what you will decide "
-                "from the result.",
+                t(
+                    "The decision this experiment informs is not written: say what you will "
+                    "decide from the result."
+                ),
                 "context.decision",
             )
         )
@@ -58,8 +64,11 @@ def _context_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D017",
                 "warning",
-                "The measurement window is not written: say how long each "
-                f"{spec.randomization_unit}'s outcome is counted after assignment.",
+                t(
+                    "The measurement window is not written: say how long each {unit}'s "
+                    "outcome is counted after assignment.",
+                    unit=text.unit_name(spec.randomization_unit, lang),
+                ),
                 "measurement_window",
             )
         )
@@ -76,7 +85,7 @@ def primary_metric(spec: ExperimentSpec) -> Metric | None:
     return primaries[0] if len(primaries) == 1 else None
 
 
-def _variant_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
+def _variant_issues(spec: ExperimentSpec, t) -> list[ValidationIssue]:
     issues = []
     roles = sorted(v.role for v in spec.variants)
     if roles != ["control", "treatment"]:
@@ -84,17 +93,17 @@ def _variant_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D001",
                 "error",
-                "Define exactly two variants: one control and one treatment.",
+                t("Define exactly two variants: one control and one treatment."),
                 "variants",
             )
         )
     keys = [v.key for v in spec.variants]
     if len(set(keys)) != len(keys):
-        issues.append(_issue("D006", "error", "Variant keys must be unique.", "variants"))
+        issues.append(_issue("D006", "error", t("Variant keys must be unique."), "variants"))
     return issues
 
 
-def _metric_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
+def _metric_issues(spec: ExperimentSpec, t) -> list[ValidationIssue]:
     issues = []
     primaries = [m for m in spec.metrics if m.role == "primary"]
     if len(primaries) != 1:
@@ -102,7 +111,7 @@ def _metric_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D002",
                 "error",
-                f"Define exactly one primary metric (found {len(primaries)}).",
+                t("Define exactly one primary metric (found {n}).", n=len(primaries)),
                 "metrics",
             )
         )
@@ -112,13 +121,16 @@ def _metric_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
                 _issue(
                     "D003",
                     "error",
-                    f"Primary metric '{metric.name}' must be binary (0/1 per user) in v0.1.",
+                    t(
+                        "Primary metric '{name}' must be binary (0/1 per user) in v0.1.",
+                        name=metric.name,
+                    ),
                     "metrics",
                 )
             )
     names = [m.name for m in spec.metrics]
     if len(set(names)) != len(names):
-        issues.append(_issue("D006", "error", "Metric names must be unique.", "metrics"))
+        issues.append(_issue("D006", "error", t("Metric names must be unique."), "metrics"))
 
     guardrails = [m for m in spec.metrics if m.role == "guardrail"]
     if not guardrails:
@@ -126,7 +138,7 @@ def _metric_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D010",
                 "warning",
-                "No guardrail metric. Add a metric that must not get worse.",
+                t("No guardrail metric. Add a metric that must not get worse."),
                 "metrics",
             )
         )
@@ -136,7 +148,7 @@ def _metric_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D012",
                 "info",
-                f"Not analyzed in v0.1, check by hand: {', '.join(unsupported)}.",
+                t("Not analyzed in v0.1, check by hand: {names}.", names=", ".join(unsupported)),
                 "metrics",
             )
         )
@@ -146,8 +158,11 @@ def _metric_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D015",
                 "warning",
-                f"{len(binary_guardrails)} binary guardrails: with each tested at alpha, the "
-                "chance of a false alarm grows. Keep the few that matter most.",
+                t(
+                    "{n} binary guardrails: with each tested at alpha, the chance of a false "
+                    "alarm grows. Keep the few that matter most.",
+                    n=len(binary_guardrails),
+                ),
                 "metrics",
             )
         )
@@ -163,21 +178,31 @@ def _metric_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
         ]
     )
     if missing:
+        labels = {
+            "change": t("Change"),
+            "population": t("Population"),
+            "exposure_trigger": t("Exposure trigger"),
+        }
         issues.append(
             _issue(
                 "D011",
                 "warning",
-                f"Describe the hypothesis: {', '.join(missing)} missing.",
+                t(
+                    "Describe the hypothesis: {missing} missing.",
+                    missing=", ".join(missing),
+                    labels=", ".join(labels[field] for field in missing),
+                ),
                 "hypothesis",
             )
         )
     return issues
 
 
-def _input_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
+def _input_issues(spec: ExperimentSpec, t=None) -> list[ValidationIssue]:
+    t = t or text.translator("en")
     inputs = spec.inputs
     issues = [
-        _issue("D004", "error", f"Missing input: {name}.", f"inputs.{name}")
+        _issue("D004", "error", t("Missing input: {name}.", name=name), f"inputs.{name}")
         for name in ("baseline_rate", "mde", "mde_type")
         if getattr(inputs, name) is None
     ]
@@ -190,7 +215,12 @@ def _input_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
                 _issue(
                     "D005",
                     "error",
-                    f"{name} = {value.value:g} is outside {rule}.",
+                    t(
+                        "{name} = {value} is outside {rule}.",
+                        name=name,
+                        value=f"{value.value:g}",
+                        rule=rule,
+                    ),
                     f"inputs.{name}",
                 )
             )
@@ -208,8 +238,10 @@ def _input_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
                 _issue(
                     "D005",
                     "error",
-                    f"The target rate would be {report.rate(p_treatment)}, which is impossible. "
-                    "Use a smaller MDE.",
+                    t(
+                        "The target rate would be {rate}, which is impossible. Use a smaller MDE.",
+                        rate=report.rate(p_treatment),
+                    ),
                     "inputs.mde",
                 )
             )
@@ -219,7 +251,7 @@ def _input_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D007",
                 "warning",
-                "daily_eligible_users is missing, so the duration cannot be estimated.",
+                t("daily_eligible_users is missing, so the duration cannot be estimated."),
                 "inputs.daily_eligible_users",
             )
         )
@@ -228,7 +260,11 @@ def _input_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D013",
                 "info",
-                f"alpha is {inputs.alpha.value:g} (default {config.DEFAULT_ALPHA:g}).",
+                t(
+                    "alpha is {value} (default {default}).",
+                    value=f"{inputs.alpha.value:g}",
+                    default=f"{config.DEFAULT_ALPHA:g}",
+                ),
                 "inputs.alpha",
             )
         )
@@ -237,7 +273,11 @@ def _input_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D013",
                 "info",
-                f"power is {inputs.power.value:g} (default {config.DEFAULT_POWER:g}).",
+                t(
+                    "power is {value} (default {default}).",
+                    value=f"{inputs.power.value:g}",
+                    default=f"{config.DEFAULT_POWER:g}",
+                ),
                 "inputs.power",
             )
         )
@@ -246,15 +286,18 @@ def _input_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
             _issue(
                 "D014",
                 "info",
-                f"treatment_share is {inputs.treatment_share.value:g}: an unequal split needs "
-                "more users in total for the same power.",
+                t(
+                    "treatment_share is {value}: an unequal split needs more users in total "
+                    "for the same power.",
+                    value=f"{inputs.treatment_share.value:g}",
+                ),
                 "inputs.treatment_share",
             )
         )
     return issues
 
 
-def _plan_issues(spec: ExperimentSpec, plan: SampleSizePlan | None) -> list[ValidationIssue]:
+def _plan_issues(plan: SampleSizePlan | None, t) -> list[ValidationIssue]:
     if plan is None or plan.required_days is None:
         return []
     issues = []
@@ -263,8 +306,12 @@ def _plan_issues(spec: ExperimentSpec, plan: SampleSizePlan | None) -> list[Vali
             _issue(
                 "D008",
                 "info",
-                f"The sample is reached in {plan.required_days} days; the recommended duration "
-                f"is raised to {plan.recommended_days} days to cover whole weeks.",
+                t(
+                    "The sample is reached in {required} days; the recommended duration is "
+                    "raised to {recommended} days to cover whole weeks.",
+                    required=plan.required_days,
+                    recommended=plan.recommended_days,
+                ),
                 "plan",
             )
         )
@@ -273,8 +320,12 @@ def _plan_issues(spec: ExperimentSpec, plan: SampleSizePlan | None) -> list[Vali
             _issue(
                 "D009",
                 "warning",
-                f"The recommended duration is {plan.recommended_days} days "
-                f"(over {config.MAX_RECOMMENDED_DAYS}). Consider a larger MDE or more traffic.",
+                t(
+                    "The recommended duration is {days} days (over {max_days}). Consider a "
+                    "larger MDE or more traffic.",
+                    days=plan.recommended_days,
+                    max_days=config.MAX_RECOMMENDED_DAYS,
+                ),
                 "plan",
             )
         )
@@ -303,34 +354,41 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
             size.n_total, inputs.daily_eligible_users.value, inputs.traffic_fraction.value
         )
 
-    groups = (
-        f"{report.count(size.n_control)} control and {report.count(size.n_treatment)} "
-        f"treatment {report.units(spec)}"
-    )
+    lang = text.language(spec.request)
+    t = text.translator(lang)
+    groups = report.planned_groups(spec, size.n_control, size.n_treatment, lang)
     # Outcomes keep arriving for the measurement window after the last unit enters (D-40).
     wait = (
-        f" Wait until the measurement window ({spec.measurement_window}) has passed for the "
-        f"last {spec.randomization_unit} that entered."
+        t(
+            " Wait until the measurement window ({window}) has passed for the last {unit} "
+            "that entered.",
+            window=spec.measurement_window,
+            unit=text.unit_name(spec.randomization_unit, lang),
+        )
         if (spec.measurement_window or "").strip()
         else ""
     )
     if days is None:
-        stopping_rule = (
-            f"Analyze once, after both groups reach the planned sample ({groups}).{wait} "
-            "Do not draw conclusions from interim results."
+        stopping_rule = t(
+            "Analyze once, after both groups reach the planned sample ({groups}).{wait} "
+            "Do not draw conclusions from interim results.",
+            groups=groups,
+            wait=wait,
         )
     else:
-        stopping_rule = (
-            f"Analyze once, after both groups reach the planned sample ({groups}) and "
-            f"{days.recommended_days} days have passed.{wait} "
-            "Do not draw conclusions from interim results."
+        stopping_rule = t(
+            "Analyze once, after both groups reach the planned sample ({groups}) and "
+            "{days} days have passed.{wait} Do not draw conclusions from interim results.",
+            groups=groups,
+            days=days.recommended_days,
+            wait=wait,
         )
-    assumptions = list(stats.SAMPLE_SIZE_ASSUMPTIONS)
+    assumptions = [t(a) for a in stats.SAMPLE_SIZE_ASSUMPTIONS]
     if days is not None:
-        assumptions.append(stats.DURATION_ASSUMPTION)
+        assumptions.append(t(stats.DURATION_ASSUMPTION))
 
     return SampleSizePlan(
-        method=size.method,
+        method=t(size.method),
         p_control=size.p_control,
         p_treatment=size.p_treatment,
         absolute_effect=size.absolute_effect,

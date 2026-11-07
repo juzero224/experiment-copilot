@@ -6,7 +6,8 @@ change in your own words; the agent asks for what it needs and writes a design d
 you can run the experiment from. Afterwards, `analyze` checks the data and tells you
 what the result does and does not support.
 
-[한국어 README](README.ko.md)
+[한국어 README](README.ko.md) · Write your request in Korean and every document and
+message about that experiment comes out in Korean.
 
 ## How it works
 
@@ -96,6 +97,9 @@ you to confirm. For example:
 ```bash
 uv run expcopilot design "We want to call craft studios that haven't opened a class ten days after joining our platform. Should we test it first?"
 ```
+
+[examples/studio_call/](examples/studio_call/) has a full conversation like this one (in
+Korean) and the design it produced.
 
 - Type `/show` to see the design so far, or `/quit` to stop; the draft is already saved.
 - Files go to `experiments/<date>-<name>/` after every change. The conversation is kept
@@ -209,6 +213,7 @@ Everything except the design conversation works offline:
 | `OPENAI_API_KEY` | Needed for `design` and the AI interpretation in `analyze`. Read by the OpenAI SDK. |
 | `EXPCOPILOT_MODEL` | Model to use (default `gpt-6-luna`). It must support tool calling in the Chat Completions API. `design --model` overrides it for one run. |
 | `OPENAI_BASE_URL` | An OpenAI-compatible endpoint. Best effort; not officially supported. |
+| `EXPCOPILOT_LANG` | `ko` for Korean help, `sample-size` output and errors before a spec is read (default English). Output about an experiment always follows the language of its request. |
 
 OpenAI bills API usage separately from ChatGPT subscriptions. The design conversation
 sends only the text of the conversation and the design. The AI interpretation sends only

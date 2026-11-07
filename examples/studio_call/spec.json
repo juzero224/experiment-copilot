@@ -1,0 +1,155 @@
+{
+  "schema_version": "0.1",
+  "id": "20261225-studio-onboarding-call",
+  "title": "미등록 공방 전화 지원 실험",
+  "status": "designed",
+  "created_at": "2026-12-25T11:01:09.447277Z",
+  "updated_at": "2026-12-25T11:02:24.141761Z",
+  "confirmed_at": "2026-12-25T11:02:24.141761Z",
+  "request": "공예 클래스 플랫폼을 운영하는데, 입점하고 열흘이 지나도 첫 수업을 안 올린 공방에 전화를 돌려 보려고 해. 효과를 실험으로 확인하고 싶은데 어떤 실험을 해야 할지 모르겠어.",
+  "context": {
+    "situation": "입점 후 열흘이 지나도 첫 수업을 등록하지 않은 공방이 있다.",
+    "decision": "전화 지원을 도입할지 여부를 실험 결과로 결정한다."
+  },
+  "hypothesis": {
+    "change": "입점 담당자가 입점 11일째에 한 번 전화해 수업 소개 글과 일정 등록을 돕고, 통화가 안 되면 다음 날 한 번 더 전화한다.",
+    "population": "입점 후 10일째 밤까지 첫 수업을 등록하지 않은 공방",
+    "exposure_trigger": "입점 후 10일째 밤, 첫 수업 미등록 여부를 확인한 뒤 공방 단위로 무작위 배정한다.",
+    "expected_effect": "전화 지원을 받은 공방의 첫 수업 등록 비율이 높아진다.",
+    "null_hypothesis": "",
+    "alternative_hypothesis": ""
+  },
+  "variants": [
+    {
+      "key": "control",
+      "role": "control",
+      "description": "현재 방식대로 안내 메일만 받는다."
+    },
+    {
+      "key": "call_support",
+      "role": "treatment",
+      "description": "입점 담당자가 입점 11일째에 한 번 전화해 수업 소개 글과 일정 등록을 돕는다. 통화가 안 되면 다음 날 한 번 더 전화한다."
+    }
+  ],
+  "randomization_unit": "공방",
+  "metrics": [
+    {
+      "name": "first_class_and_booking_30d",
+      "role": "primary",
+      "type": "binary",
+      "definition": "배정 후 30일 안에 첫 수업을 올리고 예약을 1건 이상 받은 공방 여부",
+      "desired_direction": "increase",
+      "column": null,
+      "denominator_column": null,
+      "data_source": "예약 시스템의 수업·예약 기록",
+      "note": null
+    },
+    {
+      "name": "cancellation_request_30d",
+      "role": "guardrail",
+      "type": "binary",
+      "definition": "배정 후 30일 안에 입점 취소 요청을 한 공방 여부",
+      "desired_direction": "decrease",
+      "column": null,
+      "denominator_column": null,
+      "data_source": "고객 문의 게시판",
+      "note": null
+    }
+  ],
+  "measurement_window": "배정 후 30일",
+  "assignment_source": "운영 관리 도구의 ‘실험 그룹’ 칸",
+  "inputs": {
+    "baseline_rate": {
+      "value": 0.3,
+      "source": "user",
+      "evidence": "지금 대상 공방 중 30일 안에 성공하는 비율은 30% 정도야."
+    },
+    "baseline_mean": null,
+    "baseline_sd": null,
+    "baseline_skewness": null,
+    "mde": {
+      "value": 0.15,
+      "source": "user",
+      "evidence": "성공률이 45%까지, 절대 15%p 오르면 전화 인력을 쓸 가치가 있어."
+    },
+    "mde_type": {
+      "value": "absolute",
+      "source": "user",
+      "evidence": "성공률이 45%까지, 절대 15%p 오르면 전화 인력을 쓸 가치가 있어."
+    },
+    "alpha": {
+      "value": 0.05,
+      "source": "default",
+      "evidence": null
+    },
+    "power": {
+      "value": 0.8,
+      "source": "default",
+      "evidence": null
+    },
+    "treatment_share": {
+      "value": 0.5,
+      "source": "default",
+      "evidence": null
+    },
+    "daily_eligible_users": {
+      "value": 2,
+      "source": "user",
+      "evidence": "새 대상은 하루 2곳 정도고 중복은 없어."
+    },
+    "weekly_eligible_users": null,
+    "monthly_eligible_users": null,
+    "traffic_fraction": {
+      "value": 1.0,
+      "source": "default",
+      "evidence": null
+    },
+    "guardrails": {},
+    "unit_value": null
+  },
+  "baseline_data": null,
+  "plan": {
+    "method": "양측 두 비율 z-검정, 비합동 분산",
+    "p_control": 0.3,
+    "p_treatment": 0.44999999999999996,
+    "absolute_effect": 0.14999999999999997,
+    "relative_effect": 0.4999999999999999,
+    "n_control": 160,
+    "n_treatment": 160,
+    "n_total": 320,
+    "required_days": 160,
+    "recommended_days": 161,
+    "stopping_rule": "두 그룹이 계획 표본(대조군 공방 160, 처리군 공방 160)에 도달하고 161일이 지난 뒤 한 번만 분석하세요. 마지막으로 들어온 공방의 측정 기간(배정 후 30일)이 지날 때까지 기다리세요. 중간 결과로 결론을 내리지 마세요.",
+    "assumptions": [
+      "배정 단위는 서로 독립이고 무작위로 배정된다.",
+      "이항분포의 정규 근사가 성립한다.",
+      "고정 표본: 두 그룹이 계획 크기에 도달한 뒤 한 번만 분석한다.",
+      "하루 신규 대상 수는 하루에 새로 들어오는 중복 없는 대상 수다. 다시 들어오는 대상이 많으면 실제 기간은 더 길어진다."
+    ],
+    "computed_with": "experiment-copilot 0.1.0",
+    "needs": []
+  },
+  "validation": [
+    {
+      "code": "D028",
+      "severity": "info",
+      "message": "허용 한도가 없는 Guardrail: `cancellation_request_30d`. 유의하지 않은 결과가 나와도 안전하다는 뜻이 아니고, 출시 조건에 들어가지 않습니다. 받아들일 수 있는 최대 악화 폭을 정하면 비열등을 확인합니다.",
+      "field": "inputs.guardrails"
+    },
+    {
+      "code": "D009",
+      "severity": "warning",
+      "message": "권장 기간이 161일로 56일을 넘습니다. MDE를 키우거나 대상을 늘리는 방안을 검토하세요.",
+      "field": "plan"
+    }
+  ],
+  "risks": [
+    "대조군 공방에 전화 지원이 섞이면 그룹 간 차이가 희석될 수 있다. 대조군 목록을 담당자에게 제공하지 않고, 운영 관리 도구의 실험 그룹으로 대상 여부를 확인한다.",
+    "실험 중 안내 메일을 변경하면 비교에 영향을 줄 수 있다. 실험 기간 동안 안내 메일을 바꾸지 않는다."
+  ],
+  "open_questions": [
+    "입점 취소 요청률의 현재 수준을 과거 고객 문의 게시판에서 공방별로 계산할 수 있는지 확인한다. 허용 악화 한도와 기준률이 없으면 취소 요청에 대한 안전 판정 및 해당 지표 기준 표본 규모 산정은 할 수 없다."
+  ],
+  "assumptions": [],
+  "segments": []
+}

@@ -14,8 +14,10 @@ from experiment_copilot import analysis
 from experiment_copilot.design import recompute
 from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import render_design
+from experiment_copilot.text_ko import KO
 
 GOLDEN = Path(__file__).parent / "golden" / "design_signup.md"
+GOLDEN_KO = Path(__file__).parent / "golden" / "design_signup_ko.md"
 CONFIRMED = datetime(2026, 10, 24, 11, 30, tzinfo=UTC)
 SECTIONS = [
     "# Experiment design: ",
@@ -41,18 +43,22 @@ SECTIONS = [
 ]
 
 
-def designed_spec(spec_data) -> ExperimentSpec:
+def designed_spec(spec_data, korean: bool = False) -> ExperimentSpec:
     spec_data["metrics"].append(
         {
             "name": "page_load_time",
             "role": "guardrail",
             "type": "unsupported",
-            "definition": "Signup page load time",
+            "definition": "가입 페이지 로딩 시간" if korean else "Signup page load time",
             "desired_direction": "decrease",
-            "note": "continuous metric",
+            "note": "연속형 지표" if korean else "continuous metric",
         }
     )
-    spec_data["open_questions"] = ["Does the mobile app share the signup page?"]
+    spec_data["open_questions"] = [
+        "모바일 앱도 같은 가입 페이지를 쓰나요?"
+        if korean
+        else "Does the mobile app share the signup page?"
+    ]
     spec = recompute(ExperimentSpec.model_validate(spec_data))
     # Pin the tool version so the golden file does not change on every release.
     plan = spec.plan.model_copy(update={"computed_with": "experiment-copilot TEST"})
@@ -79,7 +85,8 @@ def test_has_every_section_in_order(spec_data):
 def test_lists_every_analysis_check(spec_data):
     rendered = render_design(designed_spec(spec_data))
 
-    for code, text in [*analysis.DATA_CHECKS, *analysis.user_questions(21), *analysis.UNVERIFIABLE]:
+    checks = [*analysis.data_checks(), *analysis.user_questions(21), *analysis.UNVERIFIABLE]
+    for code, text in checks:
         assert f"**{code}** {text}" in rendered
 
 
@@ -143,3 +150,75 @@ def test_rendering_is_deterministic(spec_data):
     spec = designed_spec(spec_data)
 
     assert render_design(spec) == render_design(spec)
+
+
+# Korean (D-41): a request in Korean gives a Korean design document.
+SECTIONS_KO = [
+    "# 실험 설계서: ",
+    "## 요청",
+    "## 상황과 결정",
+    "## 가설",
+    "## 변형",
+    "- **배정 단위:**",
+    "- **측정 기간:**",
+    "## 지표",
+    "## 설계 입력값",
+    "## 표본 크기와 기간",
+    "## 종료 기준",
+    "## 분석 시 확인 항목",
+    "### 데이터로 확인하는 항목",
+    "### 분석 때 받을 질문",
+    "### v0.1이 확인하지 못하는 항목",
+    "## 검증\n",
+    "## 위험과 대응",
+    "## 미결 질문",
+    "## 가정",
+    "## 재현 정보",
+]
+
+
+def untranslated(rendered: str) -> list[str]:
+    """English template sentences (three words or more) left in a Korean document."""
+    return [english for english in KO if len(english.split()) >= 3 and english in rendered]
+
+
+def test_korean_request_matches_the_reviewed_korean_golden_file(spec_data_ko):
+    rendered = render_design(designed_spec(spec_data_ko, korean=True))
+
+    if os.environ.get("UPDATE_GOLDEN") == "1":
+        GOLDEN_KO.write_text(rendered, encoding="utf-8", newline="\n")
+        pytest.skip("golden file updated; review the diff before committing")
+    assert rendered == GOLDEN_KO.read_text(encoding="utf-8")
+
+
+def test_korean_document_has_every_section_in_order_and_no_english_template(spec_data_ko):
+    rendered = render_design(designed_spec(spec_data_ko, korean=True))
+
+    positions = [rendered.index(section) for section in SECTIONS_KO]
+    assert positions == sorted(positions)
+    assert untranslated(rendered) == []
+    assert "| 대조군 | 14,749명 |" in rendered
+    assert '| 기준 전환율 | 10.00% | 사용자: "전환율은 10% 정도" |' in rendered
+
+
+def test_korean_named_unit_is_written_before_the_count(spec_data_ko):
+    spec_data_ko["randomization_unit"] = "고객사"
+
+    rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data_ko)))
+
+    assert "| 대조군 | 고객사 14,749 |" in rendered
+    assert "- **배정 단위:** 고객사 (" in rendered
+    assert "고객사 하나당 값 하나)?" in rendered
+    assert "계획 표본(대조군 고객사 14,749, 처리군 고객사 14,749)" in rendered
+    assert "마지막으로 들어온 고객사의 측정 기간(같은 방문 안에서 가입 완료)" in rendered
+
+
+def test_korean_warnings_for_missing_context_and_window(spec_data_ko):
+    for name in ("context", "measurement_window"):
+        spec_data_ko.pop(name)
+
+    rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data_ko)))
+
+    assert "## 상황과 결정\n\n아직 작성하지 않았습니다." in rendered
+    assert "| D016 | 경고 | 이 실험으로 내릴 결정이 적혀 있지 않습니다." in rendered
+    assert "배정 후 각 사용자의 결과를 얼마 동안 셀지 적으세요." in rendered

@@ -2,7 +2,8 @@
 
 The signup scenario from PROJECT_OVERVIEW.md: a conversation produces a confirmed design,
 `validate` reads it back, and `analyze` turns a results CSV and the four answers into
-analysis.json and report.md, with a checked AI interpretation.
+analysis.json and report.md, with a checked AI interpretation. The conversation is in
+Korean, so every file and the terminal output are in Korean (D-41).
 """
 
 import json
@@ -15,6 +16,7 @@ from typer.testing import CliRunner
 from experiment_copilot import cli
 from experiment_copilot.analysis import DECISION_LABELS
 from experiment_copilot.cli import app
+from experiment_copilot.text import tr
 
 runner = CliRunner()
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
@@ -33,7 +35,7 @@ def design_replies(spec_data):
             (
                 "update_experiment",
                 {
-                    "title": "Signup button redesign",
+                    "title": spec_data["title"],
                     "slug": "signup-cta",
                     "context": spec_data["context"],
                     "hypothesis": spec_data["hypothesis"],
@@ -69,8 +71,9 @@ INTERPRETATION = call(
 )
 
 
-def test_signup_scenario_from_conversation_to_report(tmp_path, monkeypatch, spec_data):
-    clients = iter([FakeLLMClient(design_replies(spec_data)), FakeLLMClient([INTERPRETATION])])
+def test_signup_scenario_from_conversation_to_report(tmp_path, monkeypatch, spec_data_ko):
+    replies = design_replies(spec_data_ko)
+    clients = iter([FakeLLMClient(replies), FakeLLMClient([INTERPRETATION])])
     monkeypatch.setattr(cli, "_llm_client", lambda model: next(clients))
     out = tmp_path / "experiments"
 
@@ -83,12 +86,12 @@ def test_signup_scenario_from_conversation_to_report(tmp_path, monkeypatch, spec
 
     validated, validate_out = invoke("validate", spec_path)
     assert validated.exit_code == 0, validate_out
-    assert "Validation: no issues." in validate_out
+    assert "검증: 문제 없음." in validate_out
 
     data = results_csv(tmp_path / "results.csv", SCENARIO_B)
     analyzed, analyze_out = invoke("analyze", data, "--spec", spec_path, input="y\ny\ny\ny\n")
     assert analyzed.exit_code == 0, analyze_out
-    assert f"Decision guidance: {DECISION_LABELS['LAUNCH_CANDIDATE']}" in analyze_out
+    assert f"의사결정 가이드: {tr('ko', DECISION_LABELS['LAUNCH_CANDIDATE'])}" in analyze_out
 
     analysis = json.loads((folder / "analysis.json").read_text(encoding="utf-8"))
     report_md = (folder / "report.md").read_text(encoding="utf-8")
@@ -96,8 +99,12 @@ def test_signup_scenario_from_conversation_to_report(tmp_path, monkeypatch, spec
     assert analysis["planned"] == {"n_control": 14749, "n_treatment": 14749}
     assert analysis["decision"]["code"] == "LAUNCH_CANDIDATE"
     assert analysis["interpretation"]["model"] == "fake-model"
-    assert "## AI interpretation (review needed)" in report_md
-    assert '"가입 전환율은 10% 정도고"' in (folder / "design.md").read_text(encoding="utf-8")
+    assert report_md.startswith("# 분석 리포트: 회원가입 버튼 개편\n")
+    assert "## AI 해석 (검토 필요)" in report_md
+    assert analysis["decision"]["reasons"][0] == "Primary 지표가 유의하게 개선됐습니다."
+    design_md = (folder / "design.md").read_text(encoding="utf-8")
+    assert design_md.startswith("# 실험 설계서: 회원가입 버튼 개편\n")
+    assert '"가입 전환율은 10% 정도고"' in design_md
 
 
 def test_without_any_llm_the_hand_written_path_still_works(tmp_path, spec_data):

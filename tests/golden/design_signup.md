@@ -10,7 +10,7 @@
 
 ## Request
 
-> 회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?
+> Will a new signup button design raise the signup rate?
 
 ## Context
 

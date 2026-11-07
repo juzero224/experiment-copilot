@@ -37,7 +37,19 @@ LLM_REASONING_EFFORT = "none"
 LLM_TIMEOUT_SECONDS = 60
 LLM_MAX_OUTPUT_TOKENS = 4000
 
+# Output with no experiment (help, sample-size) follows EXPCOPILOT_LANG (D-41).
+DEFAULT_LANGUAGE = "en"
+
 
 def model_name(override: str | None = None) -> str:
     """The model to use: an explicit choice, then EXPCOPILOT_MODEL, then DEFAULT_MODEL."""
     return override or os.environ.get("EXPCOPILOT_MODEL") or DEFAULT_MODEL
+
+
+def env_language() -> str:
+    """Language of output with no experiment: EXPCOPILOT_LANG ("ko..." is Korean), else
+    DEFAULT_LANGUAGE (D-41). Output about an experiment follows its request instead."""
+    value = os.environ.get("EXPCOPILOT_LANG", "").strip().lower()
+    if not value:
+        return DEFAULT_LANGUAGE
+    return "ko" if value.startswith("ko") else "en"

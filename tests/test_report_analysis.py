@@ -16,8 +16,11 @@ from experiment_copilot.analysis_report import render_report
 from experiment_copilot.data import check_quality, load_csv
 from experiment_copilot.models import Interpretation
 from experiment_copilot.report import p_value
+from experiment_copilot.text import tr
+from experiment_copilot.text_ko import KO
 
 GOLDEN = Path(__file__).parent / "golden" / "report_scenario_b.md"
+GOLDEN_KO = Path(__file__).parent / "golden" / "report_scenario_b_ko.md"
 YES = {f"U0{i}": "yes" for i in range(1, 5)}
 SPEC_PATH = "experiments/20261024-signup-button/spec.json"
 COMMAND = f"expcopilot analyze results.csv --spec {SPEC_PATH}"
@@ -227,3 +230,73 @@ def test_reports_without_an_interpretation_leave_the_section_out(tmp_path, spec_
 )
 def test_p_values_have_two_significant_digits(value, text):
     assert p_value(value) == text
+
+
+# Korean (D-41): the same rules hold for a report written in Korean.
+SECTIONS_KO = [
+    "# 분석 리포트: ",
+    "## 요약",
+    "## 실험",
+    "## 실험 타당성",
+    "### 데이터로 확인하는 항목",
+    "### 사용자 진술 (데이터로 검증하지 않음)",
+    "### 이 분석이 확인하지 못한 것",
+    "## ",
+    "## 의사결정 가이드",
+    "## 방법과 가정",
+    "## 다음 행동",
+    "## 재현 정보",
+]
+# Korean wording that would claim more than the analysis shows (§10.4, CLAUDE.md rule 5).
+OVERCLAIMS_KO = re.compile(
+    r"성공|출시하세요|출시하라|입증|증명됐|증명되었|효과가 없습니다|효과 없음|안전합니다|안전함|"
+    r"검증됨|검증했|확인됨"
+)
+
+
+def test_korean_report_matches_the_reviewed_korean_golden_file(tmp_path, spec_data_ko):
+    _, rendered = report_for(tmp_path, spec_data_ko, "launch_candidate")
+
+    if os.environ.get("UPDATE_GOLDEN") == "1":
+        GOLDEN_KO.write_text(rendered, encoding="utf-8", newline="\n")
+        pytest.skip("golden file updated; review the diff before committing")
+    assert rendered == GOLDEN_KO.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_korean_reports_keep_the_expression_rules(tmp_path, spec_data_ko, name):
+    _, rendered = report_for(tmp_path, spec_data_ko, name)
+
+    position = 0
+    for section in SECTIONS_KO:
+        position = rendered.index(section, position) + len(section)
+    assert OVERCLAIMS_KO.findall(rendered) == []
+    assert [k for k in KO if len(k.split()) >= 3 and k in rendered] == []
+    for code, item in UNVERIFIABLE:
+        assert f"- **{code}** {tr('ko', item)} 확인하지 못함." in rendered
+    rows = [line for line in rendered.splitlines() if re.match(r"\| U0\d ", line)]
+    assert len(rows) == 4
+    for row in rows:
+        assert row.rsplit("|", 2)[1].strip() in {"예", "아니요", "모름", "묻지 않음"}
+        assert not re.search(r"통과|확인됨|검증됨", row)
+
+
+def test_korean_interim_report_flags_the_worsening_without_a_launch_word(tmp_path, spec_data_ko):
+    result, rendered = report_for(tmp_path, spec_data_ko, "interim")
+
+    assert result.decision.code == "HOLD"
+    assert "## 중간 관측 결과 (참고용, 의사결정 근거 아님)" in rendered
+    assert "- **경고: 이번 결과에서 `had_error`에 유의한 악화가 나타났습니다.**" in rendered
+    assert "출시" not in rendered.split("## 의사결정 가이드")[1].split("## 방법과 가정")[0]
+
+
+def test_korean_numbers_use_percentage_points_and_named_units(tmp_path, spec_data_ko):
+    spec_data_ko["randomization_unit"] = "고객사"
+
+    _, rendered = report_for(tmp_path, spec_data_ko, "launch_candidate")
+
+    assert "| +0.25%p |" in rendered  # worst case for had_error
+    assert " pp" not in rendered
+    assert "대조군 고객사 14,749, 처리군 고객사 14,749; 권장 기간 21일" in rendered
+    assert "그룹 크기(고객사): `A` 14,800" in rendered
+    assert "고객사 하나당 값 하나)? | 예 |" in rendered

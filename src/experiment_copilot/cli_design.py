@@ -1,4 +1,7 @@
-"""The `design` command (docs/IMPLEMENTATION_PLAN.md §4.2, §5.1)."""
+"""The `design` command (docs/IMPLEMENTATION_PLAN.md §4.2, §5.1).
+
+The conversation and its files follow the language of the request (D-41).
+"""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,7 +11,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from experiment_copilot import cli, config, design, report, storage
+from experiment_copilot import cli, config, design, report, storage, text
 from experiment_copilot.agent import design_agent
 from experiment_copilot.agent.client import LLMError, MissingApiKeyError
 from experiment_copilot.models import ExperimentSpec
@@ -18,39 +21,60 @@ NO_API_KEY_HELP = (
     "you can still use `expcopilot sample-size`, `expcopilot validate` on a spec.json "
     "you write yourself, and `expcopilot analyze --no-llm`."
 )
+HELP = cli.HELP
 
 
-@cli.app.command("design")
+@cli.app.command(
+    "design",
+    help=HELP(
+        "Design an experiment in conversation; saves spec.json, design.md and the "
+        "conversation as it goes."
+    ),
+)
 def design_command(
     request: Annotated[
-        str | None, typer.Argument(help="What you want to test, in your own words.")
+        str | None, typer.Argument(help=HELP("What you want to test, in your own words."))
     ] = None,
     spec_path: Annotated[
-        Path | None, typer.Option("--spec", help="Continue a saved draft spec.json.")
+        Path | None, typer.Option("--spec", help=HELP("Continue a saved draft spec.json."))
     ] = None,
-    out: Annotated[Path, typer.Option("--out", help="Folder for new experiments.")] = Path(
+    out: Annotated[Path, typer.Option("--out", help=HELP("Folder for new experiments."))] = Path(
         "experiments"
     ),
     model: Annotated[
         str | None,
-        typer.Option(help=f"LLM model (default: EXPCOPILOT_MODEL or {config.DEFAULT_MODEL})."),
+        typer.Option(
+            help=HELP(
+                "LLM model (default: EXPCOPILOT_MODEL or {model}).", model=config.DEFAULT_MODEL
+            )
+        ),
     ] = None,
 ) -> None:
-    """Design an experiment in conversation; saves spec.json, design.md and the
-    conversation as it goes."""
+    saved = design.recompute(cli._load_spec(spec_path)) if spec_path is not None else None
+    if saved is not None:
+        lang = text.language(saved.request)
+    else:
+        lang = text.language(request) if request else config.env_language()
     try:
         client = cli._llm_client(model)
     except MissingApiKeyError:
-        cli._fail(NO_API_KEY_HELP)
+        cli._fail(text.tr(lang, NO_API_KEY_HELP), lang)
 
     console = Console()
-    if spec_path is not None:
-        spec = design.recompute(cli._load_spec(spec_path))
+    if saved is not None:
+        spec = saved
         first_message = request
     else:
-        first_message = request or input("What would you like to test? > ").strip()
+        prompt = text.tr(lang, "What would you like to test? > ")
+        first_message = request or input(prompt).strip()
         if not first_message:
-            cli._fail('Describe what you want to test, for example: expcopilot design "..."')
+            cli._fail(
+                text.tr(
+                    lang, 'Describe what you want to test, for example: expcopilot design "..."'
+                ),
+                lang,
+            )
+        lang = text.language(first_message)
         now = datetime.now(UTC)
         spec = design.recompute(
             ExperimentSpec(
@@ -61,6 +85,7 @@ def design_command(
                 request=first_message,
             )
         )
+    t = text.translator(lang)
     saved_to: list[Path] = [spec_path] if spec_path is not None else []
     transcript = [f"\n## {datetime.now(UTC):%Y-%m-%d %H:%M} UTC\n"]
 
@@ -69,8 +94,10 @@ def design_command(
         transcript.append(entry)
         if saved_to:
             path = saved_to[0].with_name("conversation.md")
-            heading = "" if path.exists() else f"# Design conversation: {path.parent.name}\n"
-            storage.append_text(path, heading + "".join(transcript))
+            heading = (
+                "" if path.exists() else t("# Design conversation: {name}", name=path.parent.name)
+            )
+            storage.append_text(path, (heading + "\n" if heading else "") + "".join(transcript))
             transcript.clear()
 
     def save(updated: ExperimentSpec) -> ExperimentSpec:
@@ -83,66 +110,82 @@ def design_command(
         record()  # the folder may be new: write what the conversation held so far
         return updated
 
+    you = t("You")
+    question = t("Confirm this design?")
+
     def ask() -> str:
-        message = input("You > ")
+        message = input(f"{you} > ")
         if message.strip():
-            record(f"\n**You:** {message.strip()}\n")
+            record(f"\n**{you}:** {message.strip()}\n")
         return message
 
-    def say(text: str) -> None:
-        console.print(Text(f"Copilot > {text}"))
-        record(f"\n**Copilot:** {text}\n")
+    def say(reply: str) -> None:
+        console.print(Text(f"Copilot > {reply}"))
+        record(f"\n**Copilot:** {reply}\n")
 
     def confirm(proposed: ExperimentSpec) -> str | None:
         cli._print_design(console, proposed)
         console.print(cli._design_inputs_table(proposed))
         try:
-            confirmed = typer.confirm("Confirm this design?", default=False)
+            confirmed = typer.confirm(question, default=False)
         except typer.Abort:  # Ctrl+C or end of input; the draft is already saved
             raise KeyboardInterrupt from None
         if confirmed:
-            record("\n*Confirm this design?* yes\n")
+            record(f"\n*{question}* {t('yes')}\n")
             return None
-        reason = input("What should change? (optional) > ").strip()
-        record(f"\n*Confirm this design?* no. {reason}".rstrip() + "\n")
+        reason = input(t("What should change? (optional) > ")).strip()
+        record(f"\n*{question}* {t('no')}. {reason}".rstrip() + "\n")
         return reason
 
     if first_message:
-        record(f"\n**You:** {first_message}\n")
+        record(f"\n**{you}:** {first_message}\n")
     session = design_agent.Session(ask=ask, say=say, confirm=confirm, save=save)
-    console.print("Type /show to see the design so far, or /quit to save and stop.")
+    console.print(t("Type /show to see the design so far, or /quit to save and stop."))
     try:
         result = design_agent.run(
             client, spec, first_message, session, slug_locked=spec_path is not None
         )
     except LLMError as error:
-        record(f"\n*Ended: error. {error}*\n")
+        message = text.tr(lang, error.template, **error.values)
+        record(t("\n*Ended: error. {error}*\n", error=message))
         resume = (
-            f" Your draft is saved; continue with: expcopilot design --spec {saved_to[0]}"
+            t(
+                " Your draft is saved; continue with: expcopilot design --spec {path}",
+                path=saved_to[0],
+            )
             if saved_to
             else ""
         )
-        cli._fail(f"{error}{resume}")
+        cli._fail(f"{message}{resume}", lang)
     except OSError as error:  # saving the draft failed; the transcript cannot be written either
-        cli._save_failed(saved_to[0].parent if saved_to else out, error)
+        cli._save_failed(saved_to[0].parent if saved_to else out, error, lang)
 
-    record(f"\n*Ended: {result.ended}.*\n")
+    record(t("\n*Ended: {ending}.*\n", ending=t(result.ended)))
     if result.ended == "confirmed":
-        console.print(f"Confirmed. Saved {saved_to[0]} and {saved_to[0].with_name('design.md')}.")
+        console.print(
+            t(
+                "Confirmed. Saved {spec} and {design}.",
+                spec=saved_to[0],
+                design=saved_to[0].with_name("design.md"),
+            )
+        )
         return
     reasons = {
-        "interrupted": "Stopped.",
-        "turn_limit": f"The conversation reached {config.AGENT_MAX_TURNS} turns.",
-        "tool_limit": "The assistant made too many tool calls in one turn.",
+        "interrupted": t("Stopped."),
+        "turn_limit": t("The conversation reached {turns} turns.", turns=config.AGENT_MAX_TURNS),
+        "tool_limit": t("The assistant made too many tool calls in one turn."),
     }
     if result.ended in reasons:
         console.print(reasons[result.ended])
     if saved_to:
         console.print(
-            f"Draft saved at {saved_to[0]}. Continue with: expcopilot design --spec {saved_to[0]}"
+            t(
+                "Draft saved at {path}. Continue with: expcopilot design --spec {path}",
+                path=saved_to[0],
+            )
         )
     else:
-        console.print("Nothing was saved.")
+        console.print(t("Nothing was saved."))
 
 
 def _new_folder(out: Path, experiment_id: str) -> Path:

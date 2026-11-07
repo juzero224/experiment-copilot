@@ -13,7 +13,16 @@ from experiment_copilot import config
 
 
 class LLMError(Exception):
-    """The LLM could not be used. The message says what went wrong and what to do."""
+    """The LLM could not be used. The message says what went wrong and what to do.
+
+    template and values let the CLI show the message in the request's language (D-41);
+    str(error) is the English message.
+    """
+
+    def __init__(self, template: str, **values: object) -> None:
+        super().__init__(template.format(**values) if values else template)
+        self.template = template
+        self.values = values
 
 
 class MissingApiKeyError(LLMError):
@@ -78,7 +87,8 @@ class OpenAIClient:
         try:
             response = self._api.chat.completions.create(**request)
         except openai.APIError as error:
-            raise LLMError(_describe(error, self.model)) from error
+            template, values = _describe(error, self.model)
+            raise LLMError(template, **values) from error
 
         message = response.choices[0].message
         calls = tuple(
@@ -89,26 +99,31 @@ class OpenAIClient:
         return Reply(text=message.content, tool_calls=calls)
 
 
-def _describe(error: openai.APIError, model: str) -> str:
+def _describe(error: openai.APIError, model: str) -> tuple[str, dict]:
+    """The message for an API error, as a template and its values."""
     if isinstance(error, openai.AuthenticationError):
-        return "OpenAI rejected the API key. Check OPENAI_API_KEY."
+        return "OpenAI rejected the API key. Check OPENAI_API_KEY.", {}
     if isinstance(error, openai.RateLimitError):
-        return "OpenAI rate limit or quota exceeded. Wait and retry, or check your plan."
+        return "OpenAI rate limit or quota exceeded. Wait and retry, or check your plan.", {}
     if isinstance(error, openai.APITimeoutError):
         return (
-            f"OpenAI did not answer within {config.LLM_TIMEOUT_SECONDS} seconds, even after "
-            "retrying. Try again in a moment."
+            "OpenAI did not answer within {seconds} seconds, even after retrying. Try again "
+            "in a moment.",
+            {"seconds": config.LLM_TIMEOUT_SECONDS},
         )
     if isinstance(error, openai.APIConnectionError):
-        return "Could not reach the OpenAI API. Check your network and OPENAI_BASE_URL."
+        return "Could not reach the OpenAI API. Check your network and OPENAI_BASE_URL.", {}
     if isinstance(error, openai.NotFoundError):
-        return f"Model '{model}' was not found. Check EXPCOPILOT_MODEL."
+        return "Model '{model}' was not found. Check EXPCOPILOT_MODEL.", {"model": model}
     if isinstance(error, openai.BadRequestError):
         return (
-            f"OpenAI rejected the request for model '{model}': {error.message} "
-            "If you changed EXPCOPILOT_MODEL, use a model that supports tool calling in "
-            "Chat Completions."
+            "OpenAI rejected the request for model '{model}': {detail} If you changed "
+            "EXPCOPILOT_MODEL, use a model that supports tool calling in Chat Completions.",
+            {"model": model, "detail": error.message},
         )
     if isinstance(error, openai.APIStatusError):
-        return f"OpenAI API error {error.status_code}: {error.message}"
-    return f"OpenAI API error: {error.message}"
+        return (
+            "OpenAI API error {status}: {detail}",
+            {"status": error.status_code, "detail": error.message},
+        )
+    return "OpenAI API error: {detail}", {"detail": error.message}

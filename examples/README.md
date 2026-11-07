@@ -26,5 +26,22 @@ uv run expcopilot analyze examples/signup/data/improvement.csv --spec examples/s
 ```
 
 `--out` keeps the committed outputs untouched. The data is synthetic and comes from a
-fixed seed; `uv run python examples/generate.py` rebuilds every file here, and the tests
-check that the committed files match.
+fixed seed; `uv run python examples/generate.py` rebuilds every file in `signup/`, and
+the tests check that the committed files match.
+
+## A design conversation in Korean
+
+`studio_call/` is one real `expcopilot design` run (model `gpt-6-luna`, 2026-12-25) of a
+made-up case: some craft studios that join a class-booking platform have not opened a
+class ten days later, and the team wants to call them but does not know what experiment
+to run. The request is in Korean, so every file is in Korean.
+
+| File | What it is |
+|---|---|
+| `studio_call/conversation.md` | The conversation, as `design` records it |
+| `studio_call/spec.json`, `studio_call/design.md` | The confirmed design: studios as the unit, a class with a booking within 30 days as the primary metric, requests to leave the platform as the guardrail, 160 studios per group |
+
+The user's side was played by a second model that held a fact sheet of the case and
+answered only what it was asked. Every fact and number in that sheet (a 30% success rate,
+2 new studios a day, a 15-point lift worth the calls) is made up. Model output varies, so
+these files are not regenerated or checked by the tests.

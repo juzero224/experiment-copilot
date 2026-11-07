@@ -1,7 +1,8 @@
 """Analysis: statistical result -> experiment validity -> decision guidance (§6.7).
 
 The wording here is shared by design.md, which lists the checks before the experiment
-runs, and by `analyze`, which runs them, so both always say the same thing. Every
+runs, and by `analyze`, which runs them, so both always say the same thing. It is
+written in English and translated by text.tr into the request's language (D-41). Every
 judgment is made by these rules; an LLM interpretation can never change one (§5.6).
 """
 
@@ -10,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
-from experiment_copilot import __version__, config, stats
+from experiment_copilot import __version__, config, stats, text
 from experiment_copilot.models import (
     AnalysisResult,
     Check,
@@ -25,7 +26,7 @@ if TYPE_CHECKING:  # data loads pandas, which every CLI command would otherwise 
 
 Answer = Literal["yes", "no", "unknown"]
 
-# (a) Checked from the results CSV and the spec.
+# (a) Checked from the results CSV and the spec; data_checks() fills in the threshold.
 DATA_CHECKS = (
     ("Q01", "The results CSV has the id, variant and metric columns."),
     ("Q02", "No id, variant or metric value is missing."),
@@ -37,7 +38,7 @@ DATA_CHECKS = (
     (
         "V01",
         "The group sizes fit the planned split "
-        f"(sample ratio mismatch if the chi-square p-value is below {config.SRM_P_THRESHOLD:g}).",
+        "(sample ratio mismatch if the chi-square p-value is below {threshold}).",
     ),
     ("V02", "Both groups reached the planned sample size."),
 )
@@ -85,25 +86,44 @@ NEXT_ACTIONS = {
 }
 
 
-def user_questions(recommended_days: int | None, unit: str = "user") -> list[tuple[str, str]]:
-    """(b) Questions asked at analysis time; "yes" means the condition was kept."""
+def data_checks(lang: str = "en") -> list[tuple[str, str]]:
+    """(a) The data checks as shown to the user."""
+    threshold = f"{config.SRM_P_THRESHOLD:g}"
+    return [(code, text.tr(lang, check, threshold=threshold)) for code, check in DATA_CHECKS]
+
+
+def user_questions(
+    recommended_days: int | None, unit: str = "user", lang: str = "en"
+) -> list[tuple[str, str]]:
+    """(b) Questions asked at analysis time; "yes" means the condition was kept.
+
+    unit is the randomization unit as written in text (text.unit_name).
+    """
+    t = text.translator(lang)
     days = recommended_days if recommended_days is not None else config.MIN_DURATION_DAYS
     return [
-        ("U01", f"Did the experiment run for at least {days} days, in whole weeks?"),
+        ("U01", t("Did the experiment run for at least {days} days, in whole weeks?", days=days)),
         (
             "U02",
-            "Did you avoid stopping the experiment or drawing conclusions before both groups "
-            "reached the planned sample size?",
+            t(
+                "Did you avoid stopping the experiment or drawing conclusions before both "
+                "groups reached the planned sample size?"
+            ),
         ),
         (
             "U03",
-            "Did the variants, the split between groups, and the eligibility rules stay the "
-            "same for the whole experiment?",
+            t(
+                "Did the variants, the split between groups, and the eligibility rules stay "
+                "the same for the whole experiment?"
+            ),
         ),
         (
             "U04",
-            "Were the metric values in the CSV computed as defined in this design "
-            f"(behavior after exposure, one value per {unit})?",
+            t(
+                "Were the metric values in the CSV computed as defined in this design "
+                "(behavior after exposure, one value per {unit})?",
+                unit=unit,
+            ),
         ),
     ]
 
@@ -124,13 +144,17 @@ def analyze(
     plan = spec.plan
     if spec.status != "designed" or plan is None:
         raise ValueError("analysis needs a confirmed design (status: designed)")
-    questions = user_questions(plan.recommended_days, spec.randomization_unit)
+    lang = text.language(spec.request)
+    t = text.translator(lang)
+    questions = user_questions(
+        plan.recommended_days, text.unit_name(spec.randomization_unit, lang), lang
+    )
     unexpected = set(answers) - {code for code, _ in questions}
     if unexpected or not set(answers.values()) <= {"yes", "no", "unknown"}:
         raise ValueError(f"unexpected answers: {answers}")
 
-    descriptions = dict(DATA_CHECKS)
-    checks = [_quality_check(code, descriptions[code], quality) for code in data.QUALITY_CODES]
+    descriptions = dict(data_checks(lang))
+    checks = [_quality_check(code, descriptions[code], quality, t) for code in data.QUALITY_CODES]
     srm, metrics = None, []
     if quality.passed:
         control, treatment = _roles(spec)
@@ -149,26 +173,30 @@ def analyze(
             if metric.type != "binary":
                 continue
             counts = conversions[metric.name]
-            metrics.append(
-                stats.compare_proportions(
-                    metric.name,
-                    metric.role,
-                    metric.desired_direction,
-                    stats.group_stats(control, users[control], counts[control]),
-                    stats.group_stats(treatment, users[treatment], counts[treatment]),
-                    spec.inputs.alpha.value,
-                )
+            result = stats.compare_proportions(
+                metric.name,
+                metric.role,
+                metric.desired_direction,
+                stats.group_stats(control, users[control], counts[control]),
+                stats.group_stats(treatment, users[treatment], counts[treatment]),
+                spec.inputs.alpha.value,
             )
+            metrics.append(result.model_copy(update={"method": t(result.method)}))
         checks += [
             _user_check(code, text, answers.get(code, "unknown")) for code, text in questions
         ]
     else:
-        not_run = "Not checked because a data quality check failed."
+        not_run = t("Not checked because a data quality check failed.")
+        not_asked = t("Not asked because a data quality check failed.")
         checks += [
             Check(
-                code=code, kind="data", status="skipped", effect="none", message=f"{text} {not_run}"
+                code=code,
+                kind="data",
+                status="skipped",
+                effect="none",
+                message=f"{description} {not_run}",
             )
-            for code, text in DATA_CHECKS[len(data.QUALITY_CODES) :]
+            for code, description in data_checks(lang)[len(data.QUALITY_CODES) :]
         ]
         checks += [
             Check(
@@ -176,13 +204,13 @@ def analyze(
                 kind="user",
                 status="skipped",
                 effect="none",
-                message=f"{text} Not asked because a data quality check failed.",
+                message=f"{question} {not_asked}",
             )
-            for code, text in questions
+            for code, question in questions
         ]
     checks += [
-        Check(code=code, kind="unverifiable", status="not_checked", effect="none", message=text)
-        for code, text in UNVERIFIABLE
+        Check(code=code, kind="unverifiable", status="not_checked", effect="none", message=t(item))
+        for code, item in UNVERIFIABLE
     ]
 
     validity = Validity(status=_validity_status(checks), checks=checks)
@@ -201,44 +229,49 @@ def analyze(
 
 def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]) -> Decision:
     """Decision guidance (§6.7.3): the first rule that applies, from the top."""
+    t = text.translator(text.language(spec.request))
     primary = next((m for m in metrics if m.role == "primary"), None)
     guardrails = [m for m in metrics if m.role == "guardrail"]
     worse = [m.metric for m in metrics if m.role != "secondary" and m.outcome == "degradation"]
 
     if validity.status != "valid" or primary is None or primary.outcome == "not_testable":
-        return _hold(validity, primary, worse)
+        return _hold(validity, primary, worse, t)
 
     worse_guardrails = [m.metric for m in guardrails if m.outcome == "degradation"]
     if primary.outcome == "degradation" or worse_guardrails:
-        reasons = [f"Guardrail `{name}` got significantly worse." for name in worse_guardrails]
+        reasons = [
+            t("Guardrail `{name}` got significantly worse.", name=name) for name in worse_guardrails
+        ]
         if primary.outcome == "degradation":
-            reasons.insert(0, "The primary metric got significantly worse.")
-        return _decision("DO_NOT_LAUNCH", reasons)
+            reasons.insert(0, t("The primary metric got significantly worse."))
+        return _decision("DO_NOT_LAUNCH", reasons, t)
 
     if primary.outcome == "improvement":
         reasons = [
-            "The primary metric improved significantly.",
-            "Every data check passed and every question was answered yes.",
-            "No guardrail got significantly worse. That is not evidence that the guardrails "
-            "are unaffected; review their worst-case changes.",
+            t("The primary metric improved significantly."),
+            t("Every data check passed and every question was answered yes."),
+            t(
+                "No guardrail got significantly worse. That is not evidence that the "
+                "guardrails are unaffected; review their worst-case changes."
+            ),
         ]
-        return _decision("LAUNCH_CANDIDATE", reasons, _before_launch(spec, guardrails))
+        return _decision("LAUNCH_CANDIDATE", reasons, t, _before_launch(spec, guardrails, t))
 
     mde = abs(spec.plan.absolute_effect) if spec.plan else None
     low, high = primary.abs_ci
     if mde is not None and -mde < low and high < mde:
-        bound = (
+        bound = t(
             "The whole confidence interval is smaller than the MDE in both directions, so an "
             "effect as large as the MDE is unlikely."
         )
     else:
-        bound = "This is not evidence that there is no effect."
+        bound = t("This is not evidence that there is no effect.")
     return _decision(
-        "NO_CLEAR_BENEFIT", ["The primary metric did not change significantly.", bound]
+        "NO_CLEAR_BENEFIT", [t("The primary metric did not change significantly."), bound], t
     )
 
 
-def _hold(validity: Validity, primary: MetricResult | None, worse: list[str]) -> Decision:
+def _hold(validity: Validity, primary: MetricResult | None, worse: list[str], t) -> Decision:
     by_status = {
         status: [c for c in validity.checks if c.status == status] for status in ("fail", "unknown")
     }
@@ -249,66 +282,80 @@ def _hold(validity: Validity, primary: MetricResult | None, worse: list[str]) ->
 
     reasons, actions = [], []
     if quality:
-        reasons.append(f"Data quality checks failed: {', '.join(quality)}.")
-        actions.append(NEXT_ACTIONS["quality"])
+        reasons.append(t("Data quality checks failed: {codes}.", codes=", ".join(quality)))
+        actions.append(t(NEXT_ACTIONS["quality"]))
     if "V01" in failed:
-        reasons.append("Sample ratio mismatch (V01): the group sizes do not fit the planned split.")
-        actions.append(NEXT_ACTIONS["srm"])
+        reasons.append(
+            t("Sample ratio mismatch (V01): the group sizes do not fit the planned split.")
+        )
+        actions.append(t(NEXT_ACTIONS["srm"]))
     if user_no:
-        reasons.append(f'You answered "no" to: {", ".join(user_no)}.')
-        actions.append(NEXT_ACTIONS["user_no"])
+        reasons.append(t('You answered "no" to: {codes}.', codes=", ".join(user_no)))
+        actions.append(t(NEXT_ACTIONS["user_no"]))
     if "V02" in failed:
-        reasons.append("The planned sample size was not reached (V02).")
-        actions.append(NEXT_ACTIONS["sample"])
+        reasons.append(t("The planned sample size was not reached (V02)."))
+        actions.append(t(NEXT_ACTIONS["sample"]))
     if unknown:
-        reasons.append(f'You answered "don\'t know" to: {", ".join(unknown)}.')
-        actions.append(NEXT_ACTIONS["user_unknown"])
+        reasons.append(t('You answered "don\'t know" to: {codes}.', codes=", ".join(unknown)))
+        actions.append(t(NEXT_ACTIONS["user_unknown"]))
     if primary is not None and primary.outcome == "not_testable":
         reasons.append(
-            "The primary metric could not be tested (too few conversions or non-conversions "
-            "in a group)."
+            t(
+                "The primary metric could not be tested (too few conversions or "
+                "non-conversions in a group)."
+            )
         )
-        actions.append(NEXT_ACTIONS["not_testable"])
+        actions.append(t(NEXT_ACTIONS["not_testable"]))
     if worse:
         reasons.append(
-            f"Warning: {', '.join(f'`{name}`' for name in worse)} got significantly worse in "
-            "this result."
+            t(
+                "Warning: {names} got significantly worse in this result.",
+                names=", ".join(f"`{name}`" for name in worse),
+            )
         )
-        actions.append(NEXT_ACTIONS["hold_degradation"])
+        actions.append(t(NEXT_ACTIONS["hold_degradation"]))
     return Decision(code="HOLD", reasons=reasons, before_launch=[], next_actions=actions)
 
 
-def _decision(code: str, reasons: list[str], before_launch: list[str] | None = None) -> Decision:
+def _decision(code: str, reasons: list[str], t, before_launch: list[str] | None = None) -> Decision:
     return Decision(
         code=code,
         reasons=reasons,
         before_launch=before_launch or [],
-        next_actions=[NEXT_ACTIONS[code]],
+        next_actions=[t(NEXT_ACTIONS[code])],
     )
 
 
-def _before_launch(spec: ExperimentSpec, guardrails: list[MetricResult]) -> list[str]:
+def _before_launch(spec: ExperimentSpec, guardrails: list[MetricResult], t) -> list[str]:
     items = []
     for result in guardrails:
         if result.outcome == "not_testable":
             items.append(
-                f"Guardrail `{result.metric}` could not be tested (too few conversions or "
-                "non-conversions); check it by hand."
+                t(
+                    "Guardrail `{name}` could not be tested (too few conversions or "
+                    "non-conversions); check it by hand.",
+                    name=result.metric,
+                )
             )
         elif result.worst_case_degradation is not None:
             items.append(
-                f"Guardrail `{result.metric}`: a worsening up to its worst-case change cannot "
-                "be ruled out; decide whether you can accept it."
+                t(
+                    "Guardrail `{name}`: a worsening up to its worst-case change cannot be "
+                    "ruled out; decide whether you can accept it.",
+                    name=result.metric,
+                )
             )
     items += [
-        f"Guardrail `{m.name}` is not analyzed in v0.1; check it by hand."
+        t("Guardrail `{name}` is not analyzed in v0.1; check it by hand.", name=m.name)
         for m in spec.metrics
         if m.role == "guardrail" and m.type == "unsupported"
     ]
     items += [
-        "The items this analysis did not check (N01–N06).",
-        "What the lower end of the primary metric's confidence interval would mean for your "
-        "business.",
+        t("The items this analysis did not check (N01–N06)."),
+        t(
+            "What the lower end of the primary metric's confidence interval would mean for "
+            "your business."
+        ),
     ]
     return items
 
@@ -318,19 +365,18 @@ def _roles(spec: ExperimentSpec) -> tuple[str, str]:
     return by_role["control"], by_role["treatment"]
 
 
-def _quality_check(code: str, text: str, quality: data.Quality) -> Check:
+def _quality_check(code: str, description: str, quality: data.Quality, t) -> Check:
     if code in quality.skipped:
         return Check(
             code=code,
             kind="data",
             status="skipped",
             effect="none",
-            message=f"{text} Not checked because Q01 failed.",
+            message=f"{description} {t('Not checked because Q01 failed.')}",
         )
     problem = quality.failures.get(code)
-    return _data_check(
-        code, text if problem is None else f"{text} {problem}", problem is None, "invalid"
-    )
+    message = description if problem is None else f"{description} {problem}"
+    return _data_check(code, message, problem is None, "invalid")
 
 
 def _data_check(

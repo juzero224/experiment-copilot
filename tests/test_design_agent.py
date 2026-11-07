@@ -19,6 +19,7 @@ from experiment_copilot.agent.design_agent import (
 from experiment_copilot.agent.prompts import DESIGN_SYSTEM_PROMPT
 from experiment_copilot.design import recompute
 from experiment_copilot.models import ExperimentSpec
+from experiment_copilot.text import tr
 
 NOW = datetime(2026, 10, 24, 9, 0, tzinfo=UTC)
 REQUEST = "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?"
@@ -246,7 +247,7 @@ def test_repeated_invalid_calls_hand_control_back_to_the_user():
 
     result = run(fake, new_spec(), REQUEST, user.session())
 
-    assert user.said == [INVALID_CALLS_NOTICE]
+    assert user.said == [tr("ko", INVALID_CALLS_NOTICE)]  # the request is Korean (D-41)
     assert result.ended == "quit"
 
 
@@ -257,8 +258,8 @@ def test_show_prints_the_design_and_quit_ends_without_another_request(spec_data)
     result = run(fake, new_spec(), REQUEST, user.session())
 
     assert result.ended == "quit"
-    assert user.said[1].startswith("Signup button redesign (20261024-signup-cta), status: draft")
-    assert "Missing inputs: baseline_rate, mde, mde_type, daily_eligible_users" in user.said[1]
+    assert user.said[1].startswith("Signup button redesign (20261024-signup-cta), 상태: 초안")
+    assert "없는 입력값: baseline_rate, mde, mde_type, daily_eligible_users" in user.said[1]
     assert len(fake.requests) == 2
 
 

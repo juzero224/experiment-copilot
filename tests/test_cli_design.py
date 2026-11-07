@@ -1,4 +1,7 @@
-"""End-to-end tests for `expcopilot design` with a fake LLM (docs/IMPLEMENTATION_PLAN.md §4.2)."""
+"""End-to-end tests for `expcopilot design` with a fake LLM (docs/IMPLEMENTATION_PLAN.md §4.2).
+
+The request is in Korean, so the terminal output and the files are in Korean (D-41).
+"""
 
 import json
 import re
@@ -69,10 +72,10 @@ def test_design_from_request_to_confirmed_files(tmp_path, monkeypatch, spec_data
     assert spec.plan.n_control == 14749
     assert spec.request == REQUEST
     design_md = (folder / "design.md").read_text(encoding="utf-8")
-    assert "| Status | designed |" in design_md
+    assert "| 상태 | 확정 |" in design_md
     assert "Copilot > 현재 전환율" in out
-    assert "Confirm this design?" in out
-    assert "Confirmed. Saved" in out
+    assert "이 설계를 확정할까요?" in out
+    assert "확정했습니다." in out
 
 
 def test_the_conversation_is_recorded_in_order(tmp_path, monkeypatch, spec_data):
@@ -83,13 +86,13 @@ def test_the_conversation_is_recorded_in_order(tmp_path, monkeypatch, spec_data)
     assert result.exit_code == 0, out
     folder = next(tmp_path.glob("*-signup-cta"))
     record = (folder / "conversation.md").read_text(encoding="utf-8")
-    assert record.startswith(f"# Design conversation: {folder.name}\n\n## ")
+    assert record.startswith(f"# 설계 대화: {folder.name}\n\n## ")
     expected = [
-        f"**You:** {REQUEST}",
+        f"**나:** {REQUEST}",
         "**Copilot:** 현재 전환율, 하루 신규 방문자 수, 개선 폭을 알려 주세요.",
-        f"**You:** {NUMBERS}",
-        "*Confirm this design?* yes",
-        "*Ended: confirmed.*",
+        f"**나:** {NUMBERS}",
+        "*이 설계를 확정할까요?* 예",
+        "*종료: 확정.*",
     ]
     positions = [record.index(entry) for entry in expected]
     assert positions == sorted(positions)
@@ -106,11 +109,11 @@ def test_declining_at_the_prompt_keeps_a_draft_with_design_md(tmp_path, monkeypa
     folder = next(tmp_path.glob("*-signup-cta"))
     spec = ExperimentSpec.model_validate_json((folder / "spec.json").read_text(encoding="utf-8"))
     assert spec.status == "draft"
-    assert "| Status | draft |" in (folder / "design.md").read_text(encoding="utf-8")
-    assert "Continue with: expcopilot design --spec" in out
+    assert "| 상태 | 초안 |" in (folder / "design.md").read_text(encoding="utf-8")
+    assert "이어서 하려면: expcopilot design --spec" in out
     record = (folder / "conversation.md").read_text(encoding="utf-8")
-    assert "*Confirm this design?* no. 표본이 너무 커\n" in record
-    assert record.endswith("*Ended: quit.*\n")
+    assert "*이 설계를 확정할까요?* 아니요. 표본이 너무 커\n" in record
+    assert record.endswith("*종료: 나감.*\n")
 
 
 def test_input_ending_at_the_confirm_prompt_keeps_the_draft(tmp_path, monkeypatch, spec_data):
@@ -119,8 +122,8 @@ def test_input_ending_at_the_confirm_prompt_keeps_the_draft(tmp_path, monkeypatc
     result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\n")
 
     assert result.exit_code == 0, out
-    assert "Stopped." in out
-    assert "Continue with: expcopilot design --spec" in out
+    assert "멈췄습니다." in out
+    assert "이어서 하려면: expcopilot design --spec" in out
     spec_json = next(tmp_path.glob("*-signup-cta/spec.json")).read_text(encoding="utf-8")
     assert ExperimentSpec.model_validate_json(spec_json).status == "draft"
 
@@ -137,7 +140,7 @@ def test_a_draft_from_design_is_confirmed_with_validate(tmp_path, monkeypatch, s
     spec = ExperimentSpec.model_validate_json(path.read_text(encoding="utf-8"))
     assert spec.status == "designed"
     assert spec.inputs.daily_eligible_users.evidence == "하루 2,000명쯤이야"
-    assert "| Status | designed |" in path.with_name("design.md").read_text(encoding="utf-8")
+    assert "| 상태 | 확정 |" in path.with_name("design.md").read_text(encoding="utf-8")
 
 
 def test_an_empty_request_is_an_input_error(tmp_path, monkeypatch):
@@ -159,7 +162,7 @@ def test_missing_api_key_explains_what_still_works_and_writes_nothing(tmp_path, 
     result, out = run(REQUEST, "--out", str(tmp_path))
 
     assert result.exit_code == 1
-    assert "OPENAI_API_KEY is not set" in out
+    assert "OPENAI_API_KEY가 설정되어 있지 않아" in out
     assert "expcopilot sample-size" in out
     assert list(tmp_path.iterdir()) == []
 
@@ -170,7 +173,7 @@ def test_quitting_before_any_change_saves_nothing(tmp_path, monkeypatch):
     result, out = run(REQUEST, "--out", str(tmp_path), input="/quit\n")
 
     assert result.exit_code == 0, out
-    assert "Nothing was saved." in out
+    assert "저장한 것은 없습니다." in out
     assert list(tmp_path.iterdir()) == []
 
 
@@ -180,7 +183,9 @@ def test_an_llm_error_exits_1_and_says_how_to_continue(tmp_path, monkeypatch, sp
 
     def complete(messages, tools=None, tool_choice=None):
         if not fake.replies:
-            raise LLMError("Could not reach the OpenAI API.")
+            raise LLMError(
+                "Could not reach the OpenAI API. Check your network and OPENAI_BASE_URL."
+            )
         return original(messages, tools, tool_choice)
 
     fake.complete = complete
@@ -188,11 +193,13 @@ def test_an_llm_error_exits_1_and_says_how_to_continue(tmp_path, monkeypatch, sp
     result, out = run(REQUEST, "--out", str(tmp_path))
 
     assert result.exit_code == 1
-    assert "Could not reach the OpenAI API." in out
+    assert "OpenAI API에 연결할 수 없습니다." in out
     assert "expcopilot design --spec" in out
     record = next(tmp_path.glob("*-signup-cta/conversation.md")).read_text(encoding="utf-8")
-    assert f"**You:** {REQUEST}" in record
-    assert record.endswith("*Ended: error. Could not reach the OpenAI API.*\n")
+    assert f"**나:** {REQUEST}" in record
+    assert record.endswith(
+        "*종료: 오류. OpenAI API에 연결할 수 없습니다. 네트워크와 OPENAI_BASE_URL을 확인하세요.*\n"
+    )
 
 
 def test_resuming_with_spec_saves_to_the_same_file(tmp_path, monkeypatch, spec_data):

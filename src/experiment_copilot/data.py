@@ -2,7 +2,8 @@
 
 Every value is read as text and converted explicitly; pandas never guesses types. A
 quality problem is reported, never guessed at or silently dropped (CLAUDE.md rule 15).
-The wording of each check lives in analysis.DATA_CHECKS; this module only finds problems.
+The wording of each check lives in analysis.DATA_CHECKS; this module only finds problems
+and describes them in the request's language (D-41).
 """
 
 import io
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from experiment_copilot import config, storage
+from experiment_copilot import config, storage, text
 from experiment_copilot.models import ExperimentSpec, InputInfo
 
 TRUE_VALUES = frozenset({"1", "true"})
@@ -45,20 +46,29 @@ class Quality:
         return not self.failures
 
 
-def load_csv(path: Path, encoding: str | None = None, user_col: str = "user_id") -> LoadedCsv:
+def load_csv(
+    path: Path, encoding: str | None = None, user_col: str = "user_id", lang: str = "en"
+) -> LoadedCsv:
     """Read a one-row-per-user results CSV (§8.1, §8.2). Raises OSError or DataError."""
+    t = text.translator(lang)
     raw = path.read_bytes()
-    text, used, warnings = _decode(raw, encoding)
+    content, used, warnings = _decode(raw, encoding, t)
     try:
-        frame = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False, na_filter=False)
+        frame = pd.read_csv(io.StringIO(content), dtype=str, keep_default_na=False, na_filter=False)
     except (pd.errors.ParserError, pd.errors.EmptyDataError) as error:
-        raise DataError(f"Could not read {path} as CSV: {error}") from error
+        raise DataError(
+            t("Could not read {path} as CSV: {error}", path=path, error=error)
+        ) from error
     frame.columns = [str(column).strip() for column in frame.columns]
     frame = frame.apply(lambda column: column.str.strip())
     if "users" in frame.columns and user_col not in frame.columns:
         raise DataError(
-            f"{path} looks like an aggregated CSV (a 'users' column and no '{user_col}' "
-            "column). v0.1 reads one row per user; aggregated input is not supported yet."
+            t(
+                "{path} looks like an aggregated CSV (a 'users' column and no '{column}' "
+                "column). v0.1 reads one row per user; aggregated input is not supported yet.",
+                path=path,
+                column=user_col,
+            )
         )
     info = InputInfo(
         path=str(path), sha256=storage.sha256(raw), format="user", encoding=used, rows=len(frame)
@@ -75,6 +85,7 @@ def check_quality(
     data: LoadedCsv, spec: ExperimentSpec, user_col: str = "user_id", variant_col: str = "variant"
 ) -> Quality:
     """Data quality checks Q01–Q07 (§8.3). Each one passes or fails; none is a warning."""
+    t = text.translator(text.language(spec.request))
     frame = data.frame
     columns = [user_col, variant_col, *dict.fromkeys(metric_columns(spec).values())]
     absent = [column for column in columns if column not in frame.columns]
@@ -82,7 +93,7 @@ def check_quality(
         return Quality(
             user_col,
             variant_col,
-            {"Q01": f"Missing columns: {', '.join(absent)}."},
+            {"Q01": t("Missing columns: {columns}.", columns=", ".join(absent))},
             QUALITY_CODES[1:],
             (),
         )
@@ -91,13 +102,18 @@ def check_quality(
     blanks = {column: int((frame[column] == "").sum()) for column in columns}
     if any(blanks.values()):
         counts = ", ".join(f"{column} {n}" for column, n in blanks.items() if n)
-        failures["Q02"] = f"Empty values: {counts}. They are not treated as 0; fix the source data."
+        failures["Q02"] = t(
+            "Empty values: {counts}. They are not treated as 0; fix the source data.",
+            counts=counts,
+        )
 
     keys = [variant.key for variant in spec.variants]
     unknown = sorted(set(frame[variant_col]) - set(keys) - {""})
     if unknown:
-        failures["Q03"] = (
-            f"Values not in this design: {_examples(unknown)}. Expected one of: {', '.join(keys)}."
+        failures["Q03"] = t(
+            "Values not in this design: {values}. Expected one of: {keys}.",
+            values=_examples(unknown, t),
+            keys=", ".join(keys),
         )
 
     bad = []
@@ -105,30 +121,34 @@ def check_quality(
         values = frame[column].str.lower()
         invalid = sorted(set(values[(values != "") & ~values.isin(BINARY_VALUES)]))
         if invalid:
-            bad.append(f"{column}: {_examples(invalid)}")
+            bad.append(f"{column}: {_examples(invalid, t)}")
     if bad:
-        failures["Q04"] = f"Values that are not 0/1 or true/false: {'; '.join(bad)}."
+        failures["Q04"] = t("Values that are not 0/1 or true/false: {bad}.", bad="; ".join(bad))
 
     known = frame[(frame[user_col] != "") & frame[variant_col].isin(keys)]
     repeated = known[known.duplicated([variant_col, user_col], keep=False)][user_col].nunique()
     if repeated:
-        failures["Q05"] = (
-            f"{_users(repeated)} more than once in the same group. This looks like "
-            "event-level data; aggregate it to one row per user first."
+        failures["Q05"] = t(
+            "{ids} more than once in the same group. This looks like event-level data; "
+            "aggregate it to one row per user first.",
+            ids=_ids(repeated),
+            n=repeated,
         )
 
     groups = [set(known.loc[known[variant_col] == key, user_col]) for key in keys]
     both = sorted(set.intersection(*groups)) if groups else []
     if both:
-        failures["Q06"] = (
-            f"{_users(len(both))} in both groups. They are not removed automatically. "
-            "Possible causes: the assignment logic, user id mapping, or how logs were joined. "
-            "Fix the source data, then analyze again."
+        failures["Q06"] = t(
+            "{ids} in both groups. They are not removed automatically. Possible causes: the "
+            "assignment logic, user id mapping, or how logs were joined. Fix the source data, "
+            "then analyze again.",
+            ids=_ids(len(both)),
+            n=len(both),
         )
 
     empty = [key for key, users in zip(keys, groups, strict=True) if not users]
     if empty:
-        failures["Q07"] = f"No rows in group {', '.join(empty)}."
+        failures["Q07"] = t("No rows in group {groups}.", groups=", ".join(empty))
 
     return Quality(user_col, variant_col, failures, (), tuple(both[: config.EXAMPLE_VALUES_SHOWN]))
 
@@ -150,34 +170,37 @@ def group_counts(
     return users, conversions
 
 
-def _decode(raw: bytes, encoding: str | None) -> tuple[str, str, tuple[str, ...]]:
+def _decode(raw: bytes, encoding: str | None, t) -> tuple[str, str, tuple[str, ...]]:
     if encoding is not None:
         try:
             return raw.decode(encoding), encoding, ()
         except (UnicodeDecodeError, LookupError) as error:
-            raise DataError(f"Could not read the file as {encoding}: {error}") from error
+            raise DataError(
+                t("Could not read the file as {encoding}: {error}", encoding=encoding, error=error)
+            ) from error
     try:
         return raw.decode("utf-8-sig"), "utf-8-sig", ()
     except UnicodeDecodeError:
         pass
     try:
-        text = raw.decode("cp949")
+        content = raw.decode("cp949")
     except UnicodeDecodeError as error:
         raise DataError(
-            "Could not read the file as UTF-8 or CP949. Pass its encoding with --encoding."
+            t("Could not read the file as UTF-8 or CP949. Pass its encoding with --encoding.")
         ) from error
-    warning = (
+    warning = t(
         "The file is not UTF-8, so it was read as CP949 (Korean Windows). Check that text "
         "looks right, or pass --encoding."
     )
-    return text, "cp949", (warning,)
+    return content, "cp949", (warning,)
 
 
-def _users(n: int) -> str:
+def _ids(n: int) -> str:
+    """English subject for Q05 and Q06; the Korean sentences use the count instead."""
     return "1 id appears" if n == 1 else f"{n} ids appear"
 
 
-def _examples(values: list[str]) -> str:
+def _examples(values: list[str], t) -> str:
     shown = ", ".join(f"'{value}'" for value in values[: config.EXAMPLE_VALUES_SHOWN])
     more = len(values) - config.EXAMPLE_VALUES_SHOWN
-    return f"{shown} and {more} more" if more > 0 else shown
+    return t("{shown} and {more} more", shown=shown, more=more) if more > 0 else shown

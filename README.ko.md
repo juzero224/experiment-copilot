@@ -2,7 +2,7 @@
 
 A/B 테스트 경험이 부족한 실무자가 통계적으로 타당한 실험을 설계하고 결과를 올바르게 해석하도록 돕는 로컬 실행형 CLI Agent입니다. 바꾸려는 내용을 자기 말로 설명하면, Agent가 필요한 것을 묻고 실험을 그대로 진행할 수 있는 설계서를 만듭니다. 실험이 끝나면 `analyze`가 데이터를 검사하고, 결과가 무엇을 뒷받침하고 무엇은 뒷받침하지 않는지 알려 줍니다.
 
-[English README](README.md) · 명령과 리포트의 문구는 영어이고, 설계 대화와 AI 해석은 사용자의 언어를 따릅니다.
+[English README](README.md) · 요청을 한국어로 쓰면 그 실험의 설계서, 리포트, 대화 기록, 터미널 출력이 모두 한국어로 나옵니다. 도움말과 `sample-size`도 한국어로 보려면 `EXPCOPILOT_LANG=ko`를 설정하세요.
 
 ## 동작 방식
 
@@ -35,7 +35,7 @@ uv sync
 uv run expcopilot analyze examples/signup/data/improvement.csv --spec examples/signup/spec.json --no-llm --out my-first-report
 ```
 
-질문 네 개에 `y`로 답한 뒤 `my-first-report/report.md`를 열어 보세요. 다른 시나리오(효과 없음, 표본 부족, 배정 비율 이상, 두 그룹에 모두 속한 사용자, Guardrail 악화)는 [examples/README.md](examples/README.md)에 있습니다.
+질문 네 개에 `y`로 답한 뒤 `my-first-report/report.md`를 열어 보세요. 이 예제는 요청이 영어라 리포트도 영어로 나옵니다. 다른 시나리오(효과 없음, 표본 부족, 배정 비율 이상, 두 그룹에 모두 속한 사용자, Guardrail 악화)는 [examples/README.md](examples/README.md)에 있습니다.
 
 ## 단계별 사용법
 
@@ -73,6 +73,8 @@ uv run expcopilot design "회원가입 버튼 디자인을 바꾸면 가입 전�
 uv run expcopilot design "클래스 플랫폼에 입점하고 열흘이 지나도 첫 수업을 올리지 않은 공방에 전화를 돌리려고 해. 실험으로 효과를 확인하고 싶어"
 ```
 
+이런 대화를 실제로 한 번 진행한 기록과 그 결과 설계서가 [examples/studio_call/](examples/studio_call/)에 있습니다(`conversation.md`, `design.md`).
+
 - `/show`로 지금까지의 설계를 보고, `/quit`으로 멈춥니다. draft는 이미 저장되어 있습니다.
 - 파일은 변경될 때마다 `experiments/<날짜>-<이름>/`에 저장됩니다. 대화는 같은 폴더의 `conversation.md`에 남고, 내 컴퓨터에만 있으며 입력한 내용이 모두 들어 있습니다.
 - 나중에 이어서 진행: `uv run expcopilot design --spec experiments/<폴더>/spec.json`
@@ -103,7 +105,7 @@ uv run expcopilot analyze results.csv --spec experiments/<폴더>/spec.json
 ```
 
 - 먼저 데이터를 검사합니다. 결측, 설계에 없는 variant, 0/1이 아닌 값, 같은 그룹 안의 중복 사용자, 두 그룹에 모두 속한 사용자가 있으면 분석을 멈춥니다. 추측해서 채우거나 빼지 않으니 원본을 고친 뒤 다시 실행하세요.
-- 이어서 데이터로는 알 수 없는 질문 네 개(계획한 기간만큼 운영했는지, 중간에 멈추지 않았는지, 도중에 바뀐 것이 없는지, 지표를 설계대로 집계했는지)를 묻습니다. `y`, `n`, `?`로 답하며, 답은 사용자 진술로 기록됩니다.
+- 이어서 데이터로는 알 수 없는 질문 네 개(계획한 기간만큼 운영했는지, 중간에 멈추지 않았는지, 도중에 바뀐 것이 없는지, 지표를 설계대로 집계했는지)를 묻습니다. `y`, `n`, `?`(또는 `예`, `아니요`, `모름`)로 답하며, 답은 사용자 진술로 기록됩니다.
 - `analysis.json`과 `report.md`가 spec 옆(또는 `--out`)에 저장됩니다. 리포트에는 결과, 통과한 검사, 확인할 수 없는 항목, 그리고 네 가지 의사결정 가이드(출시 검토 후보, 개선 근거 없음, 출시 비권장, 판단 보류) 중 하나가 나옵니다.
 - `--no-llm`은 AI 해석을 건너뛰고, `--no-input`은 모든 질문을 "모름"으로 기록합니다(이때 판단은 보류). 한국어 Excel이 저장한 CSV(CP949)도 읽습니다.
 
@@ -140,6 +142,7 @@ uv run expcopilot analyze results.csv --spec experiments/<폴더>/spec.json
 | `OPENAI_API_KEY` | `design`과 `analyze`의 AI 해석에 필요합니다. OpenAI SDK가 읽습니다. |
 | `EXPCOPILOT_MODEL` | 사용할 모델(기본 `gpt-6-luna`). Chat Completions API에서 tool calling을 지원해야 합니다. `design --model`이 한 번 덮어씁니다. |
 | `OPENAI_BASE_URL` | OpenAI 호환 엔드포인트. best-effort이며 공식 지원하지 않습니다. |
+| `EXPCOPILOT_LANG` | `ko`면 도움말, `sample-size` 출력, spec을 읽기 전 오류가 한국어입니다(기본 영어). 실험에 대한 출력은 이 값과 상관없이 요청 언어를 따릅니다. |
 
 OpenAI API 사용료는 ChatGPT 구독과 별도로 청구됩니다. 설계 대화는 대화와 설계 텍스트만, AI 해석은 설계와 집계 결과(그룹별 수)만 보냅니다. user id와 원시 행은 컴퓨터 밖으로 나가지 않습니다.
 

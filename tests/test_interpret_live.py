@@ -31,8 +31,8 @@ CASES = {
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_the_interpretation_passes_its_checks(tmp_path, spec_data, case):
-    spec = designed_spec(spec_data)
+def test_the_interpretation_passes_its_checks(tmp_path, spec_data_ko, case):
+    spec = designed_spec(spec_data_ko)  # a Korean request, as most users write (D-41)
     loaded = load_csv(results_csv(tmp_path / "results.csv", CASES[case]))
     result = analyze(spec, loaded, check_quality(loaded, spec), YES, ANALYZED_AT)
 

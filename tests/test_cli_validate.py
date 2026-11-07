@@ -81,7 +81,7 @@ def test_confirm_with_yes_marks_the_spec_designed_and_saves_it(tmp_path, spec_da
     assert design_md.startswith("# Experiment design: Signup button redesign")
     assert "| Status | designed |" in design_md
     assert "14,749 users" in design_md
-    assert "회원가입 버튼 디자인을 바꾸면" in design_md
+    assert "Will a new signup button design raise" in design_md
     assert b"\r\n" not in (tmp_path / "design.md").read_bytes()
 
 

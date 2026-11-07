@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from experiment_copilot import analysis, config
+from experiment_copilot import analysis, config, text
 from experiment_copilot.agent import prompts
 from experiment_copilot.agent.client import LLMError
 from experiment_copilot.models import AnalysisResult, ExperimentSpec, Interpretation
@@ -63,7 +63,9 @@ def payload(result: AnalysisResult, spec: ExperimentSpec) -> dict:
         "validity": result.validity.model_dump(),
         "decision": {
             **result.decision.model_dump(),
-            "label": analysis.DECISION_LABELS[result.decision.code],
+            "label": text.tr(
+                text.language(spec.request), analysis.DECISION_LABELS[result.decision.code]
+            ),
         },
     }
 
@@ -71,7 +73,11 @@ def payload(result: AnalysisResult, spec: ExperimentSpec) -> dict:
 def interpret(
     client, result: AnalysisResult, spec: ExperimentSpec
 ) -> tuple[Interpretation | None, str | None]:
-    """The checked interpretation, or None and a warning saying why it was left out."""
+    """The checked interpretation, or None and a warning saying why it was left out.
+
+    The warning is in the request's language (D-41).
+    """
+    t = text.translator(text.language(spec.request))
     messages = [
         {"role": "system", "content": prompts.INTERPRET_SYSTEM_PROMPT},
         {"role": "user", "content": json.dumps(payload(result, spec), ensure_ascii=False)},
@@ -82,17 +88,18 @@ def interpret(
         try:
             reply = client.complete(messages, tools=[TOOL], tool_choice=TOOL_CHOICE)
         except LLMError as error:
-            return None, f"The AI interpretation was left out: {error}"
+            reason = t(error.template, **error.values)
+            return None, t("The AI interpretation was left out: {reason}", reason=reason)
         messages.append(reply.as_message())
         call = next((c for c in reply.tool_calls if c.name == TOOL_NAME), None)
         if call is None:
-            problem = "the model did not return an interpretation"
+            problem = t("the model did not return an interpretation")
             messages.append({"role": "user", "content": f"Call {TOOL_NAME}."})
             continue
         try:
             args = InterpretationArgs.model_validate_json(call.arguments)
         except ValidationError as error:
-            problem = "its output did not match the expected format"
+            problem = t("its output did not match the expected format")
             _retry(messages, call.id, f"Invalid arguments: {error.errors(include_url=False)}")
             continue
         if (args.decision_echo, args.validity_echo) != (
@@ -100,12 +107,12 @@ def interpret(
             result.validity.status,
         ):
             # A model that reads the judgment differently is not asked to just copy it.
-            return None, (
+            return None, t(
                 "The AI interpretation was left out: it did not match the decision guidance "
                 "or the experiment validity."
             )
         if _has_digits(args, allowed):
-            problem = "it contained numbers"
+            problem = t("it contained numbers")
             _retry(
                 messages,
                 call.id,
@@ -120,7 +127,7 @@ def interpret(
             next_actions=args.next_actions,
             model=client.model,
         ), None
-    return None, f"The AI interpretation was left out: {problem}."
+    return None, t("The AI interpretation was left out: {reason}.", reason=problem)
 
 
 def _has_digits(args: InterpretationArgs, allowed: list[str]) -> bool:

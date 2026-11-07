@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from experiment_copilot import config, report
+from experiment_copilot import config, report, text
 from experiment_copilot.agent import prompts, tools
 from experiment_copilot.models import ExperimentSpec
 
@@ -143,7 +143,7 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
         if tool_calls >= config.AGENT_MAX_TOOL_CALLS_PER_TURN:
             return "tool_limit"
         if invalid_in_a_row >= config.AGENT_MAX_CONSECUTIVE_TOOL_ERRORS:
-            state.session.say(INVALID_CALLS_NOTICE)
+            state.session.say(text.tr(text.language(state.spec.request), INVALID_CALLS_NOTICE))
             return None
 
 
@@ -177,21 +177,27 @@ def _messages(spec: ExperimentSpec, history: list[dict]) -> list[dict]:
 
 
 def summary(spec: ExperimentSpec) -> str:
-    """A short plain-text view of the design for /show."""
-    lines = [f"{spec.title} ({spec.id}), status: {spec.status}"]
+    """A short plain-text view of the design for /show, in the request's language."""
+    lang = text.language(spec.request)
+    t = text.translator(lang)
+    lines = [
+        t("{title} ({id}), status: {status}", title=spec.title, id=spec.id, status=t(spec.status))
+    ]
     missing = [
         name
         for name in ("baseline_rate", "mde", "mde_type", "daily_eligible_users")
         if getattr(spec.inputs, name) is None
     ]
     if missing:
-        lines.append(f"Missing inputs: {', '.join(missing)}")
+        lines.append(t("Missing inputs: {names}", names=", ".join(missing)))
     plan = spec.plan
     if plan is not None:
-        days = f", {plan.recommended_days} days recommended" if plan.recommended_days else ""
-        lines.append(
-            f"Plan: {report.count(plan.n_control)} control and "
-            f"{report.count(plan.n_treatment)} treatment users{days}"
+        days = (
+            t(", {days} days recommended", days=plan.recommended_days)
+            if plan.recommended_days
+            else ""
         )
-    lines += [f"{i.code} {i.severity}: {i.message}" for i in spec.validation]
+        groups = report.planned_groups(spec, plan.n_control, plan.n_treatment, lang)
+        lines.append(t("Plan: {groups}{days}", groups=groups, days=days))
+    lines += [f"{i.code} {t(i.severity)}: {i.message}" for i in spec.validation]
     return "\n".join(lines)

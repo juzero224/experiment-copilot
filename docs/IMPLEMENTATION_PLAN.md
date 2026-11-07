@@ -102,6 +102,7 @@
 | D-38 | 배정 단위 | 배정 단위를 사용자로 한정하지 않는다. spec의 `randomization_unit`은 단위 이름(기본 `user`, 예: `고객사`)이고, 배정 단위 = 분석 단위(결과 한 행 = 단위 하나)다. 설계서·리포트의 수 표현은 이 단위를 쓴다 | 사용자 결정, 기준 문서 1.2 승인 (2026-11-07). 고객사나 매장 같은 단위의 실험(예: 입점 공방에 전화)을 다룬다. 통계 계산은 같다 |
 | D-39 | 탐색형 설계 대화 | 설계 대화를 단계별 인터뷰로 바꾼다: 상황·결정 → 개입·비교군 → 대상·시점·배정 단위 → 측정 → 실현 가능성 → 위험 → 요약 확인. 한 번에 1~2개를 묻고, 단계마다 선택지와 장단점, 추천을 설명한다. 모든 단계를 다루기 전에는 확정 단계로 가지 않는다. 요약은 확정 단계와 함께 보이고, 터미널의 y/N 확인이 사용자의 동의다(거절하면 바꿀 점을 받아 대화를 이어 간다) | 사용자 결정 (2026-11-07). v0.1 대화는 숫자 세 개를 묻고 끝나서, 무엇을 실험할지 모르는 사용자를 돕지 못했다(§12.6). 기본 모델은 `gpt-6-luna` 그대로 둔다(사용자 결정) |
 | D-40 | 설계서의 새 항목 | spec에 `context`(상황 `situation`, 결정 `decision`), `measurement_window`(결과를 세는 기간), `risks`(위험과 대응)를 더한다. 결정과 측정 기간이 비어 있으면 경고한다(D016, D017) | 사용자 결정 (2026-11-07). 경고라서 확정을 막지 않고, 도구 결과에 실려 모델이 빈 항목을 묻게 한다. 이전 spec은 그대로 읽힌다 |
+| D-41 | 출력 언어 (O-2 변경) | 실험이 있는 출력은 요청 원문에 한글이 있으면 한국어, 아니면 영어다(`text.language`). `design.md`·`report.md`·`conversation.md`, spec.json·analysis.json에 코드가 쓰는 문장(검증 메시지, 계획의 방법·가정·종료 기준, 확인 항목, 판단 근거·다음 행동), 그 실험에 대한 터미널 출력(`design`·`validate`·`analyze`)이 모두 그 언어를 따른다. 실험이 없는 출력(도움말, `sample-size`, spec을 읽기 전 오류)은 `EXPCOPILOT_LANG`(`ko`·`en`, 없으면 `DEFAULT_LANGUAGE`)을 따른다. 코드값(`LAUNCH_CANDIDATE`, `valid`, `binary` 등)·JSON 키·식별자, Typer·Click의 틀 문구(Usage, Options, `--help` 설명 등), pydantic·OpenAI가 준 오류 원문, `stats`의 수학적 입력 오류 원문은 영어로 남는다. LLM에게 주는 프롬프트와 도구 결과도 영어다. 번역은 영어 문장을 키로 하는 한국어 사전(`text_ko.py`)과 `text.tr(lang, 문장, **값)` 하나로 한다(gettext·템플릿 엔진 없음) | 사용자 결정 (2026-11-07): 언어는 요청 언어로 자동, 범위는 터미널 전체, 실험이 없는 출력은 환경 변수. 같은 spec이면 늘 같은 언어로 나오고(CLAUDE.md 규칙 7), LLM 해석이 요청 언어를 따르는 방식(§5.6)과 같다. 사전에 없는 문장은 `KeyError`라 테스트(§9)로 빠짐없이 막는다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -110,7 +111,7 @@
 | ID | 질문 | 제안 (기본 가정) |
 |---|---|---|
 | O-1 | 주당 투입 시간 | 주 5일, 하루 5~6시간 수준을 가정한다. 주 10~15시간이면 §12.5의 Must 범위만 목표로 한다 |
-| O-2 | 언어 정책 | 코드·식별자·CLI 메시지·README·리포트 고정 문구는 영어, `README.ko.md`를 따로 둔다. 대화와 LLM 해석은 사용자 언어를 따른다. 한국어 리포트 템플릿은 Could |
+| O-2 | 언어 정책 | 코드·식별자·CLI 메시지·README·리포트 고정 문구는 영어, `README.ko.md`를 따로 둔다. 대화와 LLM 해석은 사용자 언어를 따른다. 한국어 리포트 템플릿은 Could. **2026-11-07 D-41로 바뀜:** 출력 문구는 요청 언어(영어·한국어)를 따른다. 코드·식별자·README는 그대로 |
 | O-6 | 배포 경로 | v0.1은 `uv tool install git+https://github.com/<owner>/experiment-copilot`와 저장소 clone 후 `uv run`을 기준으로 한다. PyPI 배포는 Could |
 
 ### 0.3 4주 타당성 요약
@@ -208,6 +209,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 ├── src/experiment_copilot/
 │   ├── __init__.py           # __version__
 │   ├── cli.py
+│   ├── cli_sample_size.py    # sample-size 명령 (P2에서 cli.py에서 나눔)
 │   ├── cli_design.py         # design 명령 (W3-8에서 cli.py에서 나눔)
 │   ├── cli_analyze.py        # analyze 명령
 │   ├── config.py
@@ -219,6 +221,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── report.py
 │   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
 │   ├── storage.py
+│   ├── text.py               # 출력 언어와 tr() (D-41)
+│   ├── text_ko.py            # 한국어 사전: 영어 문장 → 한국어 문장
 │   └── agent/
 │       ├── __init__.py
 │       ├── client.py
@@ -241,7 +245,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | 모듈 | 책임 | 하지 않는 것 |
 |---|---|---|
 | `cli.py` | Typer 앱, `sample-size`·`validate` 명령, 공통 출력·오류 도우미(예외 → 메시지·종료 코드) | 계산, 비즈니스 규칙 |
-| `cli_design.py`, `cli_analyze.py` | `design`·`analyze` 명령, 사용자 확인 질문 입력 받기. `cli.py`가 400줄을 넘어 W3-8에서 나눴다(§2.3 규칙 5) | 계산, 비즈니스 규칙 |
+| `cli_sample_size.py`, `cli_design.py`, `cli_analyze.py` | `sample-size`·`design`·`analyze` 명령, 사용자 확인 질문 입력 받기. `cli.py`가 400줄을 넘어 W3-8(`design`·`analyze`)과 P2(`sample-size`)에서 나눴다(§2.3 규칙 5) | 계산, 비즈니스 규칙 |
 | `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
 | `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
@@ -251,6 +255,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `report.py` | 숫자 서식(§10.3), `design.md` 렌더링(Python 문자열 템플릿), 두 리포트가 함께 쓰는 Markdown 도우미 | 계산, LLM |
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `storage.py` | 실험 디렉터리 경로, JSON·MD 읽기/쓰기, 입력 파일 SHA-256 | 데이터 해석 |
+| `text.py` | 출력 언어 정하기(`language`: 요청에 한글이 있으면 `ko`, `env_language`: `EXPCOPILOT_LANG`), `tr(lang, 문장, **값)`(D-41) | 문구 내용, 언어 감지 라이브러리 |
+| `text_ko.py` | 한국어 사전 `KO`(영어 문장 → 한국어 문장, 자리표시자는 같게) | 로직 |
 
 기본 다음 행동 문구는 `Decision.next_actions`(§3.3)에 담겨 `analysis.json`에도 남아야 해서 `analysis.py`에 둔다(W3-5). `report.py`가 `analysis.py`를 import하므로 반대로 두면 순환 import가 된다.
 | `agent/client.py` | OpenAI SDK 얇은 래퍼 `complete(messages, tools, tool_choice)`, 응답을 내부 타입으로 변환, API 오류 매핑 | 프로바이더 추상화 계층 |
@@ -263,7 +269,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 
 1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만 import한다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `analysis_report`, `storage`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `analysis_report`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -590,7 +596,7 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 - `--format`은 집계형 입력(Should)을 구현할 때 더한다. 지금은 사용자 단위만 읽고, 집계형으로 보이면 지원하지 않는다고 안내한다(§8.3 구현 세부).
 - 순서: spec 읽기 → CSV 읽기(인코딩 경고 출력) → 품질 검사 → (통과하면) 질문 → 분석 → (`--no-llm`이 아니면) 해석 → `analysis.json`·`report.md` 저장 → 요약 출력.
 - 품질 검사가 FAIL이면 실패한 항목과 사유를 출력하고, Q06이면 교차 배정 ID 예시(최대 `EXAMPLE_VALUES_SHOWN`개)를 터미널에만 보여 준다. 리포트는 그대로 만든다(판단 `HOLD`).
-- 질문의 답은 `y`(예), `n`(아니요), `?`(모름)이다(`yes`, `no`, `don't know`도 받는다). 그 밖의 입력은 다시 묻는다. 입력이 끝나면 남은 질문은 "모름"으로 기록하고 그렇게 알린다. `--no-input`이면 묻지 않고 모두 "모름"이다.
+- 질문의 답은 `y`(예), `n`(아니요), `?`(모름)이다(`yes`, `no`, `don't know`와 한국어 `예`·`네`·`아니요`·`아니오`·`모름`도 받는다, D-41). 그 밖의 입력은 다시 묻는다. 입력이 끝나면 남은 질문은 "모름"으로 기록하고 그렇게 알린다. `--no-input`이면 묻지 않고 모두 "모름"이다.
 - 해석에는 `EXPCOPILOT_MODEL`(없으면 기본 모델)을 쓴다. API 키가 없거나 해석이 빠지면 해석 섹션 없이 리포트를 만들고 이유를 출력한다. 종료 코드는 0이다(§5.6).
 - 저장 위치는 `--out`(없으면 spec이 있는 폴더)이며, 다시 분석하면 덮어쓴다(§3.5). 리포트의 실행 명령은 받은 인자로 다시 만든다.
 - 종료 코드: spec·CSV를 읽을 수 없거나 `draft`면 1, 그 밖에는 판단과 상관없이 리포트를 만들었으면 0이다(§4.4).
@@ -602,6 +608,7 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 | `OPENAI_API_KEY` | OpenAI 인증 (SDK가 직접 읽음) | `design`, LLM 해석 |
 | `OPENAI_BASE_URL` | OpenAI 호환 엔드포인트 (SDK가 직접 읽음, best-effort) | 선택 |
 | `EXPCOPILOT_MODEL` | 사용할 모델 이름 | 선택. 기본 `gpt-6-luna`(D-34). Chat Completions에서 tool calling을 지원하는 모델이어야 한다 |
+| `EXPCOPILOT_LANG` | 실험이 없는 출력(도움말, `sample-size`, spec을 읽기 전 오류)의 언어. `ko`로 시작하면 한국어, 그 밖에는 영어 | 선택. 기본 `en`(`DEFAULT_LANGUAGE`, D-41). 실험이 있는 출력은 요청 언어를 따르고 이 값을 보지 않는다. 도움말은 프로그램이 시작할 때 읽는다 |
 
 - 요청에는 항상 `reasoning_effort: "none"`(D-34)과 `max_completion_tokens`(D-36)를 보낸다. OpenAI 호환 서버는 이 값들을 받아들여야 한다(best-effort, D-01).
 - `agent/client.py`는 키가 없으면 요청 전에 `MissingApiKeyError`를 낸다. `design`은 이때 LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내하고(W2-5, W3-8), `analyze`는 해석 없이 리포트를 만든다.
@@ -924,7 +931,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | U05 | (집계형 입력만) 집계하기 전 원본에서 중복 사용자와 두 그룹에 동시 배정된 사용자가 없음을 확인했나요? | 무효 | 미완료 |
 
 - 질문은 고정 템플릿이며 LLM이 만들거나 대신 답하지 않는다.
-- (a)·(b)·(c) 문구의 정본은 `analysis.py`(영어, O-2)이며, `design.md`와 `analyze`가 같은 문구를 쓴다. 이 절의 표는 의미를 설명한다.
+- (a)·(b)·(c) 문구의 정본은 `analysis.py`(영어, 한국어는 `text_ko.py`, D-41)이며, `design.md`와 `analyze`가 같은 문구를 쓴다. 이 절의 표는 의미를 설명한다.
 - 같은 질문을 `design.md`의 "분석 시 확인 항목"에 미리 적어, 실험 전에 준비하게 한다.
 - `--no-input`이거나 입력을 받을 수 없으면 모든 답을 "모름"으로 기록한다.
 
@@ -1022,6 +1029,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `LLM_REASONING_EFFORT` | `none` | Chat Completions에서 tool calling을 쓰려면 필요한 값(D-34) |
 | `LLM_TIMEOUT_SECONDS` | 60 | LLM 요청 1번을 기다리는 상한(초). SDK 기본 재시도 2번은 그대로 둔다(D-36) |
 | `LLM_MAX_OUTPUT_TOKENS` | 4000 | LLM 응답 1번의 출력 토큰 상한, `max_completion_tokens`로 보낸다(D-36) |
+| `DEFAULT_LANGUAGE` | `en` | `EXPCOPILOT_LANG`이 없을 때 실험이 없는 출력의 언어(D-41) |
 
 ---
 
@@ -1031,7 +1039,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 
 - `validate_design`은 spec에 들어 있는 `plan`을 믿지 않고 입력값에서 직접 계산한다. 손으로 고친 spec에 낡은 계산 결과가 남아 있어도 잘못 판정하지 않는다.
 - `design.recompute(spec)`는 `plan`과 `validation`만 다시 계산하는 순수 함수다(시각은 바꾸지 않는다). 계획은 D002~D005 오류가 없을 때만 계산한다. D001·D006은 표본 크기와 무관하므로 계획은 계산하되 확정은 막는다.
-- 메시지는 무엇이 문제이고 어떻게 고치는지를 함께 쓴다(예: D005 목표 전환율 → "Use a smaller MDE"). 문구는 O-2 제안대로 영어다.
+- 메시지는 무엇이 문제이고 어떻게 고치는지를 함께 쓴다(예: D005 목표 전환율 → "Use a smaller MDE"). 문구는 D-41에 따라 요청 언어(영어·한국어)를 따른다.
 
 | 코드 | 심각도 | 조건 |
 |---|---|---|
@@ -1127,6 +1135,7 @@ B,14760,1640,5390,151
 | 문서 일치 | `config` | §6.8 상수 표와 `config.py`의 이름·값 비교 (`tests/test_config.py`) | 기본 |
 | 판단 구조 | `analysis` | 판단표 전수 테스트와 시나리오 테스트 (§9.5) | 기본 |
 | 리포트 표현 | `report` | 사용자 진술·확인 불가 항목 표시 규칙, 단정 표현 금지 (§9.5, §10.4) | 기본 |
+| 출력 언어 | `text`, 렌더링·CLI | 사전의 키와 자리표시자 일치, 코드의 모든 `tr()` 문장과 문구 상수가 사전에 있음(AST 검사), 한국어 golden(`design_signup_ko.md`, `report_scenario_b_ko.md`), 한국어 단정 표현 금지, 한국어 요청의 CLI 출력, `EXPCOPILOT_LANG` (D-41, `tests/test_text.py`) | 기본 |
 | Agent 도구 | `agent/tools` | §5.3 evidence 규칙(통과 예시와 우회 시도), 도구별 동작, 잘못된 호출, 순수성, 스키마 (`tests/test_agent_tools.py`) | 기본 |
 | Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 (`tests/test_design_agent.py`, 수치 거부 규칙은 `tests/test_agent_tools.py`) | 기본 |
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 (`tests/test_interpret.py`) | 기본 |
@@ -1219,7 +1228,7 @@ B,14760,1640,5390,151
 13. 재현 정보: 도구 버전, schema_version
 
 - `report.render_design(spec)`가 만든다. spec만으로 결정되는 순수 함수이며, 도구 버전도 실행 중인 버전이 아니라 spec의 `plan.computed_with`를 쓴다.
-- 사용자 텍스트의 `|`와 줄바꿈은 표가 깨지지 않게 바꾼다. 문구는 O-2 제안대로 영어다.
+- 사용자 텍스트의 `|`와 줄바꿈은 표가 깨지지 않게 바꾼다. 문구는 D-41에 따라 요청 언어(영어·한국어)를 따른다.
 - 집계형 입력용 질문 U05는 집계형 CSV(Should)를 구현할 때 추가한다.
 
 ### 10.2 `report.md`
@@ -1239,7 +1248,7 @@ B,14760,1640,5390,151
 
 구현 세부 (W3-6, `analysis_report.render_report(result, spec, *, spec_path, command)`):
 
-- 문구는 영어(O-2)다. 판단은 `analysis.DECISION_LABELS`(§6.7.3 표시 문구), 데이터 항목은 passed/failed/not run, 사용자 진술은 yes/no/don't know/not asked("Your statements (not verified by the data)" 아래), 확인 불가 항목은 "Not checked"로 쓴다.
+- 문구는 요청 언어(D-41)를 따른다. 아래는 영어 문구다. 판단은 `analysis.DECISION_LABELS`(§6.7.3 표시 문구), 데이터 항목은 passed/failed/not run, 사용자 진술은 yes/no/don't know/not asked("Your statements (not verified by the data)" 아래), 확인 불가 항목은 "Not checked"로 쓴다.
 - 통계 결과 표: 대조군·처리군(전환율, 전환 수/사용자 수), 차이와 신뢰구간(pp), 상대 개선과 신뢰구간, p-value, 결과. Guardrail 표에는 최대 악화 폭 열을 더하고, 검정할 수 없으면 `-`다. 품질 검사가 FAIL이면 숫자 없이 "Not computed"만 쓴다.
 - 요약 줄은 Primary 결과 한 줄과 `Warning:` 근거(있을 때)다.
 - golden 파일은 `tests/golden/report_scenario_b.md`(시나리오 B, 입력 경로와 도구 버전은 고정값)다.
@@ -1250,10 +1259,11 @@ B,14760,1640,5390,151
 - Python 문자열 템플릿으로 렌더링한다(Jinja 등 템플릿 엔진을 쓰지 않는다).
 - 숫자 서식은 한 곳(`report.py`)에서 정한다. 전환율은 소수 둘째 자리 %, 차이는 %p, p-value는 유효숫자 2자리(0.0001 미만은 `< 0.0001`).
 - W1-5에서 만든 형식 함수: `rate`(0.1 → `10.00%`), `points`(0.01 → `+1.00 pp`), `relative`(0.1 → `+10.0%`), `count`(14749 → `14,749`). 영어 출력(O-2 제안)이라 %p 대신 `pp`를 쓴다.
+- 한국어 출력(D-41): 차이는 `+1.00%p`, 기간은 `21일`, 수는 배정 단위가 사용자면 `14,749명`, 다른 단위면 `고객사 160`처럼 단위 이름 뒤에 숫자를 쓴다(단위마다 다른 단위 명사를 추측하지 않는다). 역할(Primary·Guardrail·Secondary)은 README.ko와 같이 영어로 쓰고, 상태값은 한국어(초안·확정, 충족·미완료·무효, 오류·경고·참고)로 쓴다.
 
 ### 10.4 표현 규칙
 
-확인하지 않은 사실을 확인한 것처럼 쓰지 않는다(D-23). 문구는 O-2에 따라 구현하되 의미는 이 규칙을 따른다.
+확인하지 않은 사실을 확인한 것처럼 쓰지 않는다(D-23). 문구는 D-41에 따라 영어·한국어로 구현하되 의미는 이 규칙을 따른다.
 
 | 대상 | 쓰는 표현 | 쓰지 않는 표현 |
 |---|---|---|
@@ -1472,7 +1482,7 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 
 | 항목 | 내용 | 범위 판단 |
 |---|---|---|
-| 한국어 리포트 | `design.md`·`report.md`를 한국어로. 지금은 대화·해석만 한국어라 문서가 섞여 보인다 | §12.5 Could(한국어 리포트 템플릿). O-2 결정을 바꾸는 일이라 사용자 확인 필요 |
+| 한국어 리포트 | `design.md`·`report.md`를 한국어로. 지금은 대화·해석만 한국어라 문서가 섞여 보인다 | §12.5 Could(한국어 리포트 템플릿). O-2를 바꿔 D-41로 정했다(P2) |
 | 탐색형 설계 대화 | 지금 대화는 숫자 세 개를 묻고 끝난다. 실제 업무 상황(예: 입점 뒤 첫 수업이 없는 공방에 전화)에서 무엇을 실험할지, 배정 단위(사용자/고객사), 대상과 시점, 무엇을 어떻게 측정할지, 표본이 충분한지, 오염·윤리 위험을 묻고 이끄는 대화가 필요하다 | 핵심 범위 "대화형 설계 Agent"의 품질 보완. 배정 단위가 사용자가 아닌 경우는 §8.2 가정과 맞춰 봐야 한다 |
 | 잠정 결론 | 계획대로 진행되지 못해도(부득이한 조기 중단 등) 중간 데이터가 무엇을 가리키는지 잠정 결론을 보여 달라. 지금은 수치는 "참고용"으로 보이지만 요약이 판단 보류만 강조한다 | 판단은 `HOLD` 그대로 두고 표현만 더하는 방향이면 원칙(CLAUDE.md 규칙 5, §10.4) 안이다. 문구 규칙을 먼저 정해야 한다 |
 | 차별점 | 구독형 Claude·ChatGPT와 대화하는 것보다 나은 점이 약하게 느껴진다 | 탐색형 설계 대화가 핵심. 계산·데이터 검사·사전 확정·재현성은 이미 차별점이다 |
@@ -1489,6 +1499,19 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
   - **구현:** `models.ExperimentContext`와 spec의 `context`·`measurement_window`·`risks`, 단위 이름 `randomization_unit`(D-38, D-40), D016·D017 경고, `update_experiment`의 새 인자, 단계별 인터뷰 프롬프트(D-39). 설계서·리포트·CLI 확인 화면의 수 표현은 `report.units`로 단위를 따르고, 확인 항목 문구는 "user id" 대신 "id"로 바꿨다. 종료 기준에 측정 기간 대기를 덧붙이고, CLI 확인 화면에 결정·단위·측정 기간·위험을 보인다. 해석 payload에도 새 항목을 넣었다.
   - **실제 모델 확인(`gpt-6-luna`, 대본 사용자):** 공방 전화 시나리오는 6번 모두 확정까지 갔다(6~8턴). 결정 → 개입·비교군 → 대상·시점·공방 단위 → 측정·가드레일 → 실현 가능성(그룹당 160곳, 161일) → 위험 → 요약 순서였다. 대화를 보며 네 가지를 고쳤다. (1) 모델이 사용자가 말하지 않은 측정 기간을 써 넣어 자유 텍스트 숫자 검사(§5.3)를 더했다. (2) 모집 기간과 측정 기간을 더해 말해서, 둘을 따로 말하고 더하지 않게 했다. (3) 요약과 확정 단계를 한 번에 진행하고 터미널 확인을 동의로 보게 했다. (4) 0/1로 셀 수 있는 가드레일을 검정 불가로 분류해서 binary로 하게 했다. 회원가입 시나리오는 대본이 처치(버튼을 어떻게 바꾸는지)를 말하지 않자 모델이 끝까지 물었다. 의도한 동작이라 대본을 실제 사용자처럼 고쳤고, 고친 대본으로는 2번 모두 확정까지 갔다(4~5턴).
   - **테스트:** 도구(새 항목, 단위, 숫자 검사 3개), `design.md`(단위, 빈 항목 경고), `report.md`(단위), 실제 LLM 공방 전화 시나리오(`tests/test_design_live.py`). golden 2개와 예제를 다시 만들어 검토했다. README 두 개에 단계별 인터뷰와 배정 단위(`--user-col`로 다른 ID 컬럼)를 반영했다.
+
+**P2 한국어 출력 (완료, 2026-11-07).** 결정은 D-41.
+
+- 언어: 요청 원문에 한글이 있으면 한국어. 실험이 없는 출력은 `EXPCOPILOT_LANG`.
+- 범위: 문서 세 개(`design.md`·`report.md`·`conversation.md`), JSON에 코드가 쓰는 문장, 터미널 출력 전체(도움말 포함). Typer·Click 틀 문구와 외부 오류 원문은 영어.
+- 방식: `text.tr`와 `text_ko.KO`. 영어 출력은 바이트 단위로 그대로다(영어 golden과 예제가 바뀌지 않는다).
+- 확인: 사전 완전성 검사, 한국어 golden 2개, 한국어 단정 표현 검사, 한국어 CLI 경로.
+- 진행 메모:
+  - **구현:** `text.py`(`language`, `tr`, `translator`, `unit_name`)와 `text_ko.py`(문장 약 360개), `config.env_language`·`DEFAULT_LANGUAGE`. 렌더링·검증·분석·데이터 검사·CLI·대화 기록·`/show` 요약·해석 경고·LLM 오류가 모두 `tr`을 거친다. 영어는 그대로라 영어 golden과 예제는 바뀌지 않았다(설계서 golden은 테스트 fixture의 요청을 영어로 바꾼 한 줄만 바뀜). LLM 오류는 `LLMError(template, **values)`로 바꿔 터미널에서 번역한다. 문서에 쓰는 수는 한국어에서 `14,749명`·`고객사 14,749`·`+1.00%p`·`21일`이고, 값 뒤에 붙는 조사(이/가, 을/를, 은/는)는 피했다(테스트로 막음). `cli.py`가 554줄이 되어 `sample-size`를 `cli_sample_size.py`로 옮겼다(276줄). 도움말 순서를 지키려고 `cli.py`에서 `validate`보다 먼저 import한다.
+  - **결정하며 정한 것:** 실험이 있는 출력은 `EXPCOPILOT_LANG`를 보지 않는다(같은 spec이면 같은 문서). 테스트 공통 fixture `spec_data`는 요청을 영어로 바꾸고, 한국어 fixture `spec_data_ko`(같은 설계를 한국어로)를 더했다. 해석 실제 LLM 테스트(`tests/test_interpret_live.py`)는 한국어 fixture를 쓴다. `analyze` 질문에 한국어 답(`예`·`네`·`아니요`·`아니오`·`모름`)도 받는다.
+  - **테스트:** `tests/test_text.py`(AST로 찾은 모든 `tr` 문장과 문구 상수·모델 값·LLM 오류가 사전에 있고 쓰는 값만 쓰는지, 안 쓰는 사전 항목이 없는지, 조사, 언어 감지, `EXPCOPILOT_LANG`), 한국어 golden 2개(`design_signup_ko.md`, `report_scenario_b_ko.md`)와 섹션 순서·영어 템플릿 잔여·단정 표현·사용자 진술 표시(시나리오 8개), `tests/test_cli_korean.py`(`validate`·`analyze`·품질 실패·미확정 spec·`sample-size`·도움말을 새 프로세스로·언어 우선순위). 한국어 요청을 쓰던 CLI·E2E 테스트는 한국어 출력을 확인하게 바꿨다.
+  - **실제 모델 확인(`gpt-6-luna`):** 판단 표시 문구가 한국어로 들어간 해석 payload로 `tests/test_interpret_live.py` 3개 시나리오(출시 검토 후보, 중간 관측 보류, 개선 근거 없음)가 모두 검사를 통과했고, 해석은 한국어였다.
+  - **대화 예시 (사용자 요청):** 지어낸 사례(클래스 플랫폼에 입점하고 열흘이 지나도 첫 수업이 없는 공방에 전화)로 `examples/studio_call/`에 실제 `design` 실행 1회(`gpt-6-luna`)의 `conversation.md`·`spec.json`·`design.md`를 넣었다. 사용자 쪽은 사례의 사실 목록을 가진 다른 모델이 묻는 말에만 답했다(미리 쓴 답으로 한 첫 시도는 질문과 답이 어긋나 버렸다). 수치(성공률 30%, 하루 2곳, 15%p)도 지어냈다. 6턴에 확정, 공방 단위, 그룹당 160곳, 161일(D009 경고). 모델 출력이라 다시 만들거나 테스트로 비교하지 않는다. 보면서 찾은 점: 모델이 요약을 대화로 쓰지 않고 바로 확정 단계로 가서, 사용자가 확인한 요약은 터미널에만 보이고 `conversation.md`에는 남지 않는다(후속 후보).
 
 ---
 
@@ -1615,4 +1638,5 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-07 | P2 한국어 출력 완료. D-41(O-2 변경), §2 `text.py`·`text_ko.py`·`cli_sample_size.py`, §4.2 한국어 답, §4.3 `EXPCOPILOT_LANG`, §6.8 `DEFAULT_LANGUAGE`, §9.1 출력 언어 테스트, §10 한국어 서식 |
 | 2026-11-07 | P1 탐색형 설계 대화 완료. 기준 문서 1.2(배정 단위) 반영, D-38~D-40, §3.2 모델, §5.3 자유 텍스트 숫자 검사, §5.4 단계별 인터뷰, §6.3 종료 기준, §7 D016·D017, §10.1 설계서 구성 |
