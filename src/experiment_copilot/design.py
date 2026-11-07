@@ -34,9 +34,35 @@ def recompute(spec: ExperimentSpec) -> ExperimentSpec:
 
 
 def validate_design(spec: ExperimentSpec) -> list[ValidationIssue]:
-    """Deterministic design checks D001-D015 (§7)."""
+    """Deterministic design checks D001-D017 (§7)."""
     issues = [*_variant_issues(spec), *_metric_issues(spec), *_input_issues(spec)]
     issues += _plan_issues(spec, _plan(spec))
+    return issues + _context_issues(spec)
+
+
+def _context_issues(spec: ExperimentSpec) -> list[ValidationIssue]:
+    """Warnings for what the design does not yet say (D-40); they never block confirming."""
+    issues = []
+    if spec.context is None or not spec.context.decision.strip():
+        issues.append(
+            _issue(
+                "D016",
+                "warning",
+                "The decision this experiment informs is not written: say what you will decide "
+                "from the result.",
+                "context.decision",
+            )
+        )
+    if not (spec.measurement_window or "").strip():
+        issues.append(
+            _issue(
+                "D017",
+                "warning",
+                "The measurement window is not written: say how long each "
+                f"{spec.randomization_unit}'s outcome is counted after assignment.",
+                "measurement_window",
+            )
+        )
     return issues
 
 
@@ -279,17 +305,24 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
 
     groups = (
         f"{report.count(size.n_control)} control and {report.count(size.n_treatment)} "
-        "treatment users"
+        f"treatment {report.units(spec)}"
+    )
+    # Outcomes keep arriving for the measurement window after the last unit enters (D-40).
+    wait = (
+        f" Wait until the measurement window ({spec.measurement_window}) has passed for the "
+        f"last {spec.randomization_unit} that entered."
+        if (spec.measurement_window or "").strip()
+        else ""
     )
     if days is None:
         stopping_rule = (
-            f"Analyze once, after both groups reach the planned sample ({groups}). "
+            f"Analyze once, after both groups reach the planned sample ({groups}).{wait} "
             "Do not draw conclusions from interim results."
         )
     else:
         stopping_rule = (
             f"Analyze once, after both groups reach the planned sample ({groups}) and "
-            f"{days.recommended_days} days have passed. "
+            f"{days.recommended_days} days have passed.{wait} "
             "Do not draw conclusions from interim results."
         )
     assumptions = list(stats.SAMPLE_SIZE_ASSUMPTIONS)

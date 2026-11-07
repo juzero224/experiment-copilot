@@ -17,6 +17,7 @@ from experiment_copilot.report import (
     rate,
     relative,
     timestamp,
+    units,
 )
 
 # §10.4: user statements are never shown as checked; results headings follow §6.7.1.
@@ -74,15 +75,20 @@ def render_report(
         "## Experiment",
         "",
     ]
+    if spec.context is not None and spec.context.decision:
+        lines.append(f"- **Decision this experiment informs:** {spec.context.decision}")
     if spec.hypothesis is not None:
         lines.append(f"- **Change:** {spec.hypothesis.change}")
     lines += [f"- **Variant `{v.key}` ({v.role}):** {v.description}" for v in spec.variants]
+    lines.append(f"- **Randomization unit:** {spec.randomization_unit}")
+    if spec.measurement_window:
+        lines.append(f"- **Measurement window:** {spec.measurement_window}")
     plan = spec.plan
     if plan is not None:
         days = f"; {plan.recommended_days} days recommended" if plan.recommended_days else ""
         lines += [
             f"- **Planned sample:** {count(plan.n_control)} control and "
-            f"{count(plan.n_treatment)} treatment users{days}",
+            f"{count(plan.n_treatment)} treatment {units(spec)}{days}",
             f"- **Stopping rule:** {plan.stopping_rule}",
         ]
 
@@ -138,7 +144,7 @@ def render_report(
         "- Fixed sample: only the analysis after both groups reach the planned sample and "
         "the planned duration has passed supports a decision. Earlier results are for "
         "reference only.",
-        "- Users are assumed independent and randomly assigned.",
+        f"- {units(spec).capitalize()} are assumed independent and randomly assigned.",
     ]
     if result.interpretation is not None:
         note = result.interpretation
@@ -200,7 +206,7 @@ def _results(result: AnalysisResult, spec: ExperimentSpec) -> list[str]:
         observed = ", ".join(f"`{cell(k)}` {count(v)}" for k, v in srm.observed.items())
         verdict = "mismatch" if srm.detected else "no mismatch"
         lines += [
-            f"Users: {observed}. Sample ratio check: χ² = {srm.chi2:.3g}, "
+            f"Group sizes ({units(spec)}): {observed}. Sample ratio check: χ² = {srm.chi2:.3g}, "
             f"{p_phrase(srm.p_value)} ({verdict}).",
             "",
         ]

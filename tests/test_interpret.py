@@ -147,9 +147,13 @@ def test_the_payload_has_aggregates_and_design_text_only(analyzed):
 
     assert set(sent) == {
         "request",
+        "context",
         "hypothesis",
         "variants",
+        "randomization_unit",
         "metrics",
+        "measurement_window",
+        "risks",
         "planned",
         "srm",
         "results",

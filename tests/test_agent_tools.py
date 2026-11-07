@@ -6,12 +6,17 @@ import json
 import pytest
 
 from experiment_copilot.agent.tools import TOOL_SCHEMAS, evidence_problem, execute
+from experiment_copilot.design import validate_design
 from experiment_copilot.models import ExperimentSpec, Source
 
 SIGNUP_MESSAGES = [
     "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?",
     "지금 가입 전환율은 10% 정도고, 가입 페이지에 새로 들어오는 사람은 하루 2,000명쯤이야.",
     "상대 10% 개선으로 하자.",
+]
+STUDIO_MESSAGES = [
+    "수업이 없는 공방에 전화하는 실험을 하고 싶어. 하루 2,000곳은 아니고 몇 곳 정도야.",
+    "성공은 배정 후 30일 안에 첫 수업을 올렸는지로 보면 돼.",
 ]
 
 
@@ -161,6 +166,104 @@ def test_update_experiment_changes_only_the_given_fields(spec_data):
     assert outcome.spec.hypothesis.population == spec.hypothesis.population
     assert outcome.spec.variants == spec.variants
     assert outcome.result["applied"] == ["title", "hypothesis"]
+
+
+def test_update_experiment_records_the_discovery_items(spec_data):
+    """D-38, D-40: context, unit, measurement window and risks."""
+    for name in ("context", "measurement_window"):
+        spec_data.pop(name)
+    spec = ExperimentSpec.model_validate(spec_data)
+    assert {"D016", "D017"} <= {issue.code for issue in validate_design(spec)}
+
+    outcome = run(
+        spec,
+        "update_experiment",
+        STUDIO_MESSAGES,
+        context={"decision": "전화 프로그램을 확대할지"},
+        randomization_unit=" 고객사 ",
+        measurement_window="배정 후 30일",
+        risks=["입점 담당자가 대조군에도 전화할 수 있음: 대조군 목록을 주지 않는다"],
+    )
+
+    assert outcome.spec.context.decision == "전화 프로그램을 확대할지"
+    assert outcome.spec.context.situation == ""
+    assert outcome.spec.randomization_unit == "고객사"
+    assert outcome.spec.measurement_window == "배정 후 30일"
+    assert len(outcome.spec.risks) == 1
+    assert outcome.result["applied"] == [
+        "context",
+        "randomization_unit",
+        "measurement_window",
+        "risks",
+    ]
+    assert not {"D016", "D017"} & {issue["code"] for issue in outcome.result["issues"]}
+
+
+def test_free_text_cannot_carry_numbers_the_user_never_said(spec_data):
+    """CLAUDE.md rule 2: a model-chosen window ("7 days") is rejected, the rest applies."""
+    spec = ExperimentSpec.model_validate(spec_data)
+
+    outcome = run(
+        spec,
+        "update_experiment",
+        title="Kept",
+        measurement_window="가입 페이지 첫 방문 후 7일",
+        hypothesis={"expected_effect": "가입률이 10%에서 11%로 오른다"},
+        risks=["주 3회 점검한다"],
+    )
+
+    rejected = {item["field"]: item["reason"] for item in outcome.result["rejected"]}
+    assert set(rejected) == {"measurement_window", "hypothesis", "risks"}
+    assert "7" in rejected["measurement_window"] and "11" in rejected["hypothesis"]
+    assert outcome.spec.title == "Kept"
+    assert outcome.spec.measurement_window == spec.measurement_window
+    assert outcome.spec.hypothesis == spec.hypothesis
+    assert outcome.result["ok"] is False
+
+
+def test_numbers_the_user_said_are_allowed_in_any_form(spec_data):
+    spec = ExperimentSpec.model_validate(spec_data)
+
+    outcome = run(
+        spec,
+        "update_experiment",
+        STUDIO_MESSAGES,
+        measurement_window="배정 후 ３０일",  # full-width digits
+        context={"situation": "하루 2,000곳 중 일부가 미개설", "decision": "error_v2 지표로 판단"},
+    )
+
+    assert outcome.result["rejected"] == []
+    assert outcome.spec.measurement_window == "배정 후 ３０일"
+
+
+def test_metric_definitions_cannot_carry_unsaid_numbers(spec_data):
+    spec = ExperimentSpec.model_validate(spec_data)
+    metrics = [dict(m) for m in spec_data["metrics"]]
+    metrics[0]["definition"] = "가입 페이지 방문 후 7일 안에 가입한 비율"
+
+    outcome = run(spec, "set_metrics", metrics=metrics)
+
+    assert outcome.result["rejected"][0]["field"] == "metrics"
+    assert outcome.spec.metrics == spec.metrics
+
+
+def test_a_partial_context_keeps_the_other_field(spec_data):
+    spec = ExperimentSpec.model_validate(spec_data)
+
+    outcome = run(spec, "update_experiment", context={"situation": "새 상황"})
+
+    assert outcome.spec.context.situation == "새 상황"
+    assert outcome.spec.context.decision == spec.context.decision
+
+
+def test_an_empty_unit_name_is_rejected(spec_data):
+    spec = ExperimentSpec.model_validate(spec_data)
+
+    outcome = run(spec, "update_experiment", randomization_unit="  ", title="Kept")
+
+    assert outcome.spec.randomization_unit == "user"
+    assert outcome.spec.title == "Kept"
+    assert outcome.result["rejected"][0]["field"] == "randomization_unit"
 
 
 def test_partial_hypothesis_on_an_empty_spec_leaves_the_rest_blank(spec_data):

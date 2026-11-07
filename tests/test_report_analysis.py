@@ -126,6 +126,18 @@ def test_a_sample_ratio_mismatch_shows_p_below_the_floor(tmp_path, spec_data):
     assert "p < 0.0001 (mismatch)" in rendered
 
 
+def test_a_named_unit_is_used_in_the_report(tmp_path, spec_data):
+    """D-38: an account-level experiment reports accounts and asks about them."""
+    spec_data["randomization_unit"] = "고객사"
+
+    _, rendered = report_for(tmp_path, spec_data, "launch_candidate")
+
+    assert "14,749 control and 14,749 treatment 고객사" in rendered
+    assert "Group sizes (고객사): `A` 14,800" in rendered
+    assert "one value per 고객사)? | yes |" in rendered
+    assert "- **Randomization unit:** 고객사" in rendered
+
+
 @pytest.mark.parametrize(
     ("name", "heading"),
     [
@@ -161,7 +173,7 @@ def test_a_quality_failure_reports_no_numbers(tmp_path, spec_data):
     _, rendered = report_for(tmp_path, spec_data, "quality_fail")
 
     assert "Not computed: a data quality check failed." in rendered
-    assert "| Q06 | No user id appears in both groups. 1 user id appears in both" in rendered
+    assert "| Q06 | No id appears in both groups. 1 id appears in both" in rendered
     assert "A000001" not in rendered
     assert "not computed (a data quality check failed)" in rendered
 

@@ -14,6 +14,11 @@ def spec_data() -> dict:
         "created_at": "2026-10-24T09:00:00+00:00",
         "updated_at": "2026-10-24T09:00:00+00:00",
         "request": "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?",
+        "context": {
+            "situation": "The signup button has not changed in years",
+            "decision": "Whether to replace the signup button with the new design",
+        },
+        "measurement_window": "Signup within the same visit",
         "hypothesis": {
             "change": "New signup button design",
             "population": "Users who visit the signup page",

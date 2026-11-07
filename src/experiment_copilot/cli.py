@@ -11,6 +11,7 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from experiment_copilot import __version__, config, design, report, stats, storage
 from experiment_copilot.agent.client import OpenAIClient
@@ -368,14 +369,15 @@ def _result_table(
     required_days: int | None,
     recommended_days: int | None,
     missing_days_note: str,
+    units: str = "users",
 ) -> Table:
     table = Table(title="Result", title_justify="left")
     table.add_column("Item")
     table.add_column("Value", justify="right")
     table.add_column("Note")
-    table.add_row("Control group", f"{report.count(size.n_control)} users", "")
-    table.add_row("Treatment group", f"{report.count(size.n_treatment)} users", "")
-    table.add_row("Total", f"{report.count(size.n_total)} users", "")
+    table.add_row("Control group", f"{report.count(size.n_control)} {units}", "")
+    table.add_row("Treatment group", f"{report.count(size.n_treatment)} {units}", "")
+    table.add_row("Total", f"{report.count(size.n_total)} {units}", "")
     if required_days is None:
         table.add_row("Duration", "-", missing_days_note)
     else:
@@ -390,6 +392,14 @@ def _result_table(
 
 def _print_design(console: Console, spec: ExperimentSpec) -> None:
     console.print(f"{spec.title} ({spec.id}), status: {spec.status}")
+    # What the user is agreeing to beyond the numbers (D-40), shown as written in the spec.
+    if spec.context is not None and spec.context.decision:
+        console.print(Text(f"Decision: {spec.context.decision}"))
+    console.print(Text(f"Randomization unit: {spec.randomization_unit}"))
+    if spec.measurement_window:
+        console.print(Text(f"Measurement window: {spec.measurement_window}"))
+    for risk in spec.risks:
+        console.print(Text(f"Risk: {risk}"))
     plan = spec.plan
     if plan is None:
         console.print("Plan: not computed until the errors below are fixed.")
@@ -400,6 +410,7 @@ def _print_design(console: Console, spec: ExperimentSpec) -> None:
                 plan.required_days,
                 plan.recommended_days,
                 "set inputs.daily_eligible_users to estimate the duration",
+                report.units(spec),
             )
         )
         console.print(f"Stopping rule: {plan.stopping_rule}")

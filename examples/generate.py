@@ -33,6 +33,15 @@ SPEC = {
     "updated_at": "2026-11-07T00:00:00+00:00",
     "confirmed_at": "2026-11-07T00:00:00+00:00",
     "request": "Will a new signup button design raise the signup rate?",
+    "context": {
+        "situation": "About 10% of visitors to the signup page complete signup",
+        "decision": "Whether to replace the signup button with the new design",
+    },
+    "measurement_window": "Signup within 7 days of the first view of the signup page",
+    "risks": [
+        "Returning visitors could see both buttons; assignment is stored per visitor",
+        "A release during the test could change the page; no other signup changes ship",
+    ],
     "hypothesis": {
         "change": "Replace the signup button with the new design",
         "population": "Visitors who reach the signup page",

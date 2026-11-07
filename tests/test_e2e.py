@@ -35,8 +35,10 @@ def design_replies(spec_data):
                 {
                     "title": "Signup button redesign",
                     "slug": "signup-cta",
+                    "context": spec_data["context"],
                     "hypothesis": spec_data["hypothesis"],
                     "variants": spec_data["variants"],
+                    "measurement_window": spec_data["measurement_window"],
                 },
             ),
             ("set_metrics", {"metrics": spec_data["metrics"]}),

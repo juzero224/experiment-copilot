@@ -151,7 +151,7 @@ def test_true_false_in_any_case_are_binary(tmp_path, spec_data):
 def test_q05_repeated_users_in_a_group_look_like_event_data(tmp_path, spec_data):
     quality = quality_of(tmp_path, spec_data, extra_rows=["A000001,A,1,0", "A000002,A,0,0"])
 
-    assert quality.failures["Q05"].startswith("2 user ids appear more than once")
+    assert quality.failures["Q05"].startswith("2 ids appear more than once")
     assert "event-level" in quality.failures["Q05"]
 
 
@@ -160,7 +160,7 @@ def test_q06_cross_assigned_users_fail_and_ids_stay_out_of_the_message(tmp_path,
     quality = quality_of(tmp_path, spec_data, extra_rows=rows)
 
     message = quality.failures["Q06"]
-    assert message.startswith("7 user ids appear in both groups. They are not removed")
+    assert message.startswith("7 ids appear in both groups. They are not removed")
     assert "A000000" not in message
     assert quality.cross_assigned_examples == tuple(
         f"A{i:06d}" for i in range(config.EXAMPLE_VALUES_SHOWN)
@@ -170,7 +170,7 @@ def test_q06_cross_assigned_users_fail_and_ids_stay_out_of_the_message(tmp_path,
 def test_q07_a_group_without_users(tmp_path, spec_data):
     quality = quality_of(tmp_path, spec_data, groups={"A": (30, 12, 3)})
 
-    assert quality.failures["Q07"] == "No users in group B."
+    assert quality.failures["Q07"] == "No rows in group B."
 
 
 def test_group_counts_need_data_that_passed(tmp_path, spec_data):

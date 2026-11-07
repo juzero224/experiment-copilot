@@ -128,7 +128,7 @@ def check_quality(
 
     empty = [key for key, users in zip(keys, groups, strict=True) if not users]
     if empty:
-        failures["Q07"] = f"No users in group {', '.join(empty)}."
+        failures["Q07"] = f"No rows in group {', '.join(empty)}."
 
     return Quality(user_col, variant_col, failures, (), tuple(both[: config.EXAMPLE_VALUES_SHOWN]))
 
@@ -174,7 +174,7 @@ def _decode(raw: bytes, encoding: str | None) -> tuple[str, str, tuple[str, ...]
 
 
 def _users(n: int) -> str:
-    return "1 user id appears" if n == 1 else f"{n} user ids appear"
+    return "1 id appears" if n == 1 else f"{n} ids appear"
 
 
 def _examples(values: list[str]) -> str:

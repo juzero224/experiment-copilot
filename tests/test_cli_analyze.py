@@ -115,7 +115,7 @@ def test_a_quality_failure_asks_nothing_and_shows_ids_only_in_the_terminal(tmp_p
 
     assert result.exit_code == 0, out
     assert "[y/n/?]" not in out
-    assert "Q06 1 user id appears in both groups" in out
+    assert "Q06 1 id appears in both groups" in out
     assert "(shown here only, not saved): A000001" in out
     analysis, report_md = saved(spec_path)
     assert analysis["decision"]["code"] == "HOLD"

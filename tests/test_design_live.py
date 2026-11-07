@@ -21,13 +21,40 @@ pytestmark = [
 ]
 
 REQUEST = "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?"
-# A user who knows the numbers but not the statistics, and agrees with the proposals. The
-# second answer settles whether the daily count is unique users, which a careful model asks.
+# A user who knows the product and the numbers but not the statistics, answering the
+# interview roughly in its order (D-39) and agreeing with the proposals.
 ANSWERS = [
+    "버튼 색을 회색에서 파란색으로, 문구를 '무료로 시작하기'로 바꿔. 새 버튼으로 교체할지 "
+    "정하려고 해. 대조군은 지금 버튼 그대로야.",
+    "가입 페이지에 처음 들어올 때 사용자별로 반반 무작위로 나눠. 가입은 그 방문 안에 "
+    "완료했는지로 보고, 사용자별 0/1로 뽑을 수 있어. 가입 과정 오류는 늘면 안 돼.",
     "가입 페이지에 들어온 사람 중 가입을 완료하는 비율은 지금 10% 정도야. "
     "가입 페이지에 새로 들어오는 사람은 하루 2,000명쯤이고, 상대 10% 개선을 감지하고 싶어.",
     "맞아, 하루 2,000명은 가입 페이지에 처음 들어오는 중복 없는 사용자 수야.",
-    *["응, 좋아. 그대로 진행해줘."] * 3,
+    "실험하는 동안 가입 페이지의 다른 변경은 배포하지 않을게.",
+    *["응, 좋아. 그대로 진행해줘."] * 6,
+]
+
+STUDIO_REQUEST = (
+    "클래스 플랫폼에 입점하고 열흘이 지나도 첫 수업을 올리지 않은 공방에 전화를 "
+    "돌리려고 해. 실험으로 효과를 확인하자는 의견이 나왔는데, 어떤 실험을 해야 할지 모르겠어."
+)
+# One answer per interview stage (D-39), in the order the prompt asks for them.
+STUDIO_ANSWERS = [
+    "입점하고 열흘이 지나도 첫 수업을 안 올린 공방이 꽤 있어. "
+    "전화 안내를 모든 신규 공방으로 확대할지 정하고 싶어.",
+    "입점 담당자가 입점 11일째에 한 번 전화해서 첫 수업 등록을 도와줘. "
+    "대조군은 지금처럼 안내 메일만 받아.",
+    "입점 후 10일 시점에 첫 수업이 없는 공방이 대상이야. "
+    "공방 단위로 나누고, 그날 시스템이 무작위로 반반 나눠.",
+    "성공은 배정 후 30일 안에 첫 수업을 올리고 예약을 1건 이상 받은 것으로 "
+    "보면 돼. 공방별로 0/1로 뽑을 수 있어. 입점 취소 요청은 늘면 안 돼.",
+    "지금 그런 공방 중 30일 안에 성공하는 비율은 30% 정도야. 대상 공방은 하루 2곳 정도 "
+    "생기고, 절대 15%p 개선이면 의미 있다고 봐.",
+    "기간이 길어도 괜찮아. 그대로 가자.",
+    "입점 담당자가 대조군 공방에도 전화할 수 있어서, 대조군 목록은 담당자에게 주지 않을게.",
+    "응, 요약 맞아. 확정해줘.",
+    *["응, 좋아."] * 4,
 ]
 # A letter that is neither Hangul nor ASCII: the reply drifted into another language.
 FOREIGN_LETTER = re.compile(r"[^\W\d_a-zA-Z가-힣ㄱ-ㅎㅏ-ㅣ]")
@@ -48,9 +75,10 @@ class LoggingClient:
         return reply
 
 
-def test_signup_scenario_reaches_a_confirmed_design():
-    answers = list(ANSWERS)
-    confirmed, said = [], []
+def converse(request, scripted_answers):
+    """Run the design loop with the real model and a scripted user; return (result, said)."""
+    answers = list(scripted_answers)
+    said = []
 
     def say(text):
         said.append(text)
@@ -62,10 +90,6 @@ def test_signup_scenario_reaches_a_confirmed_design():
         print(f"You > {answers[0]}")
         return answers.pop(0)
 
-    def confirm(spec):
-        confirmed.append(spec)
-        return None
-
     now = datetime.now(UTC)
     spec = recompute(
         ExperimentSpec(
@@ -73,13 +97,17 @@ def test_signup_scenario_reaches_a_confirmed_design():
             title="Untitled experiment",
             created_at=now,
             updated_at=now,
-            request=REQUEST,
+            request=request,
         )
     )
-    session = Session(ask=ask, say=say, confirm=confirm, save=lambda s: s)
+    session = Session(ask=ask, say=say, confirm=lambda spec: None, save=lambda s: s)
 
-    print(f"You > {REQUEST}")
-    result = run(LoggingClient(), spec, REQUEST, session)
+    print(f"You > {request}")
+    return run(LoggingClient(), spec, request, session), said
+
+
+def test_signup_scenario_reaches_a_confirmed_design():
+    result, said = converse(REQUEST, ANSWERS)
 
     assert result.ended == "confirmed"
     assert said and not [text for text in said if FOREIGN_LETTER.search(text)]
@@ -97,3 +125,22 @@ def test_signup_scenario_reaches_a_confirmed_design():
     assert any(m.role == "guardrail" for m in design.metrics)
     assert len(design.variants) == 2
     assert not design.id.endswith("-experiment")  # the model proposed a slug
+
+
+def test_studio_call_experiment_is_designed_through_an_interview():
+    """D-39: a user who does not know what to test is led to an account-level design."""
+    result, said = converse(STUDIO_REQUEST, STUDIO_ANSWERS)
+
+    assert result.ended == "confirmed"
+    assert len(said) >= 5  # an interview, not one question
+    assert said and not [text for text in said if FOREIGN_LETTER.search(text)]
+    design = result.spec
+    assert "공방" in design.randomization_unit
+    assert design.context and design.context.decision
+    assert design.measurement_window and design.risks
+    inputs = design.inputs
+    assert (inputs.baseline_rate.value, inputs.daily_eligible_users.value) == (0.30, 2)
+    assert (inputs.mde.value, inputs.mde_type.value) == (0.15, "absolute")
+    assert design.plan.n_control == 160
+    assert any(m.role == "guardrail" for m in design.metrics)
+    assert not {"D016", "D017"} & {issue.code for issue in design.validation}

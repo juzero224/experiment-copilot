@@ -20,8 +20,11 @@ CONFIRMED = datetime(2026, 10, 24, 11, 30, tzinfo=UTC)
 SECTIONS = [
     "# Experiment design: ",
     "## Request",
+    "## Context",
     "## Hypothesis",
     "## Variants",
+    "- **Randomization unit:**",
+    "- **Measurement window:**",
     "## Metrics",
     "## Design inputs",
     "## Sample size and duration",
@@ -31,6 +34,7 @@ SECTIONS = [
     "### Questions you will be asked",
     "### Not checked in v0.1",
     "## Validation",
+    "## Risks and how they are handled",
     "## Open questions",
     "## Assumptions",
     "## Reproducibility",
@@ -107,6 +111,32 @@ def test_user_text_cannot_break_a_table(spec_data):
     rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data)))
 
     assert "| `A` | control | Old \\| grey button |" in rendered
+
+
+def test_a_named_unit_is_used_for_counts_and_questions(spec_data):
+    """D-38: an experiment on customer accounts counts accounts, not users."""
+    spec_data |= {
+        "randomization_unit": "고객사",
+        "risks": ["입점 담당자가 대조군에도 전화할 수 있음: 대조군 목록을 주지 않는다"],
+    }
+
+    rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data)))
+
+    assert "| Control group | 14,749 고객사 |" in rendered
+    assert "- **Randomization unit:** 고객사 (" in rendered
+    assert "one value per 고객사)?" in rendered
+    assert "- 입점 담당자가 대조군에도 전화할 수 있음" in rendered
+
+
+def test_missing_context_and_window_are_shown_and_warned(spec_data):
+    for name in ("context", "measurement_window"):
+        spec_data.pop(name)
+
+    rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data)))
+
+    assert "## Context\n\nNot written yet." in rendered
+    assert "- **Measurement window:** not written yet" in rendered
+    assert "| D016 | warning |" in rendered and "| D017 | warning |" in rendered
 
 
 def test_rendering_is_deterministic(spec_data):

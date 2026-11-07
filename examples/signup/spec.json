@@ -7,6 +7,10 @@
   "updated_at": "2026-11-07T00:00:00Z",
   "confirmed_at": "2026-11-07T00:00:00Z",
   "request": "Will a new signup button design raise the signup rate?",
+  "context": {
+    "situation": "About 10% of visitors to the signup page complete signup",
+    "decision": "Whether to replace the signup button with the new design"
+  },
   "hypothesis": {
     "change": "Replace the signup button with the new design",
     "population": "Visitors who reach the signup page",
@@ -48,6 +52,7 @@
       "note": null
     }
   ],
+  "measurement_window": "Signup within 7 days of the first view of the signup page",
   "inputs": {
     "baseline_rate": {
       "value": 0.1,
@@ -101,7 +106,7 @@
     "n_total": 7678,
     "required_days": 8,
     "recommended_days": 14,
-    "stopping_rule": "Analyze once, after both groups reach the planned sample (3,839 control and 3,839 treatment users) and 14 days have passed. Do not draw conclusions from interim results.",
+    "stopping_rule": "Analyze once, after both groups reach the planned sample (3,839 control and 3,839 treatment users) and 14 days have passed. Wait until the measurement window (Signup within 7 days of the first view of the signup page) has passed for the last user that entered. Do not draw conclusions from interim results.",
     "assumptions": [
       "Users are independent and randomly assigned.",
       "The normal approximation to the binomial holds.",
@@ -111,6 +116,10 @@
     "computed_with": "experiment-copilot 0.1.0"
   },
   "validation": [],
+  "risks": [
+    "Returning visitors could see both buttons; assignment is stored per visitor",
+    "A release during the test could change the page; no other signup changes ship"
+  ],
   "open_questions": [],
   "assumptions": []
 }

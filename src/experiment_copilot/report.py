@@ -44,6 +44,11 @@ def p_phrase(value: float) -> str:
     return f"p {text}" if text.startswith("<") else f"p = {text}"
 
 
+def units(spec: ExperimentSpec) -> str:
+    """The word for counted units: 'users' by default, else the unit as named (D-38)."""
+    return "users" if spec.randomization_unit == "user" else spec.randomization_unit
+
+
 def render_design(spec: ExperimentSpec) -> str:
     """design.md for a recomputed spec (§10.1)."""
     plan, inputs = spec.plan, spec.inputs
@@ -63,9 +68,17 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         *_quote(spec.request),
         "",
-        "## Hypothesis",
+        "## Context",
         "",
     ]
+    if spec.context is None:
+        lines.append("Not written yet.")
+    else:
+        lines += [
+            f"- **Situation:** {spec.context.situation or 'not written yet'}",
+            f"- **Decision this experiment informs:** {spec.context.decision or 'not written yet'}",
+        ]
+    lines += ["", "## Hypothesis", ""]
 
     hypothesis = spec.hypothesis
     if hypothesis is None:
@@ -82,6 +95,12 @@ def render_design(spec: ExperimentSpec) -> str:
 
     lines += ["", "## Variants", "", "| Key | Role | Description |", "|---|---|---|"]
     lines += [f"| `{cell(v.key)}` | {v.role} | {cell(v.description)} |" for v in spec.variants]
+    lines += [
+        "",
+        f"- **Randomization unit:** {spec.randomization_unit} (each one is randomly assigned, "
+        "and the results have one row per unit)",
+        f"- **Measurement window:** {spec.measurement_window or 'not written yet'}",
+    ]
 
     lines += [
         "",
@@ -138,9 +157,9 @@ def render_design(spec: ExperimentSpec) -> str:
             "|---|---|",
             f"| Target rate | {rate(plan.p_treatment)} ({points(plan.absolute_effect)}, "
             f"{relative(plan.relative_effect)}) |",
-            f"| Control group | {count(plan.n_control)} users |",
-            f"| Treatment group | {count(plan.n_treatment)} users |",
-            f"| Total | {count(plan.n_total)} users |",
+            f"| Control group | {count(plan.n_control)} {units(spec)} |",
+            f"| Treatment group | {count(plan.n_treatment)} {units(spec)} |",
+            f"| Total | {count(plan.n_total)} {units(spec)} |",
             f"| Required duration | {required} |",
             f"| Recommended duration | {recommended} |",
             "",
@@ -171,7 +190,9 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         *[
             f"- **{code}** {text}"
-            for code, text in analysis.user_questions(plan.recommended_days if plan else None)
+            for code, text in analysis.user_questions(
+                plan.recommended_days if plan else None, spec.randomization_unit
+            )
         ],
         "",
         "### Not checked in v0.1",
@@ -191,6 +212,10 @@ def render_design(spec: ExperimentSpec) -> str:
         lines.append("No issues.")
 
     lines += [
+        "",
+        "## Risks and how they are handled",
+        "",
+        *bullets(spec.risks),
         "",
         "## Open questions",
         "",

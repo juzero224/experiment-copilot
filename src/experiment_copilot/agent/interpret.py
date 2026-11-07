@@ -50,9 +50,13 @@ def payload(result: AnalysisResult, spec: ExperimentSpec) -> dict:
     """
     return {
         "request": spec.request,
+        "context": spec.context.model_dump() if spec.context else None,
         "hypothesis": spec.hypothesis.model_dump() if spec.hypothesis else None,
         "variants": [v.model_dump() for v in spec.variants],
+        "randomization_unit": spec.randomization_unit,
         "metrics": [m.model_dump(exclude={"column"}) for m in spec.metrics],
+        "measurement_window": spec.measurement_window,
+        "risks": spec.risks,
         "planned": result.planned,
         "srm": result.srm.model_dump() if result.srm else None,
         "results": [m.model_dump(exclude={"method"}) for m in result.metrics],

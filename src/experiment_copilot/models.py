@@ -49,6 +49,13 @@ class Metric(_Model):
     note: str | None = None
 
 
+class ExperimentContext(_Model):
+    """Why the experiment is run (D-40)."""
+
+    situation: str  # the business situation, from the user's account
+    decision: str  # what the result will be used to decide
+
+
 class Hypothesis(_Model):
     change: str
     population: str
@@ -141,13 +148,17 @@ class ExperimentSpec(_Model):
     updated_at: AwareDatetime
     confirmed_at: AwareDatetime | None = None
     request: str  # the user's first request, verbatim
+    context: ExperimentContext | None = None
     hypothesis: Hypothesis | None = None
     variants: list[Variant] = []
-    randomization_unit: Literal["user"] = "user"
+    # What is randomly assigned and analyzed, one result row each: "user" or e.g. "고객사" (D-38).
+    randomization_unit: str = Field("user", min_length=1)
     metrics: list[Metric] = []
+    measurement_window: str | None = None  # how long each unit's outcome is counted (D-40)
     inputs: DesignInputs = Field(default_factory=DesignInputs)
     plan: SampleSizePlan | None = None  # derived
     validation: list[ValidationIssue] = []  # derived
+    risks: list[str] = []  # risks to the experiment and how each is handled (D-40)
     open_questions: list[str] = []
     assumptions: list[str] = []
 

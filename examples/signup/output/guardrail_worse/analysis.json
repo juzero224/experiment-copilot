@@ -102,14 +102,14 @@
         "kind": "data",
         "status": "pass",
         "effect": "none",
-        "message": "The results CSV has the user, variant and metric columns."
+        "message": "The results CSV has the id, variant and metric columns."
       },
       {
         "code": "Q02",
         "kind": "data",
         "status": "pass",
         "effect": "none",
-        "message": "No user id, variant or metric value is missing."
+        "message": "No id, variant or metric value is missing."
       },
       {
         "code": "Q03",
@@ -130,21 +130,21 @@
         "kind": "data",
         "status": "pass",
         "effect": "none",
-        "message": "No user id appears twice in the same group."
+        "message": "No id appears twice in the same group."
       },
       {
         "code": "Q06",
         "kind": "data",
         "status": "pass",
         "effect": "none",
-        "message": "No user id appears in both groups."
+        "message": "No id appears in both groups."
       },
       {
         "code": "Q07",
         "kind": "data",
         "status": "pass",
         "effect": "none",
-        "message": "Every group has at least one user."
+        "message": "Every group has at least one row."
       },
       {
         "code": "V01",
@@ -200,7 +200,7 @@
         "kind": "unverifiable",
         "status": "not_checked",
         "effect": "none",
-        "message": "Whether each user id is one real person (device or login changes can split one)."
+        "message": "Whether each id is one real person or account (device or login changes can split one into several ids)."
       },
       {
         "code": "N03",

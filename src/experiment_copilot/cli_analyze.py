@@ -35,7 +35,9 @@ def analyze_command(
         Path, typer.Argument(metavar="DATA", help="Results CSV with one row per user.")
     ],
     spec_path: Annotated[Path, typer.Option("--spec", help="The confirmed design (spec.json).")],
-    user_col: Annotated[str, typer.Option("--user-col", help="User id column.")] = "user_id",
+    user_col: Annotated[
+        str, typer.Option("--user-col", help="Id column of the randomized unit (user, account...).")
+    ] = "user_id",
     variant_col: Annotated[str, typer.Option("--variant-col", help="Variant column.")] = "variant",
     encoding: Annotated[
         str | None,
@@ -78,7 +80,10 @@ def analyze_command(
         elif no_input:
             answers = {}
         else:
-            answers = _ask(console, analysis.user_questions(spec.plan.recommended_days))
+            answers = _ask(
+                console,
+                analysis.user_questions(spec.plan.recommended_days, spec.randomization_unit),
+            )
 
         result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))
         if not no_llm:
@@ -157,7 +162,7 @@ def _print_quality_failures(console: Console, quality) -> None:
     if quality.cross_assigned_examples:
         console.print(
             Text(
-                "  Example user ids in both groups (shown here only, not saved): "
+                "  Example ids in both groups (shown here only, not saved): "
                 f"{', '.join(quality.cross_assigned_examples)}"
             )
         )

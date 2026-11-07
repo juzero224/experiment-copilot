@@ -85,10 +85,17 @@ Then describe what you want to test, in any language:
 uv run expcopilot design "Will a new signup button design raise the signup rate?"
 ```
 
-The agent asks for the current conversion rate, the smallest change worth detecting
-(relative or absolute) and how many new users arrive per day. When the design is
-complete it shows a summary, with the words each number came from, and asks you to
-confirm.
+You do not need to know what to test yet. The agent interviews you in stages: what
+you will decide from the result, what each group gets, who enters the experiment and
+when, what is randomized (users, or for example customer accounts), how the result is
+measured and within what window, the current numbers, and what could spoil the
+comparison. When you are unsure it explains the options and recommends one. When the
+design is complete it shows a summary, with the words each number came from, and asks
+you to confirm. For example:
+
+```bash
+uv run expcopilot design "We want to call craft studios that haven't opened a class ten days after joining our platform. Should we test it first?"
+```
 
 - Type `/show` to see the design so far, or `/quit` to stop; the draft is already saved.
 - Files go to `experiments/<date>-<name>/` after every change. The conversation is kept
@@ -114,8 +121,10 @@ marks a design without errors as confirmed and saves `spec.json` and `design.md`
 
 ### 4. Analyze the results
 
-Export one row per user, with the variant and a 0/1 (or true/false) column for each
-metric in the design:
+Export one row per randomized unit (a user, or the account if accounts were
+randomized), with the variant and a 0/1 (or true/false) column for each metric in the
+design. The id column is `user_id` by default; name another with `--user-col`, for
+example `--user-col account_id`.
 
 ```csv
 user_id,variant,signup,had_error
@@ -176,15 +185,17 @@ Everything except the design conversation works offline:
 
 ## Limitations of v0.1
 
-- Two groups, users randomly assigned, one row per user, a 0/1 primary metric, a fixed
-  sample analyzed once, two-sided tests only.
+- Two groups, one randomized unit (users, or for example customer accounts) analyzed as
+  randomized with one row per unit, a 0/1 primary metric, a fixed sample analyzed once,
+  two-sided tests only.
 - Not supported: averages such as revenue per user, ratio metrics such as clicks per
   session, A/B/n tests, sequential, Bayesian or CUPED analysis, one-sided and
-  non-inferiority tests, multiple-comparison correction, segment analysis, session or
-  cluster randomization, aggregated input (one row per group), and analysis without a
-  prior design.
+  non-inferiority tests, multiple-comparison correction, segment analysis, session
+  randomization, randomizing one unit but analyzing another (for example accounts
+  assigned, users analyzed), aggregated input (one row per group), and analysis without
+  a prior design.
 - Not checked, and listed as such in every report: whether assignment was truly random,
-  whether a user id is one person, interference between groups or experiments, exposure
+  whether an id is one person or account, interference between groups or experiments, exposure
   logging, bot and internal traffic, novelty and seasonal effects.
 - How long the experiment ran and whether it changed midway are your statements; the CSV
   has no timestamps to check them.

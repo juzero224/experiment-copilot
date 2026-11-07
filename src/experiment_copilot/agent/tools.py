@@ -16,7 +16,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from experiment_copilot import design, stats
-from experiment_copilot.models import DesignInputs, ExperimentSpec, Hypothesis, Metric, Variant
+from experiment_copilot.models import (
+    DesignInputs,
+    ExperimentContext,
+    ExperimentSpec,
+    Hypothesis,
+    Metric,
+    Variant,
+)
 
 InputField = Literal[
     "baseline_rate",
@@ -50,16 +57,36 @@ class HypothesisPatch(_Args):
     alternative_hypothesis: str | None = None
 
 
+class ContextPatch(_Args):
+    situation: str | None = Field(None, description="The business situation, in brief.")
+    decision: str | None = Field(None, description="What the result will be used to decide.")
+
+
 class UpdateExperimentArgs(_Args):
     title: str | None = None
     slug: str | None = Field(
         None, description="Short English name for files: 3-40 characters of a-z, 0-9 and '-'."
+    )
+    context: ContextPatch | None = Field(
+        None, description="Only the context fields you pass are changed."
     )
     hypothesis: HypothesisPatch | None = Field(
         None, description="Only the hypothesis fields you pass are changed."
     )
     variants: list[Variant] | None = Field(
         None, description="Replaces all variants: exactly one control and one treatment."
+    )
+    randomization_unit: str | None = Field(
+        None,
+        description="What is randomly assigned and analyzed, one result row each: 'user' or "
+        "a name such as '고객사' (customer account), in the user's language.",
+    )
+    measurement_window: str | None = Field(
+        None,
+        description="How long each unit's outcome is counted, e.g. '30 days after assignment'.",
+    )
+    risks: list[str] | None = Field(
+        None, description="Risks to the experiment and how each is handled; replaces the list."
     )
     open_questions: list[str] | None = None
     assumptions: list[str] | None = None
@@ -173,6 +200,35 @@ def _normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
+# A number in free text; digits inside identifiers such as "error_v2" are not counted.
+TEXT_NUMBER = re.compile(r"(?<![A-Za-z_])\d+(?:[.,]\d+)*(?![A-Za-z_])")
+
+
+def unsaid_numbers(text: str, user_messages: list[str]) -> list[str]:
+    """Numbers in a free-text field that no user message states (CLAUDE.md rule 2).
+
+    Catches a window or a count the model chose itself ("7 days" nobody said). Numbers
+    written out in words are not caught.
+    """
+    said = {number for message in user_messages for number in _text_numbers(message)}
+    return sorted(_text_numbers(text) - said)
+
+
+def _text_numbers(text: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKC", text)
+    return {match.replace(",", "") for match in TEXT_NUMBER.findall(normalized)}
+
+
+def _unsaid_reason(texts: list[str], user_messages: list[str]) -> str | None:
+    numbers = sorted({n for text in texts for n in unsaid_numbers(text, user_messages)})
+    if not numbers:
+        return None
+    return (
+        f"Contains numbers the user did not say: {', '.join(numbers)}. Ask the user, or write "
+        "it without those numbers."
+    )
+
+
 def _cuts_number(text: str, start: int, end: int) -> bool:
     before, quote, after = text[:start], text[start:end], text[end:]
     cuts_start = re.search(r"\d[.,]?$", before) and re.match(r"[.,]?\d", quote)
@@ -232,8 +288,16 @@ def _changed(
     return ToolOutcome(new_spec, result)
 
 
-def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, _messages) -> ToolOutcome:
+def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, messages) -> ToolOutcome:
     updates, applied, rejected = {}, [], []
+
+    def numbers_said(name: str, texts: list[str]) -> bool:
+        """Free text may only carry numbers the user stated (CLAUDE.md rule 2)."""
+        reason = _unsaid_reason(texts, messages)
+        if reason is not None:
+            rejected.append({"field": name, "reason": reason})
+        return reason is None
+
     if args.title is not None:
         updates["title"] = args.title
         applied.append("title")
@@ -243,24 +307,37 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, _messag
             applied.append("slug")
         else:
             rejected.append({"field": "slug", "reason": "Use 3-40 characters of a-z, 0-9, '-'."})
-    if args.hypothesis is not None:
-        current = (
-            spec.hypothesis.model_dump()
-            if spec.hypothesis
-            else dict.fromkeys(Hypothesis.model_fields, "")
-        )
-        current.update(args.hypothesis.model_dump(exclude_none=True))
-        updates["hypothesis"] = Hypothesis(**current)
-        applied.append("hypothesis")
-    for name in ("variants", "open_questions", "assumptions"):
+    for name, patch, model, current in (
+        ("context", args.context, ExperimentContext, spec.context),
+        ("hypothesis", args.hypothesis, Hypothesis, spec.hypothesis),
+    ):
+        if patch is None:
+            continue
+        changes = patch.model_dump(exclude_none=True)
+        if numbers_said(name, list(changes.values())):
+            merged = current.model_dump() if current else dict.fromkeys(model.model_fields, "")
+            updates[name] = model(**(merged | changes))
+            applied.append(name)
+    if args.randomization_unit is not None:
+        if args.randomization_unit.strip():
+            updates["randomization_unit"] = args.randomization_unit.strip()
+            applied.append("randomization_unit")
+        else:
+            rejected.append({"field": "randomization_unit", "reason": "Give the unit a name."})
+    checked = {"measurement_window": [args.measurement_window], "risks": args.risks}
+    for name in ("variants", "measurement_window", "risks", "open_questions", "assumptions"):
         value = getattr(args, name)
-        if value is not None:
+        if value is not None and (name not in checked or numbers_said(name, checked[name])):
             updates[name] = value
             applied.append(name)
     return _changed(spec, updates, applied, rejected)
 
 
-def _set_metrics(spec: ExperimentSpec, args: SetMetricsArgs, _messages) -> ToolOutcome:
+def _set_metrics(spec: ExperimentSpec, args: SetMetricsArgs, messages) -> ToolOutcome:
+    texts = [text for m in args.metrics for text in (m.definition, m.note or "")]
+    reason = _unsaid_reason(texts, messages)
+    if reason is not None:
+        return _changed(spec, {}, [], [{"field": "metrics", "reason": reason}])
     return _changed(spec, {"metrics": args.metrics}, ["metrics"], [])
 
 
@@ -356,8 +433,9 @@ def _finalize_design(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutc
 _TOOLS = {
     "update_experiment": _Tool(
         UpdateExperimentArgs,
-        "Set or change the title, file-name slug, hypothesis, variants, open questions or "
-        "assumptions. Only the fields you pass change; lists replace the old list.",
+        "Set or change the title, file-name slug, context (situation and decision), "
+        "hypothesis, variants, randomization unit, measurement window, risks, open questions "
+        "or assumptions. Only the fields you pass change; lists replace the old list.",
         _update_experiment,
     ),
     "set_metrics": _Tool(

@@ -27,13 +27,13 @@ Answer = Literal["yes", "no", "unknown"]
 
 # (a) Checked from the results CSV and the spec.
 DATA_CHECKS = (
-    ("Q01", "The results CSV has the user, variant and metric columns."),
-    ("Q02", "No user id, variant or metric value is missing."),
+    ("Q01", "The results CSV has the id, variant and metric columns."),
+    ("Q02", "No id, variant or metric value is missing."),
     ("Q03", "Every variant value is one defined in this design."),
     ("Q04", "Metric values are 0/1 (or true/false)."),
-    ("Q05", "No user id appears twice in the same group."),
-    ("Q06", "No user id appears in both groups."),
-    ("Q07", "Every group has at least one user."),
+    ("Q05", "No id appears twice in the same group."),
+    ("Q06", "No id appears in both groups."),
+    ("Q07", "Every group has at least one row."),
     (
         "V01",
         "The group sizes fit the planned split "
@@ -45,7 +45,11 @@ DATA_CHECKS = (
 # (c) Not checked in v0.1; always listed as not checked.
 UNVERIFIABLE = (
     ("N01", "Whether assignment was truly random (the SRM check only tests the split)."),
-    ("N02", "Whether each user id is one real person (device or login changes can split one)."),
+    (
+        "N02",
+        "Whether each id is one real person or account (device or login changes can split "
+        "one into several ids).",
+    ),
     ("N03", "Interference between groups, and overlap with other experiments."),
     ("N04", "Whether exposure logging is accurate (only users who saw a variant are counted)."),
     ("N05", "Whether bots and internal traffic were filtered out."),
@@ -81,7 +85,7 @@ NEXT_ACTIONS = {
 }
 
 
-def user_questions(recommended_days: int | None) -> list[tuple[str, str]]:
+def user_questions(recommended_days: int | None, unit: str = "user") -> list[tuple[str, str]]:
     """(b) Questions asked at analysis time; "yes" means the condition was kept."""
     days = recommended_days if recommended_days is not None else config.MIN_DURATION_DAYS
     return [
@@ -99,7 +103,7 @@ def user_questions(recommended_days: int | None) -> list[tuple[str, str]]:
         (
             "U04",
             "Were the metric values in the CSV computed as defined in this design "
-            "(behavior after exposure, one value per user)?",
+            f"(behavior after exposure, one value per {unit})?",
         ),
     ]
 
@@ -120,7 +124,7 @@ def analyze(
     plan = spec.plan
     if spec.status != "designed" or plan is None:
         raise ValueError("analysis needs a confirmed design (status: designed)")
-    questions = user_questions(plan.recommended_days)
+    questions = user_questions(plan.recommended_days, spec.randomization_unit)
     unexpected = set(answers) - {code for code, _ in questions}
     if unexpected or not set(answers.values()) <= {"yes", "no", "unknown"}:
         raise ValueError(f"unexpected answers: {answers}")

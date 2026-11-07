@@ -17,11 +17,14 @@
 
 ## Experiment
 
+- **Decision this experiment informs:** Whether to replace the signup button with the new design
 - **Change:** Replace the signup button with the new design
 - **Variant `A` (control):** Current button
 - **Variant `B` (treatment):** New button
+- **Randomization unit:** user
+- **Measurement window:** Signup within 7 days of the first view of the signup page
 - **Planned sample:** 3,839 control and 3,839 treatment users; 14 days recommended
-- **Stopping rule:** Analyze once, after both groups reach the planned sample (3,839 control and 3,839 treatment users) and 14 days have passed. Do not draw conclusions from interim results.
+- **Stopping rule:** Analyze once, after both groups reach the planned sample (3,839 control and 3,839 treatment users) and 14 days have passed. Wait until the measurement window (Signup within 7 days of the first view of the signup page) has passed for the last user that entered. Do not draw conclusions from interim results.
 
 ## Experiment validity
 
@@ -31,13 +34,13 @@
 
 | Code | Check | Result |
 |---|---|---|
-| Q01 | The results CSV has the user, variant and metric columns. | passed |
-| Q02 | No user id, variant or metric value is missing. | passed |
+| Q01 | The results CSV has the id, variant and metric columns. | passed |
+| Q02 | No id, variant or metric value is missing. | passed |
 | Q03 | Every variant value is one defined in this design. | passed |
 | Q04 | Metric values are 0/1 (or true/false). | passed |
-| Q05 | No user id appears twice in the same group. | passed |
-| Q06 | No user id appears in both groups. | passed |
-| Q07 | Every group has at least one user. | passed |
+| Q05 | No id appears twice in the same group. | passed |
+| Q06 | No id appears in both groups. | passed |
+| Q07 | Every group has at least one row. | passed |
 | V01 | The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001). | passed |
 | V02 | Both groups reached the planned sample size. | failed |
 
@@ -57,7 +60,7 @@ These are your answers, recorded as statements. The data cannot check them.
 v0.1 cannot check these. Consider them before relying on the result.
 
 - **N01** Whether assignment was truly random (the SRM check only tests the split). Not checked.
-- **N02** Whether each user id is one real person (device or login changes can split one). Not checked.
+- **N02** Whether each id is one real person or account (device or login changes can split one into several ids). Not checked.
 - **N03** Interference between groups, and overlap with other experiments. Not checked.
 - **N04** Whether exposure logging is accurate (only users who saw a variant are counted). Not checked.
 - **N05** Whether bots and internal traffic were filtered out. Not checked.
@@ -65,7 +68,7 @@ v0.1 cannot check these. Consider them before relying on the result.
 
 ## Interim observations (for reference only, not a basis for decisions)
 
-Users: `A` 2,000, `B` 2,000. Sample ratio check: χ² = 0, p = 1 (no mismatch).
+Group sizes (users): `A` 2,000, `B` 2,000. Sample ratio check: χ² = 0, p = 1 (no mismatch).
 
 ### Primary metric
 
