@@ -113,7 +113,7 @@ None.
 ## Reproducibility
 
 - Tool version: 0.1.0
-- Input: `examples\signup\data\guardrail_worse.csv` (8,000 rows, utf-8-sig)
+- Input: `examples/signup/data/guardrail_worse.csv` (8,000 rows, utf-8-sig)
 - Input SHA-256: `3efbddcd6642ae51fbfb6dfb9a1e91b91dabeef14d411c19f1795c837b0d8fac`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/guardrail_worse.csv --spec examples/signup/spec.json --no-llm`

@@ -113,7 +113,7 @@ None.
 ## Reproducibility
 
 - Tool version: 0.1.0
-- Input: `examples\signup\data\under_sample.csv` (4,000 rows, utf-8-sig)
+- Input: `examples/signup/data/under_sample.csv` (4,000 rows, utf-8-sig)
 - Input SHA-256: `75a9b397315a6243a0277160d02deae280e97752f3042feb743c0ec182b161b7`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/under_sample.csv --spec examples/signup/spec.json --no-llm`

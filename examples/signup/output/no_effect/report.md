@@ -114,7 +114,7 @@ None.
 ## Reproducibility
 
 - Tool version: 0.1.0
-- Input: `examples\signup\data\no_effect.csv` (8,000 rows, utf-8-sig)
+- Input: `examples/signup/data/no_effect.csv` (8,000 rows, utf-8-sig)
 - Input SHA-256: `4854a98e3e4b1d899d853fe7301c40b5d14811503aab45e15cf96884b1919667`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/no_effect.csv --spec examples/signup/spec.json --no-llm`

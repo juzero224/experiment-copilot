@@ -4,7 +4,7 @@
   "analyzed_at": "2026-11-07T00:00:00Z",
   "tool_version": "0.1.0",
   "input": {
-    "path": "examples\\signup\\data\\cross_assigned.csv",
+    "path": "examples/signup/data/cross_assigned.csv",
     "sha256": "ce499606e0c4a241e12beea7c010a038a42d6a140604bd00fa39dadcd2ea324e",
     "format": "user",
     "encoding": "utf-8-sig",

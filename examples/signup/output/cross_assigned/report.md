@@ -89,7 +89,7 @@ Not computed: a data quality check failed. Fix the data and analyze again.
 ## Reproducibility
 
 - Tool version: 0.1.0
-- Input: `examples\signup\data\cross_assigned.csv` (8,003 rows, utf-8-sig)
+- Input: `examples/signup/data/cross_assigned.csv` (8,003 rows, utf-8-sig)
 - Input SHA-256: `ce499606e0c4a241e12beea7c010a038a42d6a140604bd00fa39dadcd2ea324e`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/cross_assigned.csv --spec examples/signup/spec.json --no-llm`

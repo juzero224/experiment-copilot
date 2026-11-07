@@ -4,7 +4,7 @@
   "analyzed_at": "2026-11-07T00:00:00Z",
   "tool_version": "0.1.0",
   "input": {
-    "path": "examples\\signup\\data\\guardrail_worse.csv",
+    "path": "examples/signup/data/guardrail_worse.csv",
     "sha256": "3efbddcd6642ae51fbfb6dfb9a1e91b91dabeef14d411c19f1795c837b0d8fac",
     "format": "user",
     "encoding": "utf-8-sig",

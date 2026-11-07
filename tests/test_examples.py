@@ -5,9 +5,22 @@ When this fails after an intended change (report wording, version), regenerate w
 """
 
 import importlib.util
+import json
+import math
 from pathlib import Path
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def same(a, b) -> bool:
+    """Equal JSON values, allowing float noise in the last digits between OS math libraries."""
+    if isinstance(a, float) and isinstance(b, float):
+        return math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-15)
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b, strict=True))
+    return a == b
 
 
 def load_generator():
@@ -28,7 +41,25 @@ def test_the_committed_examples_are_up_to_date(tmp_path):
     for name in written:
         # Text comparison: a Windows checkout may turn LF into CRLF.
         expected = (EXAMPLES / "signup" / name).read_text(encoding="utf-8")
-        assert (tmp_path / name).read_text(encoding="utf-8") == expected, name
+        actual = (tmp_path / name).read_text(encoding="utf-8")
+        if name.suffix == ".json":
+            assert same(json.loads(actual), json.loads(expected)), name
+        else:
+            assert actual == expected, name
+
+
+def test_example_outputs_use_the_same_paths_on_every_os():
+    for folder in (EXAMPLES / "signup" / "output").iterdir():
+        analysis = json.loads((folder / "analysis.json").read_text(encoding="utf-8"))
+        report_md = (folder / "report.md").read_text(encoding="utf-8")
+        recorded = [
+            line
+            for line in report_md.splitlines()
+            if line.startswith(("- Input:", "- Spec:", "- Command:"))
+        ]
+
+        assert analysis["input"]["path"] == f"examples/signup/data/{folder.name}.csv"
+        assert len(recorded) == 3 and not any("\\" in line for line in recorded), folder.name
 
 
 def test_every_scenario_is_in_the_examples():

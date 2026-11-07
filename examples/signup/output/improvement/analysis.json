@@ -4,7 +4,7 @@
   "analyzed_at": "2026-11-07T00:00:00Z",
   "tool_version": "0.1.0",
   "input": {
-    "path": "examples\\signup\\data\\improvement.csv",
+    "path": "examples/signup/data/improvement.csv",
     "sha256": "ec14904d6db55c1e323f809802790326a991f3fb1e842f50a9c37197a78b35a4",
     "format": "user",
     "encoding": "utf-8-sig",

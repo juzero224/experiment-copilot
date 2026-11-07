@@ -114,7 +114,8 @@ def main(root: Path = HERE / "signup") -> None:
         loaded = load_csv(csv_path)
         result = analysis.analyze(spec, loaded, check_quality(loaded, spec), YES, CONFIRMED_AT)
         result = result.model_copy(
-            update={"input": result.input.model_copy(update={"path": str(shown_csv)})}
+            # "/" on every OS, so the outputs do not depend on where they were generated.
+            update={"input": result.input.model_copy(update={"path": shown_csv.as_posix()})}
         )
         if result.decision.code != expected:
             sys.exit(f"{name}: expected {expected}, got {result.decision.code}")
