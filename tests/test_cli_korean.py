@@ -86,7 +86,8 @@ def test_analyze_asks_and_reports_in_korean_and_accepts_korean_answers(
     assert "의사결정 가이드: 출시 검토 후보 — 최종 결정은 사용자" in out
     assert "실험 타당성: 충족" in out
     assert "  - Primary 지표가 유의하게 개선됐습니다." in out
-    assert "저장했습니다 (수치는 리포트에 있습니다)." in out
+    # Rich wraps long lines (here, ones with long temp paths), so compare without breaks.
+    assert "저장했습니다 (수치는 리포트에 있습니다)." in " ".join(out.split())
     analysis = json.loads((confirmed_korean_spec.parent / "analysis.json").read_text("utf-8"))
     assert analysis["decision"]["code"] == "LAUNCH_CANDIDATE"
     assert (
