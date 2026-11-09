@@ -3,16 +3,18 @@
 The conversation and its files follow the language of the request (D-41).
 """
 
+import io
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.table import Table
 from rich.text import Text
 
 from experiment_copilot import cli, config, design, report, storage, text
-from experiment_copilot.agent import design_agent
+from experiment_copilot.agent import design_agent, tables
 from experiment_copilot.agent.client import LLMError, MissingApiKeyError
 from experiment_copilot.models import ExperimentSpec
 
@@ -112,6 +114,7 @@ def design_command(
 
     you = t("You")
     question = t("Confirm this design?")
+    shown = t("The design as shown for confirmation:")
 
     def ask() -> str:
         message = input(f"{you} > ")
@@ -123,9 +126,23 @@ def design_command(
         console.print(Text(f"Copilot > {reply}"))
         record(f"\n**Copilot:** {reply}\n")
 
+    def show(computed: tables.Shown) -> None:
+        """A table the code computed, shown and recorded as it is (D-45)."""
+        table = Table(title=computed.title, title_justify="left")
+        for column in computed.columns:
+            table.add_column(column, overflow="fold")
+        for row in computed.rows:
+            table.add_row(*row)
+        console.print(table)
+        for note in computed.notes:
+            console.print(Text(note))
+        record(_markdown(computed))
+
     def confirm(proposed: ExperimentSpec) -> str | None:
         cli._print_design(console, proposed)
         console.print(cli._design_inputs_table(proposed))
+        # What the user is asked to agree to, even when the model wrote no summary (D-37).
+        record(f"\n*{shown}*\n" + _fenced(_screen(proposed)))
         try:
             confirmed = typer.confirm(question, default=False)
         except typer.Abort:  # Ctrl+C or end of input; the draft is already saved
@@ -139,7 +156,7 @@ def design_command(
 
     if first_message:
         record(f"\n**{you}:** {first_message}\n")
-    session = design_agent.Session(ask=ask, say=say, confirm=confirm, save=save)
+    session = design_agent.Session(ask=ask, say=say, show=show, confirm=confirm, save=save)
     console.print(t("Type /show to see the design so far, or /quit to save and stop."))
     try:
         result = design_agent.run(
@@ -160,6 +177,11 @@ def design_command(
     except OSError as error:  # saving the draft failed; the transcript cannot be written either
         cli._save_failed(saved_to[0].parent if saved_to else out, error, lang)
 
+    if result.ended == "paused":  # what is still open, from the spec (D-47)
+        so_far = design_agent.summary(result.spec)
+        console.print(t("Paused. The design so far:"))
+        console.print(Text(so_far))
+        record(f"\n*{t('Paused. The design so far:')}*\n" + _fenced(so_far))
     record(t("\n*Ended: {ending}.*\n", ending=t(result.ended)))
     if result.ended == "confirmed":
         console.print(
@@ -186,6 +208,36 @@ def design_command(
         )
     else:
         console.print(t("Nothing was saved."))
+
+
+def _screen(spec: ExperimentSpec) -> str:
+    """The confirmation screen as plain text, at a fixed width so the record is the same
+    on every terminal."""
+    capture = Console(file=io.StringIO(), width=config.TRANSCRIPT_WIDTH, record=True)
+    cli._print_design(capture, spec)
+    capture.print(cli._design_inputs_table(spec))
+    return capture.export_text(styles=False)
+
+
+def _fenced(screen: str) -> str:
+    """A text block for Markdown; trailing spaces from the tables are dropped."""
+    lines = [line.rstrip() for line in screen.splitlines()]
+    return "\n```text\n" + "\n".join(lines) + "\n```\n"
+
+
+def _markdown(computed: tables.Shown) -> str:
+    """A computed table for conversation.md."""
+    lines = [
+        "",
+        f"*{computed.title}*",
+        "",
+        "| " + " | ".join(report.cell(column) for column in computed.columns) + " |",
+        "|" + "---|" * len(computed.columns),
+        *("| " + " | ".join(report.cell(c) for c in row) + " |" for row in computed.rows),
+    ]
+    for note in computed.notes:
+        lines += ["", note]
+    return "\n".join(lines) + "\n"
 
 
 def _new_folder(out: Path, experiment_id: str) -> Path:

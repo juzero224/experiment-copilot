@@ -89,6 +89,8 @@
       "source": "user",
       "evidence": "1,000 new visitors a day"
     },
+    "weekly_eligible_users": null,
+    "monthly_eligible_users": null,
     "traffic_fraction": {
       "value": 1.0,
       "source": "default",

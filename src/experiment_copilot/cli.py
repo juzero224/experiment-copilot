@@ -199,7 +199,7 @@ def _inputs_table(
     table = Table(title=title, title_justify="left")
     table.add_column(t("Input"))
     table.add_column(t("Value"), justify="right")
-    table.add_column(t("Source"))
+    table.add_column(t("Source"), overflow="fold")
     table.add_row(
         t("Baseline rate"),
         _shown(inputs.baseline_rate, report.rate),
@@ -225,11 +225,14 @@ def _inputs_table(
         report.rate(inputs.treatment_share.value),
         _source(inputs.treatment_share, lang),
     )
-    table.add_row(
-        t("Daily eligible users"),
-        _shown(inputs.daily_eligible_users, report.count),
-        _source(inputs.daily_eligible_users, lang),
-    )
+    for name in report.volume_inputs(inputs):
+        value = getattr(inputs, name)
+        table.add_row(
+            t(report.VOLUME_LABELS[name]), _shown(value, report.count), _source(value, lang)
+        )
+    average = report.daily_average(inputs, lang)
+    if average is not None:
+        table.add_row(t("Daily average of new eligible units"), *average)
     table.add_row(
         t("Traffic fraction"),
         report.rate(inputs.traffic_fraction.value),
@@ -250,7 +253,7 @@ def _result_table(
     table = Table(title=t("Result"), title_justify="left")
     table.add_column(t("Item"))
     table.add_column(t("Value"), justify="right")
-    table.add_column(t("Note"))
+    table.add_column(t("Note"), overflow="fold")
     table.add_row(t("Control group"), report.amount(size.n_control, unit, lang), "")
     table.add_row(t("Treatment group"), report.amount(size.n_treatment, unit, lang), "")
     table.add_row(t("Total"), report.amount(size.n_total, unit, lang), "")
@@ -310,7 +313,7 @@ def _print_design(console: Console, spec: ExperimentSpec) -> None:
     issues = Table(title=t("Validation"), title_justify="left")
     issues.add_column(t("Code"))
     issues.add_column(t("Severity"))
-    issues.add_column(t("Message"))
+    issues.add_column(t("Message"), overflow="fold")
     for issue in sorted(spec.validation, key=lambda i: (report.SEVERITY_ORDER[i.severity], i.code)):
         issues.add_row(issue.code, t(issue.severity), issue.message)
     console.print(issues)

@@ -101,9 +101,25 @@ uv run expcopilot design "We want to call craft studios that haven't opened a cl
 [examples/studio_call/](examples/studio_call/) has a full conversation like this one (in
 Korean) and the design it produced.
 
+- **Numbers come from code, shown as code computed them.** Sample sizes, durations and
+  the feasibility table appear under "Computed by code", not retyped by the AI, and are kept
+  in `conversation.md`.
+- **Say the volume the way you know it:** new eligible units per day, week or month
+  ("about 13 new accounts a month"). The code works out the daily average.
+- **No baseline rate yet?** From your volume the code shows the smallest change you could
+  detect in each period, for several possible baselines. You learn early whether an
+  experiment at this size can answer your question at all. If the rate cannot be found
+  out, you can pick one you find plausible as an assumption: the design records it as your
+  assumption and reminds you to compare it with the control group's rate later.
+- **Something to find out first?** The agent asks whether to stop there; the code then
+  lists what is still missing and how to continue.
+- `design.md` starts with "How to read this design": who wrote each part and what
+  checked it.
+
 - Type `/show` to see the design so far, or `/quit` to stop; the draft is already saved.
 - Files go to `experiments/<date>-<name>/` after every change. The conversation is kept
-  in `conversation.md` there; it stays on your computer and includes everything you typed.
+  in `conversation.md` there, with the design exactly as shown when you were asked to
+  confirm it; it stays on your computer and includes everything you typed.
 - Continue a draft later: `uv run expcopilot design --spec experiments/<folder>/spec.json`
 
 **Choosing a model.** The default, `gpt-6-luna`, is fast and costs about a cent per

@@ -157,3 +157,22 @@ def test_unknown_field_is_named_in_the_error(tmp_path, spec_data):
 
     assert result.exit_code == 1
     assert "inputs.baseline" in out
+
+
+def test_confirm_screen_shows_a_monthly_figure_and_its_daily_average(tmp_path, spec_data):
+    """D-43: the confirmation table shows the figure as stated and the code's average."""
+    del spec_data["inputs"]["daily_eligible_users"]
+    spec_data["inputs"]["monthly_eligible_users"] = {
+        "value": 60000,
+        "source": "user",
+        "evidence": "60,000 a month",
+    }
+    path = write_spec(tmp_path, spec_data)
+
+    result, out = run(str(path), "--confirm", input="n\n")
+
+    assert result.exit_code == 0, out
+    assert "Monthly eligible users" in out
+    assert "60,000 a month" in out
+    assert "Daily average of new eligible units" in out
+    assert "derived (60,000 ÷ 30 days)" in out

@@ -109,7 +109,7 @@ def test_without_daily_users_the_duration_is_marked_not_estimated(spec_data):
     rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data)))
 
     assert "| Required duration | - |" in rendered
-    assert "not estimated (daily eligible users missing)" in rendered
+    assert "not estimated (new eligible units missing)" in rendered
 
 
 def test_user_text_cannot_break_a_table(spec_data):
@@ -222,3 +222,39 @@ def test_korean_warnings_for_missing_context_and_window(spec_data_ko):
     assert "## 상황과 결정\n\n아직 작성하지 않았습니다." in rendered
     assert "| D016 | 경고 | 이 실험으로 내릴 결정이 적혀 있지 않습니다." in rendered
     assert "배정 후 각 사용자의 결과를 얼마 동안 셀지 적으세요." in rendered
+
+
+def test_a_monthly_figure_is_shown_with_its_daily_average(spec_data_ko):
+    """D-43: what the user said, and the daily average the code worked out."""
+    del spec_data_ko["inputs"]["daily_eligible_users"]
+    spec_data_ko["inputs"]["monthly_eligible_users"] = {
+        "value": 13,
+        "source": "user",
+        "evidence": "한 달에 13곳",
+    }
+
+    rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data_ko)))
+
+    assert '| 한 달 신규 대상 수 | 13 | 사용자: "한 달에 13곳" |' in rendered
+    assert "| 하루 평균 신규 대상 수 | 0.43 | 파생값 (13 ÷ 30일) |" in rendered
+    assert "하루 신규 대상 수 |" not in rendered.replace("하루 평균 신규 대상 수 |", "")
+
+
+def test_the_reading_guide_comes_before_the_request(spec_data):
+    rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data)))
+
+    assert rendered.index("## How to read this design") < rendered.index("## Request")
+    assert "| Design inputs from the user | The user |" in rendered
+
+
+def test_an_assumed_baseline_is_shown_as_the_users_assumption(spec_data_ko):
+    spec_data_ko["inputs"]["baseline_rate"] = {
+        "value": 0.30,
+        "source": "assumed",
+        "evidence": "30% 정도로 가정하자",
+    }
+
+    rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data_ko)))
+
+    assert '| 기준 전환율 | 30.00% | 사용자 가정: "30% 정도로 가정하자" |' in rendered
+    assert "| D019 | 경고 | 기준 비율은 측정값이 아니라 가정값입니다." in rendered

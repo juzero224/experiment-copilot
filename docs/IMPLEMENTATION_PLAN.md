@@ -98,12 +98,19 @@
 | D-34 | 기본 모델과 tool calling 방식 | Chat Completions(D-01)를 유지한다. 기본 모델은 `gpt-6-luna`, 요청마다 `reasoning_effort: "none"`을 보낸다. 다른 모델은 `EXPCOPILOT_MODEL`로 고를 수 있지만, Chat Completions에서 tool calling을 지원해야 한다 | 사용자 결정 (2026-10-24). 2026-10-24 OpenAI 문서 기준으로 `gpt-6-astra`·`gpt-6.1-sol`은 tool calling에 Responses API가 필요하고, `gpt-6-luna`·`gpt-6-sol`만 `reasoning_effort: "none"`일 때 Chat Completions에서 tool calling을 지원한다. 계산·판정은 코드가 하므로 가장 빠르고 저렴한 모델로 시작하고, W2-6 실제 시나리오에서 품질이 부족하면 다시 정한다. **W2-6 재검토 (2026-11-05, 사용자 결정):** 기본 모델은 `gpt-6-luna`로 유지하고, 품질이 더 필요하면 `--model gpt-6-sol`(또는 `EXPCOPILOT_MODEL`)로 고른다. 같은 시나리오에서 luna는 13번 중 대부분 확정까지 갔지만 외국어 섞임 3번, 지어낸 답 기록 시도 약 6번(모두 거부), 질문 없는 메시지 3번이 있었고, sol은 5번 동안 그런 문제가 없었다. 비용은 대화 1번에 luna 약 1센트, sol 약 10~20센트(추정)다 |
 | D-35 | 실험 폴더 이름(slug)을 정하는 방법 | `design` 명령에 `--name` 옵션을 두지 않는다. slug는 LLM이 대화 중에 제안하고, 규칙에 맞는 제안이 없으면 `experiment`다 | 사용자 결정 (2026-11-05). 사용자가 slug 규칙(`^[a-z0-9-]{3,40}$`)을 알아야 하는 옵션은 불편하고, 폴더 이름은 LLM이 정해도 충분하다. W2-5에서 만든 `--name`은 같은 날 제거했다 |
 | D-36 | LLM 요청의 시간·길이 제한 | 요청 1번은 `LLM_TIMEOUT_SECONDS`(60초)까지 기다리고, 출력은 `LLM_MAX_OUTPUT_TOKENS`(4000)로 제한한다. 시간 초과는 SDK 기본 재시도(2번) 뒤 오류로 끝낸다 | 사용자 결정 (2026-11-05). W2-6 실제 실행에서 요청 하나가 10분 넘게 응답하지 않았다. SDK 기본값(10분, 재시도 2번)이면 최악 30분 동안 멈춘 것처럼 보인다. 정상 응답은 수 초, 도구 인자는 1천 토큰 안팎이었다 |
-| D-37 | 설계 대화 기록 | `design` 명령이 대화를 실험 폴더의 `conversation.md`에 자동으로 덧붙인다. 사람이 읽는 기록일 뿐이고, 이어서 진행할 때는 여전히 spec만 쓴다(§5.1) | 사용자 결정 (2026-11-06). M1·W4의 "대화 기록 보관"을 손으로 복사하지 않게 한다. 기록은 로컬에만 있고 LLM에 다시 보내지 않으며, 기본 출력 폴더 `experiments/`는 git에서 제외된다 |
+| D-37 | 설계 대화 기록 | `design` 명령이 대화를 실험 폴더의 `conversation.md`에 자동으로 덧붙인다. 확정 단계에서 화면에 보여 준 설계(요약과 입력 표)도 텍스트 블록으로 적는다(2026-11-08). 사람이 읽는 기록일 뿐이고, 이어서 진행할 때는 여전히 spec만 쓴다(§5.1) | 사용자 결정 (2026-11-06). M1·W4의 "대화 기록 보관"을 손으로 복사하지 않게 한다. 기록은 로컬에만 있고 LLM에 다시 보내지 않으며, 기본 출력 폴더 `experiments/`는 git에서 제외된다 |
 | D-38 | 배정 단위 | 배정 단위를 사용자로 한정하지 않는다. spec의 `randomization_unit`은 단위 이름(기본 `user`, 예: `고객사`)이고, 배정 단위 = 분석 단위(결과 한 행 = 단위 하나)다. 설계서·리포트의 수 표현은 이 단위를 쓴다 | 사용자 결정, 기준 문서 1.2 승인 (2026-11-07). 고객사나 매장 같은 단위의 실험(예: 입점 공방에 전화)을 다룬다. 통계 계산은 같다 |
 | D-39 | 탐색형 설계 대화 | 설계 대화를 단계별 인터뷰로 바꾼다: 상황·결정 → 개입·비교군 → 대상·시점·배정 단위 → 측정 → 실현 가능성 → 위험 → 요약 확인. 한 번에 1~2개를 묻고, 단계마다 선택지와 장단점, 추천을 설명한다. 모든 단계를 다루기 전에는 확정 단계로 가지 않는다. 요약은 확정 단계와 함께 보이고, 터미널의 y/N 확인이 사용자의 동의다(거절하면 바꿀 점을 받아 대화를 이어 간다) | 사용자 결정 (2026-11-07). v0.1 대화는 숫자 세 개를 묻고 끝나서, 무엇을 실험할지 모르는 사용자를 돕지 못했다(§12.6). 기본 모델은 `gpt-6-luna` 그대로 둔다(사용자 결정) |
 | D-40 | 설계서의 새 항목 | spec에 `context`(상황 `situation`, 결정 `decision`), `measurement_window`(결과를 세는 기간), `risks`(위험과 대응)를 더한다. 결정과 측정 기간이 비어 있으면 경고한다(D016, D017) | 사용자 결정 (2026-11-07). 경고라서 확정을 막지 않고, 도구 결과에 실려 모델이 빈 항목을 묻게 한다. 이전 spec은 그대로 읽힌다 |
 | D-41 | 출력 언어 (O-2 변경) | 실험이 있는 출력은 요청 원문에 한글이 있으면 한국어, 아니면 영어다(`text.language`). `design.md`·`report.md`·`conversation.md`, spec.json·analysis.json에 코드가 쓰는 문장(검증 메시지, 계획의 방법·가정·종료 기준, 확인 항목, 판단 근거·다음 행동), 그 실험에 대한 터미널 출력(`design`·`validate`·`analyze`)이 모두 그 언어를 따른다. 실험이 없는 출력(도움말, `sample-size`, spec을 읽기 전 오류)은 `EXPCOPILOT_LANG`(`ko`·`en`, 없으면 `DEFAULT_LANGUAGE`)을 따른다. 코드값(`LAUNCH_CANDIDATE`, `valid`, `binary` 등)·JSON 키·식별자, Typer·Click의 틀 문구(Usage, Options, `--help` 설명 등), pydantic·OpenAI가 준 오류 원문, `stats`의 수학적 입력 오류 원문은 영어로 남는다. LLM에게 주는 프롬프트와 도구 결과도 영어다. 번역은 영어 문장을 키로 하는 한국어 사전(`text_ko.py`)과 `text.tr(lang, 문장, **값)` 하나로 한다(gettext·템플릿 엔진 없음) | 사용자 결정 (2026-11-07): 언어는 요청 언어로 자동, 범위는 터미널 전체, 실험이 없는 출력은 환경 변수. 같은 spec이면 늘 같은 언어로 나오고(CLAUDE.md 규칙 7), LLM 해석이 요청 언어를 따르는 방식(§5.6)과 같다. 사전에 없는 문장은 `KeyError`라 테스트(§9)로 빠짐없이 막는다 |
 | D-42 | 판단 보류 때의 현재까지의 방향 | `HOLD`이고 지표가 계산됐고 Primary를 검정할 수 있으면, 코드 규칙으로 "현재까지의 방향 (결론 아님)"을 붙인다: Primary가 가리키는 방향(개선·악화·알 수 없음, 중간 결과의 outcome 그대로), 계획 표본 대비 진행률, 주의 문구, 판단하려면 필요한 것. 미완료뿐 아니라 무효(배정 비율 이상, 질문에 "아니요")일 때도 보여 주고, 무효이면 데이터가 치우쳐 방향이 틀릴 수 있다고 먼저 경고한다. 품질 검사 실패(지표 미계산)와 Primary 검정 불가일 때는 없다. 판단 코드는 그대로 `HOLD`다. `analysis.json`에는 숫자 없이 방향과 진행률만 남기고(`Decision.provisional`), 문장과 신뢰구간은 리포트가 만든다. LLM 해석 payload에는 넣지 않는다(LLM이 방향을 강화하지 못하게). U02는 계획서 문구대로 "결과를 보고" 멈췄는지만 묻는다: 결과와 상관없는 사정으로 일찍 멈춘 실험은 "예"로 답하고 표본 미달(미완료)로 남는다 | 사용자 결정 (2026-11-07): 실험이 계획대로 끝나지 않아도 데이터가 가리키는 쪽을 알고 싶다는 피드백(§12.6). 범위는 무효까지(사용자 선택, 추천안은 미완료만이었다), U02는 계획서 문구, 이름은 "현재까지의 방향 (결론 아님)"(§10.4가 미완료·무효 결과를 "결론"이라 부르지 못하게 하므로 "잠정 결론"은 쓰지 않는다). U02 코드 문구가 "결과를 보고"를 빠뜨려 어떤 조기 중단도 무효로 만들고 있었다 |
+| D-43 | 유입량의 기간 단위 | 신규 대상 수를 하루(`daily_eligible_users`)뿐 아니라 주(`weekly_eligible_users`)·월(`monthly_eligible_users`) 단위로도 사용자가 말한 그대로 기록한다(정수, 1 이상). 하루 평균은 코드가 `값 ÷ DAYS_PER_WEEK` 또는 `값 ÷ DAYS_PER_MONTH`(30)로 계산하고(`design.daily_eligible`), 1보다 작아도 된다. 세 필드 중 하나만 쓴다: Agent가 하나를 기록하면 나머지를 지우고 도구 결과에 알린다. 손으로 쓴 spec에 둘 이상이면 D018 오류다. 설계서와 확인 화면에는 사용자가 말한 값과 하루 평균(파생값)을 함께 보여 준다 | 사용자 결정 (2026-11-09, 한 달은 30일). 2026-11-08 시험 실행에서 사용자가 한 달 단위로 말했지만 도구가 하루 정수만 받아 다시 물었고, 사용자가 하루 단위로 어림해 답해 실제의 몇 배가 기록됐다. LLM은 나눗셈을 할 수 없으므로(CLAUDE.md 규칙 2) 단위 변환을 코드로 옮긴다 |
+| D-44 | 실현 가능성 표 | 새 도구 `feasibility`(인자 없음)가 기간별로 감지할 수 있는 최소 효과를 계산한다(§6.4.1). 기준 비율이 기록돼 있으면 그 값 하나, 없으면 `BASELINE_GRID`의 여러 값에 대해 계산한다. 기간은 코드가 유입량에 맞춰 고른다: `HORIZON_GRID_DAYS` 중 그룹마다 `FEASIBILITY_MIN_UNITS_PER_GROUP`(100) 단위 이상을 모으는 가장 짧은 기간과 그다음 두 기간, 남은 기간이 셋보다 적거나 어느 기간도 못 미치면 마지막 세 기간이다. 정규 근사가 맞지 않을 수 있는 칸(어느 그룹이든 기대 성공·실패 수가 `MIN_CELL_COUNT` 미만)은 표시한다 | 사용자 결정 (2026-11-09, 기간은 "유입량에 맞춰 코드가 자동"). 시험 실행에서 기준 비율을 모르자 아무 숫자도 나오지 않았고, 유입이 적으면(예: 월 13곳이면 30% → 45%에 약 25개월) 오래 걸린다는 사실을 알려 주지 못했다. 일반 챗봇은 대략이라도 답하는 지점이라 차별점이 거꾸로 됐다. 기간과 기준 비율 후보는 LLM이 아니라 config가 정한다 |
+| D-45 | 코드 계산 결과의 직접 표시 | `mde_tradeoff`·`feasibility` 결과와, 도구가 계획(표본·기간)을 새로 계산하거나 바꾼 때의 계획 요약을 코드가 터미널에 표로 보여 주고(제목 "코드 계산: …") `conversation.md`에도 같은 표를 적는다. LLM은 같은 행을 도구 결과로 받아 설명만 하고, 표의 숫자를 다시 옮기지 않고 행·열을 가리킨다(2026-11-09 실제 모델이 표 숫자를 틀리게 옮기고 그룹 수를 직접 더했다). 도구 결과에는 기간별 합계(`n_total`)와 기간 이름을 함께 준다 | 사용자 결정 (2026-11-08, "AI 말과 코드 확인 구분"). LLM이 옮겨 적는 숫자는 틀릴 수 있고, 사용자가 어떤 숫자가 계산된 것인지 알 수 없었다 |
+| D-46 | 설계 대화 답변의 문자 검사 | 모델이 사용자에게 쓰는 글에 요청 언어의 문자(한국어: 한글·라틴·그리스, 영어: 라틴·그리스) 밖의 글자나 CJK 기호(U+3001~U+303F)가 있으면 보여 주지 않고 같은 요청을 한 번 더 보낸다(`LLM_OUTPUT_MAX_RETRIES`). 사용자 메시지에 나온 글자는 허용한다. 다시 받아도 남으면 그대로 보여 준다(모델 글을 코드가 고치지 않는다) | 사용자 결정 (2026-11-08, "대화 품질 보완"). 시험 실행에서 "મ】【。"가 섞여 나왔다 |
+| D-47 | 설계 멈춤 | 새 도구 `pause_design`(인자 `user_agreed`: 멈추는 데 동의한 사용자의 말, 마지막 사용자 메시지에서 그대로 인용해야 한다. 2026-11-09 실제 모델이 묻지 않고 멈춰서 더했다)으로 대화를 `paused`로 끝낸다. 모델은 사용자가 먼저 알아 와야 할 것이 있어 설계를 끝낼 수 없을 때, 무엇이 빠졌고 어떻게 알 수 있는지 말하고 여기서 멈출지 묻고, 동의하면 부른다. CLI가 `/show`와 같은 요약(빠진 입력은 사람이 읽는 이름으로, 미결 질문 포함)과 이어 가는 명령을 보여 주고 `conversation.md`에 적는다 | 사용자 결정 (2026-11-09, "AI가 묻고 코드가 정리"). 시험 실행은 끝낼 방법이 없어 "알았어"만 오가다 끝났다 |
+| D-48 | 설계서 읽는 법 | `design.md` 맨 위(생성 파일 안내 다음)에 부분마다 누가 썼고 무엇으로 확인했는지 표로 적는다: 요청(사용자 원문), 상황·가설·변형·지표·위험·미결 질문·가정(design 대화에서는 AI가 정리, 코드는 내용을 확인하지 않고 사용자가 말하지 않은 숫자만 막음, 확정할 때 사용자가 확인), 입력값의 "사용자" 값(design 대화에서는 코드가 인용 문장을 대화 원문과 대조), 기본값·파생값과 표본·기간·종료 기준·확인 항목·검증(코드, 같은 입력이면 같은 결과) | 사용자 결정 (2026-11-09, 맨 위 표). 손으로 쓴 spec도 같은 설계서를 쓰므로 "AI가 썼다"고 단정하지 않는다(CLAUDE.md 규칙 6) |
+| D-49 | 가정한 기준 비율 | 기준 비율을 알 수 없으면 사용자가 그럴듯한 값을 골라(예: 실현 가능성 표의 행) 자기 말로 말하고, Agent가 `record_inputs`에 `assumed: true`로 기록한다. 출처는 `assumed`(사용자 가정)로 남고 evidence 검증은 같다. 기준 비율에만 쓸 수 있다. 가정값이면 D019 경고: 실제 비율이 다르면 같은 표본으로 감지할 수 있는 효과가 달라지니 분석 때 대조군의 관측 비율과 비교하라고 알린다. 모델은 값을 대신 고르지 않는다 | 사용자 결정 (2026-11-09, "가정 기준 비율까지"). 2026-11-09 실제 모델 시험에서 기준 비율을 끝내 알 수 없으면 멈추는 것 말고 길이 없었다. 고정 표본 검정 자체는 가정과 무관하게 타당하고, 가정이 틀리면 검정력만 달라진다. 확인한 값과 진술을 구분한다(CLAUDE.md 규칙 6) |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -230,6 +237,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │       ├── client.py
 │       ├── prompts.py
 │       ├── tools.py
+│       ├── evidence.py       # evidence 검증 (P4에서 tools.py가 400줄을 넘어 나눔)
+│       ├── tables.py         # 사용자에게 바로 보여 줄 코드 계산 표 (D-45)
 │       ├── design_agent.py
 │       └── interpret.py
 ├── tests/
@@ -264,8 +273,10 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 기본 다음 행동 문구는 `Decision.next_actions`(§3.3)에 담겨 `analysis.json`에도 남아야 해서 `analysis.py`에 둔다(W3-5). `report.py`가 `analysis.py`를 import하므로 반대로 두면 순환 import가 된다.
 | `agent/client.py` | OpenAI SDK 얇은 래퍼 `complete(messages, tools, tool_choice)`, 응답을 내부 타입으로 변환, API 오류 매핑 | 프로바이더 추상화 계층 |
 | `agent/prompts.py` | 설계·해석 시스템 프롬프트 문자열 | 로직 |
-| `agent/tools.py` | 도구 JSON Schema(Pydantic 모델에서 생성), 핸들러, evidence 검증(§5.3) | 대화 흐름 제어 |
-| `agent/design_agent.py` | 대화 루프, 반복 한도, draft 저장·재개, 확정 단계 연결 | 통계 계산 |
+| `agent/tools.py` | 도구 JSON Schema(Pydantic 모델에서 생성), 핸들러 | 대화 흐름 제어 |
+| `agent/evidence.py` | evidence 검증(§5.3)과 자유 텍스트의 숫자 검사. P4에서 `tools.py`가 566줄이 되어 나눴다(§2.3 규칙 5) | 도구 실행 |
+| `agent/tables.py` | 도구가 사용자에게 바로 보여 줄 코드 계산 표(계획, MDE 후보, 실현 가능성)를 요청 언어 문자열로 만든다(D-45). 화면 출력은 CLI가 한다 | 계산, Rich 출력 |
+| `agent/design_agent.py` | 대화 루프, 반복 한도, draft 저장·재개, 확정 단계 연결, 답변 문자 검사(D-46) | 통계 계산 |
 | `agent/interpret.py` | 해석 호출, 출력 스키마 검증, 판단 일치·숫자 금지 검사(§5.6) | 판단 결정 |
 
 ### 2.3 의존성 규칙
@@ -301,6 +312,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 class Source(StrEnum):
     USER = "user"          # 사용자 발화(Agent) 또는 사용자가 작성한 값(CLI 옵션, 수동 spec)
     DEFAULT = "default"    # config.py의 시스템 기본값
+    ASSUMED = "assumed"    # 사용자가 가정이라고 말한 기준 비율 (D-49)
 
 class Sourced(BaseModel, Generic[T]):
     value: T
@@ -349,7 +361,7 @@ class SampleSizePlan(BaseModel):            # 파생값 — recompute()만 쓴�
     n_control: int
     n_treatment: int
     n_total: int
-    required_days: int | None               # daily_eligible_users가 없으면 None
+    required_days: int | None               # 신규 대상 수(하루·주·월)가 없으면 None
     recommended_days: int | None
     stopping_rule: str
     assumptions: list[str]
@@ -557,9 +569,10 @@ expcopilot design "회원가입 버튼 디자인을 바꾸면 가입 전환율�
 - 폴더 이름의 slug는 LLM이 정한다(§3.5, D-35).
 - API 키가 없으면 대화를 시작하기 전에 LLM 없이 쓸 수 있는 명령을 안내하고 종료 코드 1로 끝낸다. 파일을 만들지 않는다.
 - 새 실험은 spec이 처음 바뀔 때 `<out>/<id>/`를 만들고(§3.5), 이후 바뀔 때마다 `spec.json`과 `design.md`를 덮어쓴다. `--spec`이면 그 파일과 같은 폴더에 저장한다. 아무것도 바뀌지 않고 끝나면 파일을 만들지 않는다.
-- 대화는 같은 폴더의 `conversation.md`에 덧붙인다(D-37). 실행마다 시작 시각 제목을 달고, 사용자 메시지, 화면에 보인 `Copilot` 메시지, 확인 질문의 답(거절 사유 포함), 끝난 이유를 적는다. 폴더가 생기기 전의 대화는 들고 있다가 폴더가 생길 때 쓰고, 아무것도 바뀌지 않고 끝나면 쓰지 않는다. `--spec`으로 이어 가면 같은 파일에 덧붙인다.
+- 대화는 같은 폴더의 `conversation.md`에 덧붙인다(D-37). 실행마다 시작 시각 제목을 달고, 사용자 메시지, 화면에 보인 `Copilot` 메시지, 확정 단계에서 보여 준 설계 화면(요약과 입력 표, 질문의 답 앞), 확인 질문의 답(거절 사유 포함), 끝난 이유를 적는다. 설계 화면은 모델이 대화로 요약을 쓰지 않아도 남아서, 사용자가 무엇에 동의했는지 기록에서 볼 수 있다. 터미널 폭과 관계없이 `TRANSCRIPT_WIDTH` 폭으로 적어 같은 spec이면 같은 기록이 된다. 폴더가 생기기 전의 대화는 들고 있다가 폴더가 생길 때 쓰고, 아무것도 바뀌지 않고 끝나면 쓰지 않는다. `--spec`으로 이어 가면 같은 파일에 덧붙인다.
+- 도구가 돌려준 코드 계산 표(MDE 후보, 실현 가능성, 바뀐 계획)는 `Copilot` 메시지와 별도로 "코드 계산: …" 제목의 표로 보여 주고 `conversation.md`에 Markdown 표로 적는다(D-45).
 - 확정 단계는 `validate --confirm`과 같은 설계 요약과 입력 표를 보여 주고 `y/N`을 묻는다. 거절하면 바꿀 점을 선택적으로 입력받아 대화를 이어 간다.
-- 끝날 때: 확정이면 저장 위치를, `/quit`·입력 끝·Ctrl+C·한도 초과면 draft 위치와 `expcopilot design --spec <path>`를 안내한다. 모두 종료 코드 0이다. LLM 오류는 종료 코드 1이며, draft가 있으면 이어 가는 명령을 함께 보여 준다.
+- 끝날 때: 확정이면 저장 위치를, `/quit`·입력 끝·Ctrl+C·한도 초과면 draft 위치와 `expcopilot design --spec <path>`를 안내한다. 모델이 `pause_design`으로 멈추면(D-47) 지금까지의 설계 요약(빠진 입력, 미결 질문 포함)을 보여 주고 같은 안내를 한다. 모두 종료 코드 0이다. LLM 오류는 종료 코드 1이며, draft가 있으면 이어 가는 명령을 함께 보여 준다.
 - 모델의 답은 서식(Rich markup) 해석 없이 `Copilot > ...`로 그대로 출력한다.
 
 **`validate`**
@@ -675,12 +688,15 @@ for turn in 1..AGENT_MAX_TURNS:
 - 첫 저장 뒤에는 slug를 바꿀 수 없다(§3.5). `--spec`으로 이어서 진행하면 처음부터 고정이다. 고정된 뒤 받은 slug는 거부하고 나머지 필드는 반영한다.
 - 확인을 거절하면 "I am not confirming the design yet. <사유>"를 사용자 메시지로 넣는다. 사유도 사용자 발화이므로 evidence 인용 대상이다. 확정하면 `status=designed`, `confirmed_at`을 기록해 저장한다.
 - 매 요청은 [시스템 프롬프트, 최신 설계 JSON(스키마 버전·시각 제외), 대화 기록] 순서다. 재개할 때는 최초 요청 대신 빠진 것을 묻게 하는 시스템 안내로 시작한다.
-- `/show`는 LLM을 부르지 않고 요약(제목·id·상태, 빠진 입력, 계획, 이슈)을 보여 준다. 빈 입력은 무시한다. `/quit`과 입력 끝은 `quit`, Ctrl+C는 확인 프롬프트에서도 `interrupted`다.
+- `/show`는 LLM을 부르지 않고 요약(제목·id·상태, 빠진 입력, 계획, 이슈, 미결 질문)을 보여 준다. 빠진 입력 줄과 겹치는 D004는 이슈에서 뺀다(P4). 빈 입력은 무시한다. `/quit`과 입력 끝은 `quit`, Ctrl+C는 확인 프롬프트에서도 `interrupted`다.
 - LLM 오류는 루프 밖으로 전달한다. 그 전의 변경은 이미 저장되어 있다.
+- (D-45) 도구 결과에 보여 줄 표(`ToolOutcome.shown`)가 있으면 `Session.show`로 사용자에게 바로 보여 준다.
+- (D-46) 모델의 글에 요청 언어 밖의 글자가 있으면 그 응답을 버리고(도구도 실행하지 않는다) 이유를 적은 시스템 메시지를 붙여 한 번 더 요청한다. 시스템 메시지는 그 재요청에만 쓰고 대화 기록에 남기지 않는다.
+- (D-47) `pause_design`이 통과하면 그 응답의 도구까지 실행·저장한 뒤 `paused`로 끝낸다.
 
 ### 5.2 도구
 
-도구는 5개로 제한한다. 상태를 바꾸는 도구는 실행 후 항상 `recompute → validate_design → draft 저장`을 거치고,
+도구는 7개로 제한한다(P4에서 `feasibility`, `pause_design`을 더했다). 상태를 바꾸는 도구는 실행 후 항상 `recompute → validate_design → draft 저장`을 거치고,
 결과로 `{ok, rejected, missing_inputs, plan, issues}`를 돌려준다. 그래서 LLM이 계산 도구 호출을 잊을 수 없다.
 
 | 도구 | 인자 | 동작 | 우선순위 |
@@ -689,9 +705,11 @@ for turn in 1..AGENT_MAX_TURNS:
 | `set_metrics` | `metrics[]` (`name, role, type, definition, desired_direction, column?, note?`) | 지표 목록 교체 | Must |
 | `record_inputs` | `items[]` (`field, value, evidence`) | 수치·범주 입력 기록. 항목별 evidence 검증(§5.3) | Must |
 | `mde_tradeoff` | 없음 | 현재 baseline·트래픽으로 MDE 후보 표 계산(§6.4) | Should |
+| `feasibility` | 없음 | 기준 비율(없으면 후보 여러 개) × 코드가 고른 기간별 최소 감지 효과 표(§6.4.1, D-44) | P4 |
+| `pause_design` | `user_agreed` | 사용자가 동의하면 설계를 멈추고 대화를 끝냄. 인자는 마지막 사용자 메시지에서 인용한 동의의 말(D-47) | P4 |
 | `finalize_design` | 없음 | 검증 후 ERROR가 없으면 CLI 확인 단계로 넘김 | Must |
 
-`record_inputs`의 `field`는 `baseline_rate, mde, mde_type, alpha, power, treatment_share, daily_eligible_users, traffic_fraction` 중 하나다.
+`record_inputs`의 `field`는 `baseline_rate, mde, mde_type, alpha, power, treatment_share, daily_eligible_users, weekly_eligible_users, monthly_eligible_users, traffic_fraction` 중 하나다. 신규 대상 수 세 필드는 정수이고 하나만 남는다(D-43).
 인자 스키마는 Pydantic 모델에서 생성하고, 받은 인자도 같은 모델로 검증한다.
 
 구현 세부 (W2-4, `agent/tools.py`):
@@ -701,6 +719,10 @@ for turn in 1..AGENT_MAX_TURNS:
 - `update_experiment`: 넘긴 필드만 바꾼다. `hypothesis`는 넘긴 항목만 합치고, `slug`는 `^[a-z0-9-]{3,40}$`를 통과하면 `id`를 `<created_at 날짜>-<slug>`로 바꾼다. 형식이 틀린 slug는 거부하고 나머지는 반영한다.
 - `mde_tradeoff`: spec을 바꾸지 않고 `{ok, direction, rows, note}`를 돌려준다. 방향은 Primary 지표를 따른다. baseline이나 Primary가 없으면 무엇이 필요한지 알려 준다.
 - `finalize_design`: ERROR가 있으면 `ok: false`와 이슈를, 없으면 `ok: true`와 CLI 확인 단계로 넘긴다는 표시를 돌려준다.
+- `feasibility`: spec을 바꾸지 않고 `{ok, direction, baseline_known, periods, rows, note}`를 돌려준다. `periods`는 기간마다 일수·이름·그룹별 수·합계, `rows`는 기준 비율마다 기간별 최소 감지 비율과 정규 근사 주의 표시다. Primary 지표와 신규 대상 수가 없으면 무엇이 필요한지 알려 준다. 같은 내용을 표로 사용자에게 보여 준다(D-45).
+- `pause_design`: `user_agreed`가 마지막 사용자 메시지에 들어 있으면(evidence와 같은 정규화) spec을 바꾸지 않고 대화를 끝낸다는 표시(`pause`)를 돌려준다. 없으면 먼저 멈출지 물으라는 오류를 돌려준다(D-47).
+- `record_inputs`의 항목에 `assumed: true`를 주면 출처가 `assumed`가 된다. `baseline_rate`에만 허용한다(D-49).
+- 보여 줄 표(D-45): `mde_tradeoff`·`feasibility`는 항상, 상태를 바꾸는 도구는 계획의 숫자(표본, 필요·권장 기간)가 새로 생기거나 바뀐 때 `ToolOutcome.shown`에 제목·열·행(요청 언어 문자열)을 담는다.
 - 없는 도구, 깨진 JSON, 스키마에 맞지 않는 인자는 spec을 바꾸지 않고 `{ok: false, error}`로 무엇이 틀렸는지 알려 준다. 계산 도구에 인자를 넘겨도 거부된다.
 
 ### 5.3 evidence 검증
@@ -757,6 +779,14 @@ W2-6 실제 모델 시험에서 더한 원칙(`agent/prompts.py`, 도구 설명)
 - `mde_tradeoff`는 기준 전환율이 기록되고 사용자가 MDE를 모를 때만 부른다.
 - 사용자가 앞서 말한 숫자의 의미를 확인해 주면, 다시 말하게 하지 않고 앞 메시지를 인용해 기록한다.
 
+P4에서 더한 원칙(2026-11-09):
+
+- 신규 대상 수는 "하루(또는 한 주, 한 달)에 새로 실험 대상이 되는 단위 수"라고 풀어서 묻고, 사용자가 말한 기간 단위 그대로 기록한다(D-43). 직접 나누지 않는다.
+- 기준 비율을 모르면, 신규 대상 수를 먼저 받아 `feasibility`를 부르고 이 유입량으로 어느 정도 효과까지 확인할 수 있는지 설명한다. 기간이 길면 대안(대상 넓히기, 더 큰 효과만 보기, 기간 감수, 실험 없이 결정)과 장단점을 말한다(D-44).
+- 도구가 보여 준 표와 계획은 사용자도 이미 봤다. 그 숫자를 다시 쓰거나 더하지 말고, 행·열을 가리키며 무엇을 뜻하는지 설명한다(D-45).
+- 기준 비율을 알아 올 수 없으면 가정한 기준 비율로 설계할 수 있다고 설명한다. 사용자가 표의 행이나 자기 짐작에서 값을 골라 말하면 `assumed: true`로 기록하고, 계획이 그 가정에 기대며 대조군 결과가 실제 비율을 알려 준다고 말한다. 값을 대신 고르지 않는다(D-49).
+- 사용자가 먼저 알아 와야 할 것이 있어 설계를 끝낼 수 없고 가정으로 진행하지도 않으면, 무엇이 빠졌고 어떻게 알 수 있는지 말하고 여기서 멈출지 묻는다. 동의하면 그 말을 인용해 `pause_design`을 부른다(D-47).
+
 ### 5.5 실패 처리
 
 | 상황 | 처리 |
@@ -766,6 +796,7 @@ W2-6 실제 모델 시험에서 더한 원칙(`agent/prompts.py`, 도구 설명)
 | API 오류·네트워크 오류 | 요청 1번은 `LLM_TIMEOUT_SECONDS`까지 기다린다(D-36). SDK 기본 재시도 후에도 실패하면 draft 저장, 오류 메시지 출력, 종료 코드 1. `agent/client.py`가 오류를 할 일을 알려 주는 메시지로 바꾼다: 키 거부 → `OPENAI_API_KEY` 확인, 한도 초과 → 대기·요금제 확인, 시간 초과 → 잠시 뒤 다시 시도, 연결 실패 → 네트워크·`OPENAI_BASE_URL` 확인, 모델 없음 → `EXPCOPILOT_MODEL` 확인, 요청 거부 → tool calling을 지원하는 모델 사용 |
 | API 키 없음 | 시작 전에 확인하고, LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내. `analyze`는 명령이 생기는 W3에서 안내에 넣는다 |
 | Ctrl+C | draft 저장 후 종료 |
+| 모델 글에 요청 언어 밖의 글자 | 보여 주지 않고 한 번 다시 요청, 그래도 남으면 그대로 보여 준다(D-46) |
 
 ### 5.6 결과 해석 (`interpret.py`)
 
@@ -824,7 +855,10 @@ n_c  = ⌈ n_c* ⌉,   n_t = ⌈ k · n_c* ⌉,   n_total = n_c + n_t
 ### 6.3 기간
 
 ```text
-daily_in_experiment = daily_eligible_users × traffic_fraction
+daily_eligible      = daily_eligible_users
+                      또는 weekly_eligible_users ÷ DAYS_PER_WEEK
+                      또는 monthly_eligible_users ÷ DAYS_PER_MONTH      (D-43)
+daily_in_experiment = daily_eligible × traffic_fraction
 required_days       = ⌈ n_total / daily_in_experiment ⌉
 recommended_days    = max(MIN_DURATION_DAYS,
                           ⌈ required_days / DURATION_ROUNDING_DAYS ⌉ × DURATION_ROUNDING_DAYS)
@@ -832,7 +866,7 @@ recommended_days    = max(MIN_DURATION_DAYS,
 
 - `recommended_days > MAX_RECOMMENDED_DAYS`(56)이면 경고(D009)한다.
 - 부동소수점 오차로 정확히 떨어지는 일수가 하루 늘지 않도록, `n_total / daily_in_experiment`를 소수 9자리에서 반올림한 뒤 올림한다(예: `290 / (100 × 0.29)`는 `10.000000000000002`로 계산된다).
-- 시그니처: `duration(n_total, daily_eligible_users, traffic_fraction) -> Duration`.
+- 시그니처: `duration(n_total, daily_eligible_users, traffic_fraction) -> Duration`. 하루 평균은 0보다 큰 실수다(D-43에서 정수 1 이상에서 바꿨다. 월 13곳이면 하루 0.43곳).
 - 가정(결과에 표시): `daily_eligible_users`는 하루에 새로 들어오는 고유 대상 사용자 수다. 재방문자가 많으면 실제 기간이 더 길어진다.
 - 종료 기준 문구: "두 그룹 모두 계획 표본(n_c, n_t)에 도달하고 권장 기간(recommended_days일)이 지난 뒤 한 번 분석한다. 중간 결과로 결론 내리지 않는다." 측정 기간(`measurement_window`)이 있으면 "마지막으로 들어온 단위의 측정 기간이 지날 때까지 기다린다"를 덧붙이고, 수는 배정 단위로 센다(D-38, D-40).
 
@@ -842,6 +876,21 @@ recommended_days    = max(MIN_DURATION_DAYS,
 - 시그니처: `mde_tradeoff(p_control, direction, alpha, power, treatment_share, daily_eligible_users=None, traffic_fraction=1.0) -> list[MdeOption]`. 행마다 `sample_size`·`duration` 결과와 `exceeds_max_days`(권장 기간 > `MAX_RECOMMENDED_DAYS`)를 담는다. 하루 대상 사용자 수가 없으면 기간은 비운다. 입력이 잘못되면 행을 모두 빼는 대신 `ValueError`를 낸다.
 - 열: 상대 MDE, 절대 MDE, p_t, n_c, n_t, required_days, recommended_days, 경고.
 - 후보 숫자는 config에 고정된 격자다. LLM이 고르지 않는다.
+
+#### 6.4.1 최소 감지 효과와 실현 가능성 표 (D-44)
+
+§6.2 공식을 n_c에 대해 고정하고 p_t에 대해 풀면 이차방정식이 된다.
+
+```text
+n = min(n_c, n_t / k),  z = z_{1-α/2} + z_{1-β},  k = r / (1 - r)
+(n + z²/k)·p_t² - (2n·p_c + z²/k)·p_t + (n·p_c² - z²·p_c(1-p_c)) = 0
+증가: 큰 근,  감소: 작은 근   (p_c는 항상 두 근 사이에 있다)
+```
+
+- 근이 (0, 1) 밖이면 그 표본으로는 어떤 효과도 감지할 수 없다(`None`). 증가는 `n > z²·p_c/(1-p_c)`, 감소는 `n > z²·(1-p_c)/p_c`일 때만 근이 (0, 1) 안에 있다.
+- 시그니처: `min_detectable_rate(p_control, n_control, n_treatment, direction, alpha, power, treatment_share) -> float | None`. 그 근을 목표 전환율로 `sample_size`를 다시 계산하면 그룹 크기가 주어진 수를 넘지 않는다(부동소수점 오차 1 이내).
+- 실현 가능성 표: `feasibility(p_controls, daily_eligible, traffic_fraction, direction, alpha, power, treatment_share) -> Feasibility`. 기간 h일에 모이는 수는 `n_total = ⌊daily_eligible × traffic_fraction × h⌋`, `n_t = ⌊n_total × r⌋`, `n_c = n_total - n_t`다. 기간 선택은 D-44 규칙을 따르고, 칸마다 목표 전환율(없으면 `None`)과 정규 근사 주의 표시(어느 그룹이든 `n·p` 또는 `n·(1-p)`가 `MIN_CELL_COUNT` 미만)를 담는다.
+- 기준 비율 후보는 `BASELINE_GRID`, 기간 후보는 `HORIZON_GRID_DAYS`로 config에 고정한다.
 
 ### 6.5 결과 검정
 
@@ -1048,6 +1097,12 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `LLM_TIMEOUT_SECONDS` | 60 | LLM 요청 1번을 기다리는 상한(초). SDK 기본 재시도 2번은 그대로 둔다(D-36) |
 | `LLM_MAX_OUTPUT_TOKENS` | 4000 | LLM 응답 1번의 출력 토큰 상한, `max_completion_tokens`로 보낸다(D-36) |
 | `DEFAULT_LANGUAGE` | `en` | `EXPCOPILOT_LANG`이 없을 때 실험이 없는 출력의 언어(D-41) |
+| `DAYS_PER_WEEK` | 7 | 주 단위 신규 대상 수를 하루 평균으로 바꿀 때 나누는 수(D-43) |
+| `DAYS_PER_MONTH` | 30 | 월 단위 신규 대상 수를 하루 평균으로 바꿀 때 나누는 수(D-43, 사용자 결정) |
+| `BASELINE_GRID` | (0.05, 0.10, 0.20, 0.30, 0.50, 0.70) | 기준 비율을 모를 때 실현 가능성 표의 행(D-44) |
+| `HORIZON_GRID_DAYS` | (14, 28, 56, 91, 182, 364) | 실현 가능성 표의 기간 후보: 2주, 4주, 8주, 3개월, 6개월, 1년(D-44) |
+| `FEASIBILITY_MIN_UNITS_PER_GROUP` | 100 | 실현 가능성 표가 시작하는 기간: 그룹마다 이만큼 모이는 가장 짧은 기간(D-44) |
+| `TRANSCRIPT_WIDTH` | 100 | `conversation.md`에 확정 단계 설계 화면을 적을 때의 폭(문자 칸, D-37) |
 
 ---
 
@@ -1065,9 +1120,9 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | D002 | error | Primary 지표가 정확히 1개가 아님 |
 | D003 | error | Primary 지표의 `type`이 `binary`가 아님 |
 | D004 | error | 필수 입력 누락: `baseline_rate`, `mde`, `mde_type` |
-| D005 | error | 입력값 범위 위반: baseline ∈ (0,1), α ∈ `ALPHA_RANGE`, 검정력 ∈ `POWER_RANGE`, treatment_share ∈ (0,1), traffic_fraction ∈ (0,1], daily_eligible_users ≥ 1, p_t ∈ (0,1), mde > 0 |
+| D005 | error | 입력값 범위 위반: baseline ∈ (0,1), α ∈ `ALPHA_RANGE`, 검정력 ∈ `POWER_RANGE`, treatment_share ∈ (0,1), traffic_fraction ∈ (0,1], daily·weekly·monthly_eligible_users ≥ 1, p_t ∈ (0,1), mde > 0 |
 | D006 | error | 지표 이름 또는 variant key 중복 |
-| D007 | warning | `daily_eligible_users` 미입력 → 기간을 계산할 수 없음 |
+| D007 | warning | 신규 대상 수(하루·주·월) 미입력 → 기간을 계산할 수 없음 |
 | D008 | info | 필요 기간이 최소 기간보다 짧아 권장 기간을 7일로 늘림 |
 | D009 | warning | 권장 기간 > `MAX_RECOMMENDED_DAYS` → MDE 또는 트래픽 재검토 권장 |
 | D010 | warning | Guardrail 지표 없음 |
@@ -1078,6 +1133,8 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | D015 | warning | binary Guardrail이 `GUARDRAIL_WARN_COUNT`개 초과 → 다중 비교로 거짓 경보가 늘어남(§6.7.4) |
 | D016 | warning | 이 실험으로 내릴 결정(`context.decision`)이 비어 있음 (D-40) |
 | D017 | warning | 측정 기간(`measurement_window`)이 비어 있음 (D-40) |
+| D018 | error | 신규 대상 수가 하루·주·월 중 둘 이상에 적혀 있음 → 하나만 남김 (D-43) |
+| D019 | warning | 기준 비율이 사용자 가정값(`assumed`) → 실제 비율이 다르면 감지할 수 있는 효과가 달라짐, 분석 때 대조군 관측 비율과 비교 (D-49) |
 
 ---
 
@@ -1148,6 +1205,7 @@ B,14760,1640,5390,151
 | 교차 검증 | `stats` | statsmodels·SciPy의 대응 함수와 비교 (예: 합동 분산 z-검정, 2×2 카이제곱, 검정력 함수) | 기본 |
 | 시뮬레이션 | `stats` | NumPy 벡터화 Monte Carlo, seed 고정: A/A 1종 오류율, 계획 표본에서의 검정력, 신뢰구간 포함률 | 기본 (수 초 이내) |
 | 성질 | `stats` | 단조성(MDE↓ → n↑, 검정력↑ → n↑, α↓ → n↑), 그룹 대칭성 | 기본 |
+| 최소 감지 효과 | `stats` | 참조값(손계산한 근), SciPy `brentq`로 같은 식을 수치로 푼 값과 비교, `sample_size` 왕복(근에서 다시 구한 표본이 주어진 수 이하), 기간 선택 규칙, 감지 불가 경계(D-44, `tests/test_stats_feasibility.py`) | 기본 |
 | 경계 | `stats`, `data` | p=0/1, p_t ≥ 1, 전환 0건, SE=0, 빈 그룹, UTF-8 BOM, CP949 | 기본 |
 | Golden | `report` | 고정 입력 → Markdown 스냅샷 비교 (`tests/golden/`). 의도한 변경 뒤에는 `UPDATE_GOLDEN=1`로 다시 만들고, 차이를 검토한 뒤 변경과 함께 커밋한다 | 기본 |
 | 문서 일치 | `config` | §6.8 상수 표와 `config.py`의 이름·값 비교 (`tests/test_config.py`) | 기본 |
@@ -1232,12 +1290,13 @@ B,14760,1640,5390,151
 ### 10.1 `design.md`
 
 1. 제목, 실험 id, 상태(draft/designed), 확정 일시
+   - 이 설계서를 읽는 법: 부분마다 누가 썼고 무엇으로 확인했는지(D-48)
 2. 최초 요청 원문
 3. 상황과 결정 (D-40)
 4. 가설: 변경 내용, 대상, 노출 시점, 기대 효과, H0/H1
 5. 변형(A/B) 설명, 배정 단위와 측정 기간 (D-38, D-40)
 6. 지표: 역할·유형·정의·바람직한 방향, v0.1 분석 지원 여부
-7. 설계 입력값: 값, 출처(사용자 인용 / 시스템 기본값)
+7. 설계 입력값: 값, 출처(사용자 인용 / 사용자 가정 인용(D-49) / 시스템 기본값). 신규 대상 수가 주·월 단위면 하루 평균을 파생값으로 함께 적는다(D-43)
 8. 표본 크기와 기간: 결과, 방법, 가정
 9. 종료 기준
 10. 분석 시 확인 항목: 데이터로 확인할 항목(Q01~Q07, V01, V02), 분석 때 사용자에게 물을 질문(U01~U04), v0.1이 확인하지 못하는 항목(N01~N06)
@@ -1530,7 +1589,7 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
   - **결정하며 정한 것:** 실험이 있는 출력은 `EXPCOPILOT_LANG`를 보지 않는다(같은 spec이면 같은 문서). 테스트 공통 fixture `spec_data`는 요청을 영어로 바꾸고, 한국어 fixture `spec_data_ko`(같은 설계를 한국어로)를 더했다. 해석 실제 LLM 테스트(`tests/test_interpret_live.py`)는 한국어 fixture를 쓴다. `analyze` 질문에 한국어 답(`예`·`네`·`아니요`·`아니오`·`모름`)도 받는다.
   - **테스트:** `tests/test_text.py`(AST로 찾은 모든 `tr` 문장과 문구 상수·모델 값·LLM 오류가 사전에 있고 쓰는 값만 쓰는지, 안 쓰는 사전 항목이 없는지, 조사, 언어 감지, `EXPCOPILOT_LANG`), 한국어 golden 2개(`design_signup_ko.md`, `report_scenario_b_ko.md`)와 섹션 순서·영어 템플릿 잔여·단정 표현·사용자 진술 표시(시나리오 8개), `tests/test_cli_korean.py`(`validate`·`analyze`·품질 실패·미확정 spec·`sample-size`·도움말을 새 프로세스로·언어 우선순위). 한국어 요청을 쓰던 CLI·E2E 테스트는 한국어 출력을 확인하게 바꿨다.
   - **실제 모델 확인(`gpt-6-luna`):** 판단 표시 문구가 한국어로 들어간 해석 payload로 `tests/test_interpret_live.py` 3개 시나리오(출시 검토 후보, 중간 관측 보류, 개선 근거 없음)가 모두 검사를 통과했고, 해석은 한국어였다.
-  - **대화 예시 (사용자 요청):** 지어낸 사례(클래스 플랫폼에 입점하고 열흘이 지나도 첫 수업이 없는 공방에 전화)로 `examples/studio_call/`에 실제 `design` 실행 1회(`gpt-6-luna`)의 `conversation.md`·`spec.json`·`design.md`를 넣었다. 사용자 쪽은 사례의 사실 목록을 가진 다른 모델이 묻는 말에만 답했다(미리 쓴 답으로 한 첫 시도는 질문과 답이 어긋나 버렸다). 수치(성공률 30%, 하루 2곳, 15%p)도 지어냈다. 6턴에 확정, 공방 단위, 그룹당 160곳, 161일(D009 경고). 모델 출력이라 다시 만들거나 테스트로 비교하지 않는다. 보면서 찾은 점: 모델이 요약을 대화로 쓰지 않고 바로 확정 단계로 가서, 사용자가 확인한 요약은 터미널에만 보이고 `conversation.md`에는 남지 않는다(후속 후보).
+  - **대화 예시 (사용자 요청):** 지어낸 사례(클래스 플랫폼에 입점하고 열흘이 지나도 첫 수업이 없는 공방에 전화)로 `examples/studio_call/`에 실제 `design` 실행 1회(`gpt-6-luna`)의 `conversation.md`·`spec.json`·`design.md`를 넣었다. 사용자 쪽은 사례의 사실 목록을 가진 다른 모델이 묻는 말에만 답했다(미리 쓴 답으로 한 첫 시도는 질문과 답이 어긋나 버렸다). 수치(성공률 30%, 하루 2곳, 15%p)도 지어냈다. 6턴에 확정, 공방 단위, 그룹당 160곳, 161일(D009 경고). 모델 출력이라 다시 만들거나 테스트로 비교하지 않는다. 보면서 찾은 점: 모델이 요약을 대화로 쓰지 않고 바로 확정 단계로 가서, 사용자가 확인한 요약은 터미널에만 보이고 `conversation.md`에는 남지 않는다(후속 후보. 아래 "확정 화면 기록"에서 고쳤다).
 
 **P3 현재까지의 방향 (완료, 2026-11-07).** 결정은 D-42.
 
@@ -1543,6 +1602,29 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
   - **문구:** 신뢰구간이 0을 걸치면 기존 문구와 같이 "효과가 없다는 증거는 아니다"를 쓴다(영어는 "This does not show that the change makes no difference."다. "…no effect."로 끝나는 문장은 부정문이어도 단정 표현 검사에 걸리므로 쓰지 않는다).
   - **예제:** `under_sample`(계획 표본의 52%, 개선 쪽)과 `srm`(무효 경고 뒤 개선 쪽)에 새 소절이 생겼고, 모든 `analysis.json`에 `provisional`이 들어갔다. U02 문구가 바뀌어 golden 4개와 예제 설계서가 한 줄씩 바뀌었다.
   - **테스트:** 판단표 48개 조합 전부에서 `provisional`이 있을 때와 없을 때, 시나리오 S01~S12(진행률, 불명확, 품질 실패·검정 불가는 없음), 리포트(방향·진행률·peeking·할 일, 불명확, 무효 경고 순서, "모름"만일 때, 품질 실패·검정 불가·출시 검토 후보에는 없음, 한국어), `analyze` 터미널 한 줄.
+
+**P4 차별점 강화 (구현 완료, 실제 모델 확인 전, 2026-11-09).** 결정은 D-43~D-48.
+
+- 근거: 2026-11-08 사용자가 `design`을 직접 돌린 기록. 기준 비율을 몰라 숫자가 하나도 나오지 않았고, 한 달 단위로 말한 유입량이 하루 단위로 잘못 기록됐고(실제의 몇 배), 답변에 다른 문자가 섞였고, 끝낼 방법이 없어 "알았어"만 오갔다. 예를 들어 월 13곳이면 30% → 45%(상대 +50%)를 확인하는 데 그룹당 160곳, 약 25개월이 걸린다.
+- 사용자가 고른 범위(네 가지 모두): ① 실현 가능성 먼저(D-44) ② 월·주 단위 유입량(D-43) ③ 대화 품질 보완(D-46, D-47) ④ AI 말과 코드 확인 구분(D-45, D-48).
+- 확인: 새 통계 함수의 참조값·교차 검증·왕복 테스트, 도구 테스트(기간 단위 기록과 교체, D018, 실현 가능성, 멈춤, 보여 줄 표), 대화 루프 테스트(문자 검사 재요청, 멈춤), CLI 테스트(표 표시와 기록, 멈춤 안내), 설계서 golden 갱신.
+- 진행 메모:
+  - **구현:** `DesignInputs`에 `weekly_eligible_users`·`monthly_eligible_users`와 `volume_field()`·`daily_eligible()`(설계서 렌더링도 쓰므로 `design`이 아니라 모델에 둔다. `report`가 `design`을 import하면 순환한다), `stats.min_detectable_rate`·`feasibility`, 도구 `feasibility`·`pause_design`, 새 모듈 `agent/tables.py`(보여 줄 표)와 `agent/evidence.py`(§5.3을 `tools.py`에서 옮김), `Session.show`, 종료 `paused`, 답변 문자 검사, 설계서 "읽는 법"과 입력값의 기간 단위·하루 평균 행, 확인 화면의 같은 행, 프롬프트 5단계·규칙, `/show` 요약의 사람이 읽는 입력 이름과 미결 질문, 한국어 문장.
+  - **문자 검사 언어:** 요청이 영어여도 사용자가 한국어로 쓰면 한글을 허용한다(영어 spec을 이어 가며 한국어로 대화하는 경우). 처음에는 요청 언어만 보다가 기존 테스트에서 드러났다.
+  - **모듈 크기:** `tools.py`는 566줄이 되어 evidence 검증을 나눴고 476줄이다(P4 전 477줄). `design.py` 442줄, `stats.py` 410줄은 `analysis.py`(425줄)처럼 약 400줄로 보고 두었다.
+  - **가짜 모델로 본 화면:** 비슷한 예시(월 13곳, 기준 비율 모름)에서 실현 가능성 표는 3·6·12개월 열이고 기준 30%면 1년에 51.51%(+21.51%p)까지만 확인할 수 있다고 나온다. 단위 수가 적은 칸에는 정규 근사 주의 표시가 붙는다.
+  - **테스트:** `tests/test_stats_feasibility.py`(참조값, `brentq` 교차 검증 24개, `sample_size` 왕복, 감지 불가 경계, 기간 선택, 하루 평균 1 미만 기간), 도구 10개, 대화 루프 11개, CLI 2개(표 표시·기록, 멈춤), 검증 6개(D007·D018·주·월 단위), 렌더링 2개, 확인 화면 1개. 예제와 설계서 golden 2개가 "읽는 법" 표와 새 null 필드만큼 바뀌었다.
+  - **실제 모델 시험 1 (2026-11-09, 사용자 요청):** 사용자 역할은 11-08 사례의 사실 목록을 가진 다른 모델이 맡았다. 잘 된 점: 한 달 단위 유입량을 그대로 기록했고, 기준 비율을 모르자 바로 `feasibility`를 불러 표가 보였고, 선택지 네 가지를 냈고, 다른 문자가 섞이지 않았다. 문제: ① 표 숫자를 다시 옮기다 틀렸다("기준 20%면 3개월에 약 39%", 표는 60.59%)·그룹 수를 직접 더했다 ② 사용자가 "기준 비율을 알 수 없다"고 하자 묻지 않고 멈췄다 ③ 기준 비율을 끝내 모르면 멈추는 것 말고 길이 없다 ④ 멈춤 요약에 D004가 영어 필드 이름으로 겹쳐 나왔다.
+  - **시험 1 뒤 수정 (사용자 결정 "가정 기준 비율까지"):** ① 프롬프트·도구 메모에 표 숫자를 다시 쓰지 말고 행·열을 가리키라고 쓰고, 도구 결과에 기간별 합계와 이름을 넣었다(D-45) ② `pause_design`에 동의 인용 `user_agreed`를 받는다(D-47) ③ 가정한 기준 비율(D-49, D019) ④ 요약에서 D004를 뺐다.
+  - **실제 모델 시험 2 (2026-11-09):** 같은 사례에 "가정을 권하면 50%로 가정하고, 개선 폭은 표에서 고른다"를 사용자 사실 목록에 더했다. 월 단위 기록 → `feasibility` 표 → 가정 제안 → "50%로 가정"이 `assumed`로 기록되고 D019 → `mde_tradeoff` 표 → 상대 30% 선택 → 계획 표(그룹당 고객사 167, 권장 777일, D009) → 위험 → 확정까지 갔다. 모델은 표 숫자를 다시 쓰지 않고 "12개월 열"처럼 가리켰다. 사용자 결정은 시뮬레이션이 대신했으므로 이 기간이 받아들일 만한지는 실제 사용자가 판단할 일이다.
+  - **시험 2에서 고친 것:** 확인 화면 기록(폭 100)에서 Rich의 기본 줄넘김이 D019 문장의 한 글자를 "…"로 바꿨다. 긴 글 열(출처·비고·메시지, 코드 계산 표)을 `overflow="fold"`로 바꿔 글자를 버리지 않게 했다(테스트 추가). MDE 표의 일수에 천 단위 쉼표를 넣었다.
+
+**확정 화면 기록 (완료, 2026-11-08).** P2 대화 예시에서 찾은 후속 후보(사용자 확인).
+
+- 문제: 모델이 요약을 대화로 쓰지 않고 바로 `finalize_design`을 부르면, 사용자가 보고 동의한 설계는 터미널에만 있고 `conversation.md`에는 "이 설계를 확정할까요? 예"만 남는다.
+- 해결: 프롬프트로 모델에게 요약을 시키지 않고(지켜진다는 보장이 없다), 확정 단계가 화면에 보여 준 설계 요약과 입력 표를 코드가 그대로 텍스트 블록으로 적는다(§5.1, D-37). 거절해서 확정 단계가 여러 번 오면 매번 적는다. 폭은 `TRANSCRIPT_WIDTH`.
+- 테스트: 확정 때 블록이 답 앞에 있고 배정 단위·계획·입력 출처·종료 기준을 담는다, 거절 때도 답 앞에 적힌다, 터미널 폭(`COLUMNS`)이 달라도 같은 블록이다.
+- 예제: `examples/studio_call/conversation.md`는 실제 모델 실행 기록이라 다시 만들지 않았다. 이 변경 전 기록이라 확정 화면 블록이 없다.
 
 ---
 
@@ -1669,6 +1751,9 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-09 | P4 실제 모델 시험 1 반영: D-49(가정한 기준 비율), D-45·D-47 보완, §3.2 `Source.ASSUMED`, §5.1 요약, §5.2 `pause_design` 인자·`assumed`, §5.4, §7 D019, §10.1 |
+| 2026-11-09 | P4 차별점 강화 결정 D-43~D-48. §2 모듈 책임, §4.2 `design`, §5.1~§5.5 도구 7개·표 표시·문자 검사·멈춤, §6.3 하루 평균, §6.4.1 최소 감지 효과, §6.8 상수 5개, §7 D007·D018, §9.1, §10.1, §12.6 |
+| 2026-11-08 | 확정 화면 기록 완료. D-37, §5.1 대화 기록, §6.8 `TRANSCRIPT_WIDTH`, §12.6 |
 | 2026-11-07 | P3 현재까지의 방향 완료. D-42, §2 `interim.py`, §3.3 `Provisional`, §5.6 payload 제외, §6.7.2 U02 문구, §6.7.3 규칙 표, §10.2 리포트 구성, §10.4 표현 |
 | 2026-11-07 | P2 한국어 출력 완료. D-41(O-2 변경), §2 `text.py`·`text_ko.py`·`cli_sample_size.py`, §4.2 한국어 답, §4.3 `EXPCOPILOT_LANG`, §6.8 `DEFAULT_LANGUAGE`, §9.1 출력 언어 테스트, §10 한국어 서식 |
 | 2026-11-07 | P1 탐색형 설계 대화 완료. 기준 문서 1.2(배정 단위) 반영, D-38~D-40, §3.2 모델, §5.3 자유 텍스트 숫자 검사, §5.4 단계별 인터뷰, §6.3 종료 기준, §7 D016·D017, §10.1 설계서 구성 |

@@ -21,6 +21,17 @@ MAX_RECOMMENDED_DAYS = 56
 
 MDE_GRID_RELATIVE = (0.02, 0.05, 0.10, 0.15, 0.20, 0.30)
 
+# New eligible units stated per week or month become a daily average (D-43).
+DAYS_PER_WEEK = 7
+DAYS_PER_MONTH = 30
+
+# Feasibility table (D-44): baselines when the rate is unknown, and horizons in days
+# (2, 4 and 8 weeks, 3, 6 and 12 months). The table starts at the shortest horizon
+# that gives each group at least FEASIBILITY_MIN_UNITS_PER_GROUP units.
+BASELINE_GRID = (0.05, 0.10, 0.20, 0.30, 0.50, 0.70)
+HORIZON_GRID_DAYS = (14, 28, 56, 91, 182, 364)
+FEASIBILITY_MIN_UNITS_PER_GROUP = 100
+
 SRM_P_THRESHOLD = 0.001
 MIN_CELL_COUNT = 10
 EXAMPLE_VALUES_SHOWN = 5
@@ -39,6 +50,9 @@ LLM_MAX_OUTPUT_TOKENS = 4000
 
 # Output with no experiment (help, sample-size) follows EXPCOPILOT_LANG (D-41).
 DEFAULT_LANGUAGE = "en"
+
+# conversation.md keeps the confirmation screen at this width, whatever the terminal (D-37).
+TRANSCRIPT_WIDTH = 100
 
 
 def model_name(override: str | None = None) -> str:

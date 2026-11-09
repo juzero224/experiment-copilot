@@ -6,6 +6,7 @@ checked by design validation (§7), not here.
 """
 
 import math
+from collections.abc import Sequence
 from statistics import NormalDist
 from typing import Literal
 
@@ -14,6 +15,9 @@ from scipy.stats import chisquare, norm
 from experiment_copilot import config
 from experiment_copilot.models import (
     Duration,
+    Feasibility,
+    FeasibilityHorizon,
+    FeasibilityRow,
     GroupStats,
     MdeOption,
     MetricResult,
@@ -93,13 +97,14 @@ def sample_size(
     )
 
 
-def duration(n_total: int, daily_eligible_users: int, traffic_fraction: float) -> Duration:
+def duration(n_total: int, daily_eligible_users: float, traffic_fraction: float) -> Duration:
     """Days needed to reach n_total, and the recommended run length (§6.3).
 
-    daily_eligible_users is the number of new unique eligible users per day.
+    daily_eligible_users is the number of new unique eligible units per day; an average
+    from a weekly or monthly figure can be below one (D-43).
     """
-    if daily_eligible_users < 1:
-        raise ValueError(f"daily_eligible_users must be at least 1, got {daily_eligible_users}")
+    if daily_eligible_users <= 0:
+        raise ValueError(f"daily_eligible_users must be positive, got {daily_eligible_users}")
     if not 0 < traffic_fraction <= 1:
         raise ValueError(f"traffic_fraction must be in (0, 1], got {traffic_fraction}")
 
@@ -152,6 +157,104 @@ def mde_tradeoff(
             )
         )
     return options
+
+
+def min_detectable_rate(
+    p_control: float,
+    n_control: int,
+    n_treatment: int,
+    direction: Literal["increase", "decrease"],
+    alpha: float,
+    power: float,
+    treatment_share: float,
+) -> float | None:
+    """The closest treatment rate these group sizes can detect (§6.4.1, D-44).
+
+    The sample-size formula of §6.2 with n fixed, solved for p_t:
+
+        (n + z²/k)·p_t² - (2n·p_c + z²/k)·p_t + (n·p_c² - z²·p_c(1-p_c)) = 0,
+        n = min(n_c, n_t / k)
+
+    p_c always lies between the two roots: the larger is the increase, the smaller the
+    decrease. None when that root is outside (0, 1): no effect is detectable.
+    """
+    _require_open_unit("p_control", p_control)
+    _require_open_unit("alpha", alpha)
+    _require_open_unit("power", power)
+    _require_open_unit("treatment_share", treatment_share)
+    if n_control < 0 or n_treatment < 0:
+        raise ValueError(f"group sizes must not be negative, got {n_control}, {n_treatment}")
+
+    k = treatment_share / (1 - treatment_share)
+    z2 = (norm.ppf(1 - alpha / 2) + norm.ppf(power)) ** 2
+    n = min(n_control, n_treatment / k)
+    a = n + z2 / k
+    b = 2 * n * p_control + z2 / k
+    c = n * p_control**2 - z2 * p_control * (1 - p_control)
+    root = math.sqrt(b * b - 4 * a * c)  # positive: the quadratic is negative at p_c
+    p_treatment = (b + root) / (2 * a) if direction == "increase" else (b - root) / (2 * a)
+    return p_treatment if 0 < p_treatment < 1 else None
+
+
+def feasibility(
+    p_controls: Sequence[float],
+    daily_eligible: float,
+    traffic_fraction: float,
+    direction: Literal["increase", "decrease"],
+    alpha: float,
+    power: float,
+    treatment_share: float,
+) -> Feasibility:
+    """Smallest detectable rate for each baseline over horizons chosen by volume (§6.4.1).
+
+    Horizons come from HORIZON_GRID_DAYS (D-44): the shortest one that gives each group
+    FEASIBILITY_MIN_UNITS_PER_GROUP units and the next two, or the last three when fewer
+    remain or none gets there.
+    """
+    if daily_eligible <= 0:
+        raise ValueError(f"daily_eligible must be positive, got {daily_eligible}")
+    if not 0 < traffic_fraction <= 1:
+        raise ValueError(f"traffic_fraction must be in (0, 1], got {traffic_fraction}")
+
+    horizons = []
+    for days in config.HORIZON_GRID_DAYS:
+        n_total = math.floor(round(daily_eligible * traffic_fraction * days, 9))
+        n_treatment = math.floor(round(n_total * treatment_share, 9))
+        horizons.append(
+            FeasibilityHorizon(days=days, n_control=n_total - n_treatment, n_treatment=n_treatment)
+        )
+    minimum = config.FEASIBILITY_MIN_UNITS_PER_GROUP
+    start = next(
+        (i for i, h in enumerate(horizons) if min(h.n_control, h.n_treatment) >= minimum),
+        len(horizons),
+    )
+    horizons = horizons[min(start, len(horizons) - 3) :][:3]
+
+    rows = []
+    for p_control in p_controls:
+        rates = [
+            min_detectable_rate(
+                p_control, h.n_control, h.n_treatment, direction, alpha, power, treatment_share
+            )
+            for h in horizons
+        ]
+        rough = [
+            rate is not None and _below_cell_count(p_control, rate, h)
+            for rate, h in zip(rates, horizons, strict=True)
+        ]
+        rows.append(FeasibilityRow(p_control=p_control, p_treatment=rates, rough=rough))
+    return Feasibility(horizons=horizons, rows=rows)
+
+
+def _below_cell_count(p_control: float, p_treatment: float, h: FeasibilityHorizon) -> bool:
+    """Expected successes or failures below MIN_CELL_COUNT in a group (§6.5 condition)."""
+    expected = (
+        h.n_control * p_control,
+        h.n_control * (1 - p_control),
+        h.n_treatment * p_treatment,
+        h.n_treatment * (1 - p_treatment),
+    )
+    return min(expected) < config.MIN_CELL_COUNT
 
 
 def group_stats(variant: str, users: int, conversions: int) -> GroupStats:

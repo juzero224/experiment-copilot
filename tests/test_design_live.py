@@ -84,6 +84,9 @@ def converse(request, scripted_answers):
         said.append(text)
         print(f"Copilot > {text}")
 
+    def show(table):
+        print(f"[{table.title}] {table.rows}")
+
     def ask():
         if not answers:
             raise EOFError
@@ -100,7 +103,7 @@ def converse(request, scripted_answers):
             request=request,
         )
     )
-    session = Session(ask=ask, say=say, confirm=lambda spec: None, save=lambda s: s)
+    session = Session(ask=ask, say=say, show=show, confirm=lambda spec: None, save=lambda s: s)
 
     print(f"You > {request}")
     return run(LoggingClient(), spec, request, session), said

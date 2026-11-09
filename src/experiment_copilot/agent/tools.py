@@ -1,22 +1,25 @@
-"""Design agent tools and evidence checks (docs/IMPLEMENTATION_PLAN.md §5.2, §5.3).
+"""Design agent tools (docs/IMPLEMENTATION_PLAN.md §5.2); evidence checks are in
+agent/evidence.py (§5.3).
 
 Tools are pure: each takes the current spec and returns a recomputed spec plus the
-result sent back to the LLM. Saving drafts is the conversation loop's job. Tools that
-compute (mde_tradeoff, finalize_design) take no arguments, so the LLM cannot pass
-numbers into a calculation.
+result sent back to the LLM, and sometimes a table the user is shown as it is (D-45).
+Saving drafts is the conversation loop's job. Tools that compute (mde_tradeoff,
+feasibility, finalize_design) take no arguments, so the LLM cannot pass numbers into a
+calculation.
 """
 
-import math
 import re
-import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from experiment_copilot import design, stats
+from experiment_copilot import config, design, stats
+from experiment_copilot.agent import tables
+from experiment_copilot.agent.evidence import evidence_problem, quotes, unsaid_reason
 from experiment_copilot.models import (
+    VOLUME_FIELDS,
     DesignInputs,
     ExperimentContext,
     ExperimentSpec,
@@ -33,15 +36,11 @@ InputField = Literal[
     "power",
     "treatment_share",
     "daily_eligible_users",
+    "weekly_eligible_users",
+    "monthly_eligible_users",
     "traffic_fraction",
 ]
-RATE_FIELDS = {"baseline_rate", "mde", "alpha", "power", "treatment_share", "traffic_fraction"}
 SLUG = re.compile(r"^[a-z0-9-]{3,40}$")
-
-# A number, then an optional unit: Korean multipliers or percent words, or an attached "k".
-NUMBER = re.compile(r"(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*(%p|%|퍼센트|프로|천|만)|(k)(?![a-z]))?")
-MULTIPLIERS = {"천": 1_000, "만": 10_000, "k": 1_000}
-PERCENT_UNITS = {"%", "%p", "퍼센트", "프로"}
 
 
 class _Args(BaseModel):
@@ -105,6 +104,11 @@ class InputItem(_Args):
     evidence: str = Field(
         description="The user's exact words that state this value, copied from their message."
     )
+    assumed: bool = Field(
+        False,
+        description="Only for baseline_rate: true when the user said the value is their "
+        "assumption or guess, not a known rate.",
+    )
 
 
 class RecordInputsArgs(_Args):
@@ -115,12 +119,20 @@ class NoArgs(_Args):
     pass
 
 
+class PauseArgs(_Args):
+    user_agreed: str = Field(
+        description="The user's words agreeing to stop here, copied from their latest message."
+    )
+
+
 @dataclass(frozen=True)
 class ToolOutcome:
     spec: ExperimentSpec
     result: dict  # sent back to the LLM as JSON
     finalize: bool = False  # finalize_design passed: the CLI now asks the user to confirm
     invalid_call: bool = False  # unknown tool or malformed arguments (§5.5 counts these)
+    shown: tables.Shown | None = None  # computed by code, shown to the user as is (D-45)
+    pause: bool = False  # pause_design: the conversation ends with a draft (D-47)
 
 
 @dataclass(frozen=True)
@@ -167,90 +179,6 @@ def execute(
     return ToolOutcome(outcome.spec, result)
 
 
-def evidence_problem(
-    field: str, value: float | str, evidence: str, user_messages: list[str]
-) -> str | None:
-    """Why a recorded value is not backed by the user's words (§5.3), or None if it is."""
-    quote = _normalize(evidence)
-    if not quote:
-        return "Evidence is empty. Quote the user's own words."
-    found = cut = False
-    for message in user_messages:
-        text = _normalize(message)
-        start = text.find(quote)
-        while start != -1:
-            if _cuts_number(text, start, start + len(quote)):
-                cut = True
-            else:
-                found = True
-            start = text.find(quote, start + 1)
-    if not found:
-        if cut:
-            return "The quote cuts a number in the user's words. Quote the whole number."
-        return "The evidence is not a quote of the user's words. Ask the user and quote the reply."
-    if field == "mde_type":
-        return None
-    if not _states_number(quote, float(value), field in RATE_FIELDS):
-        return "The quote does not state this number. Ask the user to state it in digits."
-    return None
-
-
-def _normalize(text: str) -> str:
-    """Full-width to ASCII, case-insensitive, whitespace collapsed."""
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
-
-
-# A number in free text; digits inside identifiers such as "error_v2" are not counted.
-TEXT_NUMBER = re.compile(r"(?<![A-Za-z_])\d+(?:[.,]\d+)*(?![A-Za-z_])")
-
-
-def unsaid_numbers(text: str, user_messages: list[str]) -> list[str]:
-    """Numbers in a free-text field that no user message states (CLAUDE.md rule 2).
-
-    Catches a window or a count the model chose itself ("7 days" nobody said). Numbers
-    written out in words are not caught.
-    """
-    said = {number for message in user_messages for number in _text_numbers(message)}
-    return sorted(_text_numbers(text) - said)
-
-
-def _text_numbers(text: str) -> set[str]:
-    normalized = unicodedata.normalize("NFKC", text)
-    return {match.replace(",", "") for match in TEXT_NUMBER.findall(normalized)}
-
-
-def _unsaid_reason(texts: list[str], user_messages: list[str]) -> str | None:
-    numbers = sorted({n for text in texts for n in unsaid_numbers(text, user_messages)})
-    if not numbers:
-        return None
-    return (
-        f"Contains numbers the user did not say: {', '.join(numbers)}. Ask the user, or write "
-        "it without those numbers."
-    )
-
-
-def _cuts_number(text: str, start: int, end: int) -> bool:
-    before, quote, after = text[:start], text[start:end], text[end:]
-    cuts_start = re.search(r"\d[.,]?$", before) and re.match(r"[.,]?\d", quote)
-    cuts_end = re.search(r"\d[.,]?$", quote) and re.match(r"[.,]?\d", after)
-    return bool(cuts_start or cuts_end)
-
-
-def _states_number(quote: str, value: float, is_rate: bool) -> bool:
-    for match in NUMBER.finditer(quote):
-        number = float(match.group(1).replace(",", ""))
-        unit = match.group(2) or match.group(3)
-        if unit in MULTIPLIERS:
-            candidates = [number * MULTIPLIERS[unit]]
-        elif unit in PERCENT_UNITS and is_rate:
-            candidates = [number, number / 100]
-        else:
-            candidates = [number]
-        if any(math.isclose(value, c, rel_tol=1e-9, abs_tol=1e-12) for c in candidates):
-            return True
-    return False
-
-
 def _error(message: str) -> dict:
     return {"ok": False, "error": message}
 
@@ -259,11 +187,7 @@ def _state(spec: ExperimentSpec) -> dict:
     """What the LLM needs to know about the recomputed spec."""
     inputs, plan = spec.inputs, spec.plan
     return {
-        "missing_inputs": [
-            name
-            for name in ("baseline_rate", "mde", "mde_type", "daily_eligible_users")
-            if getattr(inputs, name) is None
-        ],
+        "missing_inputs": design.missing_inputs(inputs),
         "plan": None
         if plan is None
         else {
@@ -281,11 +205,22 @@ def _state(spec: ExperimentSpec) -> dict:
 
 
 def _changed(
-    spec: ExperimentSpec, updates: dict, applied: list[str], rejected: list[dict]
+    spec: ExperimentSpec,
+    updates: dict,
+    applied: list[str],
+    rejected: list[dict],
+    replaced: list[str] | None = None,
 ) -> ToolOutcome:
     new_spec = design.recompute(spec.model_copy(update=updates))
-    result = {"ok": not rejected, "applied": applied, "rejected": rejected, **_state(new_spec)}
-    return ToolOutcome(new_spec, result)
+    result = {"ok": not rejected, "applied": applied, "rejected": rejected}
+    if replaced:
+        result["replaced"] = replaced
+    result |= _state(new_spec)
+    # A new or changed plan is shown to the user as the code computed it (D-45).
+    shown = None
+    if new_spec.plan is not None and tables.plan_numbers(new_spec) != tables.plan_numbers(spec):
+        shown = tables.plan_table(new_spec)
+    return ToolOutcome(new_spec, result, shown=shown)
 
 
 def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, messages) -> ToolOutcome:
@@ -293,7 +228,7 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
 
     def numbers_said(name: str, texts: list[str]) -> bool:
         """Free text may only carry numbers the user stated (CLAUDE.md rule 2)."""
-        reason = _unsaid_reason(texts, messages)
+        reason = unsaid_reason(texts, messages)
         if reason is not None:
             rejected.append({"field": name, "reason": reason})
         return reason is None
@@ -335,7 +270,7 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
 
 def _set_metrics(spec: ExperimentSpec, args: SetMetricsArgs, messages) -> ToolOutcome:
     texts = [text for m in args.metrics for text in (m.definition, m.note or "")]
-    reason = _unsaid_reason(texts, messages)
+    reason = unsaid_reason(texts, messages)
     if reason is not None:
         return _changed(spec, {}, [], [{"field": "metrics", "reason": reason}])
     return _changed(spec, {"metrics": args.metrics}, ["metrics"], [])
@@ -343,9 +278,11 @@ def _set_metrics(spec: ExperimentSpec, args: SetMetricsArgs, messages) -> ToolOu
 
 def _record_inputs(spec: ExperimentSpec, args: RecordInputsArgs, messages) -> ToolOutcome:
     values = spec.inputs.model_dump()
-    applied, rejected = [], []
+    applied, rejected, replaced = [], [], []
     for item in args.items:
         value, problem = _typed_value(item)
+        if problem is None and item.assumed and item.field != "baseline_rate":
+            problem = "Only baseline_rate can be recorded as an assumption."
         if problem is None:
             problem = evidence_problem(item.field, value, item.evidence, messages)
         if problem is None and item.field != "mde_type":
@@ -355,10 +292,16 @@ def _record_inputs(spec: ExperimentSpec, args: RecordInputsArgs, messages) -> To
         if problem is not None:
             rejected.append({"field": item.field, "value": item.value, "reason": problem})
             continue
-        values[item.field] = {"value": value, "source": "user", "evidence": item.evidence}
+        source = "assumed" if item.assumed else "user"  # D-49
+        values[item.field] = {"value": value, "source": source, "evidence": item.evidence}
         applied.append(item.field)
+        if item.field in VOLUME_FIELDS:  # one period at a time (D-43)
+            for other in VOLUME_FIELDS:
+                if other != item.field and values[other] is not None:
+                    values[other] = None
+                    replaced.append(other)
     inputs = DesignInputs.model_validate(values)
-    return _changed(spec, {"inputs": inputs}, applied, rejected)
+    return _changed(spec, {"inputs": inputs}, applied, rejected, replaced)
 
 
 def _typed_value(item: InputItem) -> tuple[float | int | str | None, str | None]:
@@ -370,9 +313,9 @@ def _typed_value(item: InputItem) -> tuple[float | int | str | None, str | None]
         value = float(item.value)
     except ValueError:
         return None, f"{item.field} must be a number."
-    if item.field == "daily_eligible_users":
+    if item.field in VOLUME_FIELDS:
         if not value.is_integer():
-            return None, "daily_eligible_users must be a whole number."
+            return None, f"{item.field} must be a whole number."
         return int(value), None
     return value, None
 
@@ -383,7 +326,6 @@ def _mde_tradeoff(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome
         return ToolOutcome(spec, _error("Record baseline_rate first."))
     if primary is None:
         return ToolOutcome(spec, _error("Define exactly one primary metric first."))
-    daily = inputs.daily_eligible_users
     try:
         options = stats.mde_tradeoff(
             inputs.baseline_rate.value,
@@ -391,7 +333,7 @@ def _mde_tradeoff(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome
             inputs.alpha.value,
             inputs.power.value,
             inputs.treatment_share.value,
-            daily.value if daily else None,
+            inputs.daily_eligible(),
             inputs.traffic_fraction.value,
         )
     except ValueError as error:
@@ -414,9 +356,72 @@ def _mde_tradeoff(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome
             "ok": True,
             "direction": primary.desired_direction,
             "rows": rows,
-            "note": "Fixed candidates. Show them, then ask the user to state the MDE they "
+            "note": "Fixed candidates, already shown to the user as a table. Do not restate "
+            "or add up its numbers; point to a row, then ask the user to state the MDE they "
             "choose in their own words, saying relative or absolute.",
         },
+        shown=tables.tradeoff_table(spec, options),
+    )
+
+
+def _feasibility(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
+    inputs, primary = spec.inputs, design.primary_metric(spec)
+    if primary is None:
+        return ToolOutcome(spec, _error("Define exactly one primary metric first."))
+    daily = inputs.daily_eligible()
+    if daily is None:
+        return ToolOutcome(
+            spec,
+            _error("Record the number of new eligible units (per day, week or month) first."),
+        )
+    known = inputs.baseline_rate is not None
+    baselines = [inputs.baseline_rate.value] if known else list(config.BASELINE_GRID)
+    try:
+        result = stats.feasibility(
+            baselines,
+            daily,
+            inputs.traffic_fraction.value,
+            primary.desired_direction,
+            inputs.alpha.value,
+            inputs.power.value,
+            inputs.treatment_share.value,
+        )
+    except ValueError as error:
+        return ToolOutcome(spec, _error(f"Cannot compute the table: {error}"))
+    return ToolOutcome(
+        spec,
+        {
+            "ok": True,
+            "direction": primary.desired_direction,
+            "baseline_known": known,
+            "periods": [
+                {
+                    "days": h.days,
+                    "name": tables.period_name(h.days, "en"),
+                    "n_control": h.n_control,
+                    "n_treatment": h.n_treatment,
+                    "n_total": h.n_control + h.n_treatment,
+                }
+                for h in result.horizons
+            ],
+            "rows": [
+                {
+                    "baseline_rate": row.p_control,
+                    "by_period": [
+                        {"days": h.days, "smallest_detectable_rate": rate, "rough": rough}
+                        for h, rate, rough in zip(
+                            result.horizons, row.p_treatment, row.rough, strict=True
+                        )
+                    ],
+                }
+                for row in result.rows
+            ],
+            "note": "The user already sees this table: for each baseline and period, the "
+            "closest rate the experiment could tell apart (null: nothing detectable). Do not "
+            "restate or add up its numbers; point to a row and column and explain what it "
+            "means for the decision and the options.",
+        },
+        shown=tables.feasibility_table(spec, result),
     )
 
 
@@ -428,6 +433,20 @@ def _finalize_design(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutc
         )
     result = {"ok": True, "next": "The user is shown the design and asked to confirm it."}
     return ToolOutcome(spec, {**result, **_state(spec)}, finalize=True)
+
+
+def _pause_design(spec: ExperimentSpec, args: PauseArgs, messages) -> ToolOutcome:
+    """Ends the conversation only on the user's own agreement in their latest message (D-47)."""
+    if not messages or not quotes(messages[-1], args.user_agreed):
+        return ToolOutcome(
+            spec,
+            _error(
+                "user_agreed is not in the user's latest message. Ask the user whether to "
+                "stop here, and call pause_design after they agree, quoting their words."
+            ),
+        )
+    result = {"ok": True, "next": "The conversation ends; the user is shown how to continue."}
+    return ToolOutcome(spec, result, pause=True)
 
 
 _TOOLS = {
@@ -448,7 +467,10 @@ _TOOLS = {
         RecordInputsArgs,
         "Record numbers or the MDE type the user already stated in an earlier message. Each "
         "item needs the user's exact words as evidence; items without matching evidence are "
-        "rejected. Never estimate, and never record an answer to a question you are asking now.",
+        "rejected. Never estimate, and never record an answer to a question you are asking now. "
+        "Set assumed=true on baseline_rate when the user chose the value as an assumption. "
+        "Record new eligible units in the period the user used (daily_eligible_users, "
+        "weekly_eligible_users or monthly_eligible_users); recording one clears the others.",
         _record_inputs,
     ),
     "mde_tradeoff": _Tool(
@@ -457,10 +479,26 @@ _TOOLS = {
         "the MDE. Needs baseline_rate and a primary metric.",
         _mde_tradeoff,
     ),
+    "feasibility": _Tool(
+        NoArgs,
+        "The smallest change the experiment could detect, by baseline rate and by period, "
+        "from the recorded number of new eligible units. Use it when the baseline rate is "
+        "unknown, or to show whether this volume can support the experiment at all. Needs a "
+        "primary metric and the number of new eligible units.",
+        _feasibility,
+    ),
     "finalize_design": _Tool(
         NoArgs,
         "Check the design. If there are no errors, hand over to the user to confirm it.",
         _finalize_design,
+    ),
+    "pause_design": _Tool(
+        PauseArgs,
+        "End the conversation with the design saved as a draft. First ask the user, in a "
+        "message, whether to stop here because something must be found out first; call this "
+        "only after they agree, quoting their agreement from their latest message. The user "
+        "is shown what is missing and how to continue.",
+        _pause_design,
     ),
 }
 

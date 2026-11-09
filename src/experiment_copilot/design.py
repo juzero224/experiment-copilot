@@ -7,7 +7,14 @@ in the request's language (D-41).
 """
 
 from experiment_copilot import __version__, config, report, stats, text
-from experiment_copilot.models import ExperimentSpec, Metric, SampleSizePlan, ValidationIssue
+from experiment_copilot.models import (
+    VOLUME_FIELDS,
+    DesignInputs,
+    ExperimentSpec,
+    Metric,
+    SampleSizePlan,
+    ValidationIssue,
+)
 
 _ALPHA_LOW, _ALPHA_HIGH = config.ALPHA_RANGE
 _POWER_LOW, _POWER_HIGH = config.POWER_RANGE
@@ -19,8 +26,20 @@ _INPUT_RANGES = {
     "power": (lambda v: _POWER_LOW <= v <= _POWER_HIGH, f"[{_POWER_LOW:g}, {_POWER_HIGH:g}]"),
     "treatment_share": (lambda v: 0 < v < 1, "(0, 1)"),
     "daily_eligible_users": (lambda v: v >= 1, ">= 1"),
+    "weekly_eligible_users": (lambda v: v >= 1, ">= 1"),
+    "monthly_eligible_users": (lambda v: v >= 1, ">= 1"),
     "traffic_fraction": (lambda v: 0 < v <= 1, "(0, 1]"),
 }
+
+
+def missing_inputs(inputs: DesignInputs) -> list[str]:
+    """Inputs the plan still needs; any one of the volume fields will do (D-43)."""
+    missing = [
+        name for name in ("baseline_rate", "mde", "mde_type") if getattr(inputs, name) is None
+    ]
+    if all(getattr(inputs, name) is None for name in VOLUME_FIELDS):
+        missing.append("daily_eligible_users")
+    return missing
 
 
 def out_of_range(field: str, value: float) -> str | None:
@@ -35,7 +54,7 @@ def recompute(spec: ExperimentSpec) -> ExperimentSpec:
 
 
 def validate_design(spec: ExperimentSpec) -> list[ValidationIssue]:
-    """Deterministic design checks D001-D017 (§7)."""
+    """Deterministic design checks D001-D019 (§7)."""
     lang = text.language(spec.request)
     t = text.translator(lang)
     issues = [*_variant_issues(spec, t), *_metric_issues(spec, t), *_input_issues(spec, t)]
@@ -246,13 +265,42 @@ def _input_issues(spec: ExperimentSpec, t=None) -> list[ValidationIssue]:
                 )
             )
 
-    if inputs.daily_eligible_users is None:
+    if inputs.baseline_rate is not None and inputs.baseline_rate.source == "assumed":
+        issues.append(
+            _issue(
+                "D019",
+                "warning",
+                t(
+                    "The baseline rate is an assumption, not a measured rate. If the real rate "
+                    "differs, the effect this sample can detect differs too; compare it with "
+                    "the control group's observed rate when you analyze."
+                ),
+                "inputs.baseline_rate",
+            )
+        )
+    given = [name for name in VOLUME_FIELDS if getattr(inputs, name) is not None]
+    if not given:
         issues.append(
             _issue(
                 "D007",
                 "warning",
-                t("daily_eligible_users is missing, so the duration cannot be estimated."),
+                t(
+                    "The number of new eligible units (per day, week or month) is missing, so "
+                    "the duration cannot be estimated."
+                ),
                 "inputs.daily_eligible_users",
+            )
+        )
+    elif len(given) > 1:
+        issues.append(
+            _issue(
+                "D018",
+                "error",
+                t(
+                    "New eligible units are given more than once ({names}); keep one.",
+                    names=", ".join(given),
+                ),
+                f"inputs.{given[1]}",
             )
         )
     if inputs.alpha.value != config.DEFAULT_ALPHA:
@@ -349,10 +397,9 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
         inputs.treatment_share.value,
     )
     days = None
-    if inputs.daily_eligible_users is not None:
-        days = stats.duration(
-            size.n_total, inputs.daily_eligible_users.value, inputs.traffic_fraction.value
-        )
+    daily = inputs.daily_eligible()
+    if daily is not None:
+        days = stats.duration(size.n_total, daily, inputs.traffic_fraction.value)
 
     lang = text.language(spec.request)
     t = text.translator(lang)

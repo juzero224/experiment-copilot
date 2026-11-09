@@ -153,3 +153,71 @@ def test_messages_say_what_to_change(spec_data):
     assert "104.50%" in issue.message
     assert "smaller MDE" in issue.message
     assert issue.field == "inputs.mde"
+
+
+# --- new eligible units per day, week or month (D-43) --------------------------------
+
+
+def test_a_monthly_figure_gives_the_duration_from_its_daily_average(spec_data):
+    del spec_data["inputs"]["daily_eligible_users"]
+    spec_data["inputs"]["monthly_eligible_users"] = user_input(60000)  # 2,000 a day
+
+    spec = recompute(ExperimentSpec.model_validate(spec_data))
+
+    assert spec.inputs.daily_eligible() == 2000
+    assert (spec.plan.required_days, spec.plan.recommended_days) == (15, 21)
+    assert "D007" not in codes(spec_data)
+
+
+def test_a_weekly_figure_divides_by_seven(spec_data):
+    del spec_data["inputs"]["daily_eligible_users"]
+    spec_data["inputs"]["weekly_eligible_users"] = user_input(91)
+
+    spec = ExperimentSpec.model_validate(spec_data)
+
+    assert spec.inputs.daily_eligible() == 13
+
+
+def test_two_volume_figures_block_confirming_and_the_duration(spec_data):
+    spec_data["inputs"]["monthly_eligible_users"] = user_input(13)
+
+    spec = recompute(ExperimentSpec.model_validate(spec_data))
+
+    [issue] = [i for i in spec.validation if i.code == "D018"]
+    assert issue.severity == "error"
+    assert "daily_eligible_users, monthly_eligible_users" in issue.message
+    assert spec.inputs.daily_eligible() is None
+    assert spec.plan.required_days is None
+
+
+def test_without_any_volume_the_warning_names_every_period(spec_data):
+    del spec_data["inputs"]["daily_eligible_users"]
+
+    spec = recompute(ExperimentSpec.model_validate(spec_data))
+
+    [issue] = [i for i in spec.validation if i.code == "D007"]
+    assert "(per day, week or month)" in issue.message
+
+
+@pytest.mark.parametrize("field", ["weekly_eligible_users", "monthly_eligible_users"])
+def test_period_figures_must_be_at_least_one(spec_data, field):
+    del spec_data["inputs"]["daily_eligible_users"]
+    spec_data["inputs"][field] = user_input(0)
+
+    assert "D005" in codes(spec_data)
+
+
+def test_an_assumed_baseline_rate_is_flagged(spec_data):
+    """D-49: a guess still gives a plan, with a warning to check it at analysis."""
+    spec_data["inputs"]["baseline_rate"] = {
+        "value": 0.10,
+        "source": "assumed",
+        "evidence": "10% 정도로 가정",
+    }
+
+    spec = recompute(ExperimentSpec.model_validate(spec_data))
+
+    [issue] = [i for i in spec.validation if i.code == "D019"]
+    assert issue.severity == "warning"
+    assert "control group's observed rate" in issue.message
+    assert spec.plan.n_control == 14749  # the same plan as a measured 10%

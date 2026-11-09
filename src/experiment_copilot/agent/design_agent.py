@@ -6,13 +6,14 @@ Session, so the loop runs the same way from the CLI and from tests.
 """
 
 import json
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from experiment_copilot import config, report, text
-from experiment_copilot.agent import prompts, tools
+from experiment_copilot import config, design, report, text
+from experiment_copilot.agent import prompts, tables, tools
 from experiment_copilot.models import ExperimentSpec
 
 QUIT, SHOW = "/quit", "/show"
@@ -24,13 +25,29 @@ INVALID_CALLS_NOTICE = (
     "Please rephrase your last message or add detail."
 )
 
-Ending = Literal["confirmed", "quit", "interrupted", "turn_limit", "tool_limit"]
+Ending = Literal["confirmed", "paused", "quit", "interrupted", "turn_limit", "tool_limit"]
+
+# Letters a reply may use besides those the user typed (D-46); CJK symbols never.
+SCRIPTS = {"ko": ("HANGUL", "LATIN", "GREEK"), "en": ("LATIN", "GREEK")}
+LANGUAGE_NAMES = {"ko": "Korean (English terms such as MDE are fine)", "en": "English"}
+FOREIGN_NOTE = (
+    "Your last reply was not shown to the user: it contained characters from another "
+    "writing system ({characters}). Write the same reply again using only {language}."
+)
+# What /show and a paused design list as still missing (design.missing_inputs).
+MISSING_LABELS = {
+    "baseline_rate": "Baseline rate",
+    "mde": "MDE",
+    "mde_type": "MDE type (relative or absolute)",
+    "daily_eligible_users": "New eligible units (per day, week or month)",
+}
 
 
 @dataclass(frozen=True)
 class Session:
     ask: Callable[[], str]  # next user message; raises EOFError when input ends
     say: Callable[[str], None]  # show text to the user
+    show: Callable[[tables.Shown], None]  # show a table computed by code (D-45)
     confirm: Callable[[ExperimentSpec], str | None]  # None if confirmed, else why not
     save: Callable[[ExperimentSpec], ExperimentSpec]  # store; may adjust the id (folder)
 
@@ -102,14 +119,14 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
     """
     tool_calls = invalid_in_a_row = 0
     while True:
-        reply = client.complete(_messages(state.spec, history), tools=tools.TOOL_SCHEMAS)
+        reply = _complete(client, state, history, user_messages)
         history.append(reply.as_message())
         if reply.text:
             state.session.say(reply.text)
         if not reply.tool_calls:
             return None
 
-        finalize = False
+        finalize = pause = False
         for call in reply.tool_calls:
             outcome = tools.execute(
                 state.spec, call.name, call.arguments, user_messages, slug_locked=state.slug_locked
@@ -123,10 +140,15 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
             )
             if outcome.spec != state.spec:
                 state.change(outcome.spec)
+            if outcome.shown is not None:
+                state.session.show(outcome.shown)
             invalid_in_a_row = invalid_in_a_row + 1 if outcome.invalid_call else 0
             finalize = finalize or outcome.finalize
+            pause = pause or outcome.pause
         tool_calls += len(reply.tool_calls)
 
+        if pause:
+            return "paused"
         if finalize:
             reason = state.session.confirm(state.spec)
             if reason is None:
@@ -145,6 +167,38 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
         if invalid_in_a_row >= config.AGENT_MAX_CONSECUTIVE_TOOL_ERRORS:
             state.session.say(text.tr(text.language(state.spec.request), INVALID_CALLS_NOTICE))
             return None
+
+
+def _complete(client, state: _State, history: list[dict], user_messages: list[str]):
+    """The model's next reply. A reply that mixes in another writing system is not shown
+    and is asked for again, at most LLM_OUTPUT_MAX_RETRIES times (D-46)."""
+    messages = _messages(state.spec, history)
+    reply = client.complete(messages, tools=tools.TOOL_SCHEMAS)
+    # The model answers in the user's language, which may differ from a resumed request's.
+    written = [state.spec.request, *user_messages]
+    lang = "ko" if any(text.language(message) == "ko" for message in written) else "en"
+    for _ in range(config.LLM_OUTPUT_MAX_RETRIES):
+        foreign = foreign_characters(reply.text or "", lang, user_messages)
+        if not foreign:
+            break
+        note = FOREIGN_NOTE.format(characters=" ".join(foreign), language=LANGUAGE_NAMES[lang])
+        retry = [*messages, {"role": "system", "content": note}]
+        reply = client.complete(retry, tools=tools.TOOL_SCHEMAS)
+    return reply
+
+
+def foreign_characters(reply: str, lang: str, user_messages: list[str]) -> list[str]:
+    """Letters outside the request's writing systems, and CJK symbols, that the user did
+    not type themselves (D-46)."""
+    typed = set("".join(user_messages))
+    found: list[str] = []
+    for char in reply:
+        if char in typed or char in found:
+            continue
+        foreign_letter = char.isalpha() and not unicodedata.name(char, "").startswith(SCRIPTS[lang])
+        if foreign_letter or "\u3001" <= char <= "\u303f":
+            found.append(char)
+    return found
 
 
 def _next_user_message(state: _State) -> str | None:
@@ -183,13 +237,10 @@ def summary(spec: ExperimentSpec) -> str:
     lines = [
         t("{title} ({id}), status: {status}", title=spec.title, id=spec.id, status=t(spec.status))
     ]
-    missing = [
-        name
-        for name in ("baseline_rate", "mde", "mde_type", "daily_eligible_users")
-        if getattr(spec.inputs, name) is None
-    ]
+    missing = design.missing_inputs(spec.inputs)
     if missing:
-        lines.append(t("Missing inputs: {names}", names=", ".join(missing)))
+        names = ", ".join(t(MISSING_LABELS[name]) for name in missing)
+        lines.append(t("Missing inputs: {names}", names=names))
     plan = spec.plan
     if plan is not None:
         days = (
@@ -199,5 +250,8 @@ def summary(spec: ExperimentSpec) -> str:
         )
         groups = report.planned_groups(spec, plan.n_control, plan.n_treatment, lang)
         lines.append(t("Plan: {groups}{days}", groups=groups, days=days))
-    lines += [f"{i.code} {t(i.severity)}: {i.message}" for i in spec.validation]
+    lines += [f"{i.code} {t(i.severity)}: {i.message}" for i in spec.validation if i.code != "D004"]
+    if spec.open_questions:
+        lines.append(t("Open questions:"))
+        lines += [f"- {question}" for question in spec.open_questions]
     return "\n".join(lines)

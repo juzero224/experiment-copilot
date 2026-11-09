@@ -9,7 +9,7 @@ import re
 from fakes import FakeLLMClient, call, calls, text
 from typer.testing import CliRunner
 
-from experiment_copilot import cli
+from experiment_copilot import cli, cli_design, config, design
 from experiment_copilot.agent.client import LLMError, MissingApiKeyError
 from experiment_copilot.cli import app
 from experiment_copilot.models import ExperimentSpec
@@ -247,3 +247,98 @@ def test_an_existing_folder_gets_a_suffix(tmp_path, monkeypatch, spec_data):
         (tmp_path / names[1] / "spec.json").read_text(encoding="utf-8")
     )
     assert spec.id == names[1]
+
+
+SHOWN = "*확정 전에 보여 준 설계:*"
+
+
+def shown_designs(record: str) -> list[str]:
+    """The text blocks recorded under the confirmation label, in order."""
+    parts = record.split(f"{SHOWN}\n\n```text\n")[1:]
+    return [part.split("\n```\n")[0] for part in parts]
+
+
+def test_the_record_keeps_the_design_shown_for_confirmation(tmp_path, monkeypatch, spec_data):
+    """D-37: what the user agreed to is in the record even when the model wrote no summary."""
+    use_fake(monkeypatch, signup_replies(spec_data))
+
+    result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\ny\n")
+
+    assert result.exit_code == 0, out
+    record = next(tmp_path.glob("*-signup-cta/conversation.md")).read_text(encoding="utf-8")
+    [block] = shown_designs(record)
+    assert "배정 단위: 사용자" in block, record
+    assert "14,749" in block  # the plan
+    assert "설계 입력값" in block  # with where each input came from
+    assert "종료 기준:" in block
+    assert record.index(SHOWN) < record.index("*이 설계를 확정할까요?* 예")
+
+
+def test_each_confirmation_screen_is_recorded_before_its_answer(tmp_path, monkeypatch, spec_data):
+    use_fake(monkeypatch, [*signup_replies(spec_data), text("무엇을 바꿀까요?")])
+
+    result, out = run(
+        REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\nn\n표본이 너무 커\n/quit\n"
+    )
+
+    assert result.exit_code == 0, out
+    record = next(tmp_path.glob("*-signup-cta/conversation.md")).read_text(encoding="utf-8")
+    assert len(shown_designs(record)) == 1
+    assert record.index(SHOWN) < record.index("*이 설계를 확정할까요?* 아니요. 표본이 너무 커")
+
+
+def test_the_recorded_screen_does_not_depend_on_the_terminal_width(monkeypatch, spec_data_ko):
+    spec = design.recompute(ExperimentSpec.model_validate(spec_data_ko))
+    screens = []
+    for columns in ("40", "250"):
+        monkeypatch.setenv("COLUMNS", columns)
+        screens.append(cli_design._screen(spec))
+
+    assert screens[0] == screens[1]
+    assert max(len(line) for line in screens[0].splitlines()) <= config.TRANSCRIPT_WIDTH
+
+
+def test_the_plan_computed_by_code_is_shown_and_recorded(tmp_path, monkeypatch, spec_data):
+    """D-45: the numbers come from the code, not from the model's message."""
+    use_fake(monkeypatch, signup_replies(spec_data))
+
+    result, out = run(REQUEST, "--out", str(tmp_path), input=f"{NUMBERS}\ny\n")
+
+    assert result.exit_code == 0, out
+    assert "코드 계산: 표본 크기와 기간" in out
+    record = next(tmp_path.glob("*-signup-cta/conversation.md")).read_text(encoding="utf-8")
+    assert "*코드 계산: 표본 크기와 기간*\n\n| 항목 | 값 |\n|---|---|\n" in record
+    assert "| 대조군 | 14,749명 |" in record
+    assert record.index("| 대조군 | 14,749명 |") < record.index(SHOWN)
+
+
+def test_pausing_shows_what_is_missing_and_how_to_continue(tmp_path, monkeypatch, spec_data):
+    """D-47: the model asks, the user agrees, and the code sums up what is still open."""
+    replies = [signup_replies(spec_data)[0], text("기준 전환율을 알아 오실 수 있나요?")]
+    use_fake(monkeypatch, [*replies, call("pause_design", user_agreed="여기서 멈추자")])
+
+    result, out = run(REQUEST, "--out", str(tmp_path), input="알아보고 다시 올게. 여기서 멈추자\n")
+
+    assert result.exit_code == 0, out
+    flat = " ".join(out.split())
+    assert "여기서 멈췄습니다. 지금까지의 설계:" in flat
+    assert "없는 입력값: 기준 전환율, MDE, MDE 유형(상대·절대), 신규 대상 수(하루·주·월)" in flat
+    assert "이어서 하려면: expcopilot design --spec" in flat
+    record = next(tmp_path.glob("*-signup-cta/conversation.md")).read_text(encoding="utf-8")
+    assert "*여기서 멈췄습니다. 지금까지의 설계:*\n\n```text\n" in record
+    assert record.endswith("*종료: 멈춤.*\n")
+
+
+def test_the_recorded_screen_keeps_every_character_of_long_korean_messages(spec_data_ko):
+    """Rich's default overflow put "…" in place of a character in the D019 message."""
+    spec_data_ko["inputs"]["baseline_rate"] = {
+        "value": 0.5,
+        "source": "assumed",
+        "evidence": "50%로 가정",
+    }
+    spec = design.recompute(ExperimentSpec.model_validate(spec_data_ko))
+
+    screen = cli_design._screen(spec)
+
+    assert "D019" in screen
+    assert "…" not in screen

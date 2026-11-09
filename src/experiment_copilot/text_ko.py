@@ -88,6 +88,10 @@ KO: dict[str, str] = {
     "Power": "검정력",
     "Treatment share": "처리군 비율",
     "Daily eligible users": "하루 신규 대상 수",
+    "Weekly eligible users": "한 주 신규 대상 수",
+    "Monthly eligible users": "한 달 신규 대상 수",
+    "Daily average of new eligible units": "하루 평균 신규 대상 수",
+    "{value} ÷ {days} days": "{value} ÷ {days}일",
     "Traffic fraction": "실험 포함 비율",
     "Direction": "방향",
     "Target rate": "목표 전환율",
@@ -129,7 +133,7 @@ KO: dict[str, str] = {
     "Not computed yet: fix the errors under Validation first.": (
         "아직 계산하지 않았습니다. 먼저 검증 결과의 오류를 고치세요."
     ),
-    "not estimated (daily eligible users missing)": "추정 불가 (하루 신규 대상 수 없음)",
+    "not estimated (new eligible units missing)": "추정 불가 (신규 대상 수 없음)",
     "{days} days (whole weeks, at least {min_days} days)": "{days}일 (주 단위, 최소 {min_days}일)",
     "Method: {method}.": "방법: {method}.",
     "Statistical assumptions:": "통계 가정:",
@@ -191,8 +195,12 @@ KO: dict[str, str] = {
     "The target rate would be {rate}, which is impossible. Use a smaller MDE.": (
         "목표 전환율이 {rate}로 계산되어 불가능합니다. MDE를 줄이세요."
     ),
-    "daily_eligible_users is missing, so the duration cannot be estimated.": (
-        "daily_eligible_users(하루 신규 대상 수)가 없어 기간을 추정할 수 없습니다."
+    (
+        "The number of new eligible units (per day, week or month) is missing, so the "
+        "duration cannot be estimated."
+    ): "신규 대상 수(하루·주·월)가 없어 기간을 추정할 수 없습니다.",
+    "New eligible units are given more than once ({names}); keep one.": (
+        "신규 대상 수가 여러 번 적혀 있습니다({names}). 하나만 남기세요."
     ),
     "alpha is {value} (default {default}).": "alpha가 {value}입니다 (기본값 {default}).",
     "power is {value} (default {default}).": "power가 {value}입니다 (기본값 {default}).",
@@ -675,6 +683,7 @@ KO: dict[str, str] = {
         "확정할 수 없습니다. 먼저 위의 오류를 고치세요. 파일은 바뀌지 않았습니다."
     ),
     "Confirm this design?": "이 설계를 확정할까요?",
+    "The design as shown for confirmation:": "확정 전에 보여 준 설계:",
     "Not confirmed. No files were changed.": "확정하지 않았습니다. 파일은 바뀌지 않았습니다.",
     "Confirmed. Saved {spec} and {design}.": "확정했습니다. {spec}, {design}에 저장했습니다.",
     "primary metric '{name}'": "Primary 지표 '{name}'",
@@ -828,4 +837,64 @@ KO: dict[str, str] = {
     ),
     "OpenAI API error {status}: {detail}": "OpenAI API 오류 {status}: {detail}",
     "OpenAI API error: {detail}": "OpenAI API 오류: {detail}",
+    # How to read design.md (D-48)
+    "How to read this design": "이 설계서를 읽는 법",
+    "Part": "부분",
+    "Written by": "누가 썼나",
+    "Checked by": "무엇으로 확인했나",
+    "The user, as typed": "사용자 원문",
+    "Context, hypothesis, variants, metrics, risks, open questions, assumptions": (
+        "상황과 결정, 가설, 변형, 지표, 위험, 미결 질문, 가정"
+    ),
+    "In a design conversation, the AI summarizing what the user said": (
+        "design 대화에서는 AI가 사용자의 말을 정리"
+    ),
+    "Code only blocks numbers the user never said; the user checks the rest when confirming": (
+        "코드는 사용자가 말하지 않은 숫자만 막고 내용은 확인하지 않음. 확정할 때 사용자가 확인"
+    ),
+    "Design inputs from the user": "설계 입력값 중 사용자 값",
+    "The user": "사용자",
+    "In a design conversation, code matched each quote against the user's messages": (
+        "design 대화에서는 코드가 인용 문장을 대화 원문과 대조"
+    ),
+    "Defaults, derived values, sample size and duration, stopping rule, analysis checks, "
+    "validation": "기본값·파생값, 표본 크기와 기간, 종료 기준, 분석 시 확인 항목, 검증",
+    "The same inputs always give the same result": "같은 입력이면 늘 같은 결과",
+    # Tables computed by code in the design conversation (D-44, D-45)
+    "Computed by code: sample size and duration": "코드 계산: 표본 크기와 기간",
+    "Computed by code: sample size by MDE": "코드 계산: MDE별 표본 크기",
+    "Computed by code: the smallest change each period can detect": (
+        "코드 계산: 기간별로 확인할 수 있는 가장 작은 변화"
+    ),
+    "Control / treatment": "대조군 / 처리군 수",
+    "not detectable": "감지 불가",
+    "Each cell is the closest rate the groups gathered in that period could tell apart "
+    "from the baseline (alpha {alpha} two-sided, power {power}); a smaller change would "
+    "likely be missed.": (
+        "각 칸은 그 기간에 모인 두 그룹으로 기준 비율과 구별할 수 있는 가장 가까운 비율입니다"
+        "(유의수준 {alpha} 양측, 검정력 {power}). 이보다 작은 변화는 놓칠 가능성이 큽니다."
+    ),
+    "The baseline rate is not known yet, so several are shown.": (
+        "기준 비율을 아직 몰라 여러 값으로 계산했습니다."
+    ),
+    "* So few units that the normal approximation may not hold: rough.": (
+        "* 단위 수가 적어 정규 근사가 맞지 않을 수 있습니다. 대략적인 값으로 보세요."
+    ),
+    "{weeks} weeks": "{weeks}주",
+    "{months} months ({days} days)": "{months}개월({days}일)",
+    # Missing inputs, open questions and pausing (D-47)
+    "MDE": "MDE",
+    "MDE type (relative or absolute)": "MDE 유형(상대·절대)",
+    "New eligible units (per day, week or month)": "신규 대상 수(하루·주·월)",
+    "Open questions:": "미결 질문:",
+    "paused": "멈춤",
+    "Paused. The design so far:": "여기서 멈췄습니다. 지금까지의 설계:",
+    # Assumed baseline rate (D-49)
+    "assumed": "사용자 가정",
+    "The baseline rate is an assumption, not a measured rate. If the real rate differs, the "
+    "effect this sample can detect differs too; compare it with the control group's observed "
+    "rate when you analyze.": (
+        "기준 비율은 측정값이 아니라 가정값입니다. 실제 비율이 다르면 이 표본으로 감지할 수 있는 "
+        "효과도 달라집니다. 분석할 때 대조군의 관측 비율과 비교하세요."
+    ),
 }

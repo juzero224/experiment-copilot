@@ -23,6 +23,7 @@ class _Model(BaseModel):
 class Source(StrEnum):
     USER = "user"  # the user's words, a CLI option, or a hand-written spec
     DEFAULT = "default"  # system default from config.py
+    ASSUMED = "assumed"  # a baseline rate the user said is their assumption (D-49)
 
 
 class Sourced(_Model, Generic[T]):
@@ -69,6 +70,14 @@ def _default(value: float) -> Sourced[float]:
     return Sourced[float](value=value, source=Source.DEFAULT)
 
 
+# New eligible units per day, week or month, and the days each period covers (D-43).
+VOLUME_FIELDS = {
+    "daily_eligible_users": 1,
+    "weekly_eligible_users": config.DAYS_PER_WEEK,
+    "monthly_eligible_users": config.DAYS_PER_MONTH,
+}
+
+
 class DesignInputs(_Model):
     baseline_rate: Sourced[float] | None = None
     mde: Sourced[float] | None = None
@@ -78,10 +87,26 @@ class DesignInputs(_Model):
     treatment_share: Sourced[float] = Field(
         default_factory=lambda: _default(config.DEFAULT_TREATMENT_SHARE)
     )
+    # New eligible units, in the period the user stated; at most one is set (D-43).
     daily_eligible_users: Sourced[int] | None = None
+    weekly_eligible_users: Sourced[int] | None = None
+    monthly_eligible_users: Sourced[int] | None = None
     traffic_fraction: Sourced[float] = Field(
         default_factory=lambda: _default(config.DEFAULT_TRAFFIC_FRACTION)
     )
+
+    def volume_field(self) -> str | None:
+        """The one volume field that is set; None when none or more than one is (D018)."""
+        given = [name for name in VOLUME_FIELDS if getattr(self, name) is not None]
+        return given[0] if len(given) == 1 else None
+
+    def daily_eligible(self) -> float | None:
+        """New eligible units per day: the daily figure, or a weekly or monthly one
+        divided by the days it covers (D-43). None when no single figure is given."""
+        name = self.volume_field()
+        if name is None:
+            return None
+        return getattr(self, name).value / VOLUME_FIELDS[name]
 
 
 class SampleSize(_Model):
@@ -103,6 +128,29 @@ class Duration(_Model):
     daily_in_experiment: float
     required_days: int
     recommended_days: int
+
+
+class FeasibilityHorizon(_Model):
+    """Units each group collects in one horizon of stats.feasibility() (§6.4.1)."""
+
+    days: int
+    n_control: int
+    n_treatment: int
+
+
+class FeasibilityRow(_Model):
+    """One baseline of stats.feasibility(): a cell per horizon (§6.4.1)."""
+
+    p_control: float
+    p_treatment: list[float | None]  # smallest detectable rate; None when none is
+    rough: list[bool]  # the normal approximation may not hold at that rate
+
+
+class Feasibility(_Model):
+    """Smallest detectable effect by baseline and horizon (§6.4.1, D-44)."""
+
+    horizons: list[FeasibilityHorizon]
+    rows: list[FeasibilityRow]
 
 
 class MdeOption(_Model):

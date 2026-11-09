@@ -5,9 +5,12 @@ import json
 
 import pytest
 
-from experiment_copilot.agent.tools import TOOL_SCHEMAS, evidence_problem, execute
+from experiment_copilot import config
+from experiment_copilot.agent.evidence import evidence_problem
+from experiment_copilot.agent.tools import TOOL_SCHEMAS, execute
 from experiment_copilot.design import validate_design
 from experiment_copilot.models import ExperimentSpec, Source
+from experiment_copilot.stats import duration
 
 SIGNUP_MESSAGES = [
     "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?",
@@ -367,7 +370,7 @@ def test_tools_do_not_modify_the_spec_they_are_given(spec_data):
     assert spec == before
 
 
-def test_tool_schemas_describe_five_tools_and_computing_tools_take_no_arguments():
+def test_tool_schemas_describe_seven_tools_and_computing_tools_take_no_arguments():
     by_name = {schema["function"]["name"]: schema["function"] for schema in TOOL_SCHEMAS}
 
     assert list(by_name) == [
@@ -375,8 +378,223 @@ def test_tool_schemas_describe_five_tools_and_computing_tools_take_no_arguments(
         "set_metrics",
         "record_inputs",
         "mde_tradeoff",
+        "feasibility",
         "finalize_design",
+        "pause_design",
     ]
-    assert by_name["mde_tradeoff"]["parameters"]["properties"] == {}
-    assert by_name["finalize_design"]["parameters"]["properties"] == {}
+    for name in ("mde_tradeoff", "feasibility", "finalize_design"):
+        assert by_name[name]["parameters"]["properties"] == {}
     assert all(f["description"] and f["parameters"]["type"] == "object" for f in by_name.values())
+
+
+# --- P4: volume per period, feasibility, computed tables, pausing (D-43 to D-47) -------
+
+MONTHLY_MESSAGES = [*SIGNUP_MESSAGES, "대상 공방은 한 달에 13곳 정도 생겨."]
+SIGNUP_NUMBERS = (
+    ("baseline_rate", 0.10, "가입 전환율은 10% 정도고"),
+    ("mde", 0.10, "상대 10% 개선"),
+    ("mde_type", "relative", "상대 10% 개선"),
+)
+
+
+def test_a_monthly_figure_is_kept_as_said_and_the_code_works_out_the_days(empty_inputs):
+    outcome = record(
+        empty_inputs,
+        *SIGNUP_NUMBERS,
+        ("monthly_eligible_users", 13, "한 달에 13곳"),
+        messages=MONTHLY_MESSAGES,
+    )
+
+    inputs, plan = outcome.spec.inputs, outcome.spec.plan
+    assert outcome.result["rejected"] == []
+    assert inputs.monthly_eligible_users.value == 13
+    assert inputs.monthly_eligible_users.evidence == "한 달에 13곳"
+    assert inputs.daily_eligible() == pytest.approx(13 / 30)
+    assert plan.required_days == duration(plan.n_total, 13 / 30, 1.0).required_days
+    assert "daily_eligible_users" not in outcome.result["missing_inputs"]
+
+
+def test_recording_another_period_replaces_the_earlier_figure(spec_data):
+    spec = ExperimentSpec.model_validate(spec_data)  # 2,000 a day
+
+    outcome = record(
+        spec, ("monthly_eligible_users", 13, "한 달에 13곳"), messages=MONTHLY_MESSAGES
+    )
+
+    assert outcome.result["replaced"] == ["daily_eligible_users"]
+    assert outcome.spec.inputs.daily_eligible_users is None
+    assert outcome.spec.inputs.monthly_eligible_users.value == 13
+    assert "D018" not in [issue.code for issue in outcome.spec.validation]
+
+
+@pytest.mark.parametrize("field", ["weekly_eligible_users", "monthly_eligible_users"])
+def test_a_period_figure_must_be_a_whole_number(empty_inputs, field):
+    messages = ["한 달에 13.5곳"]
+
+    outcome = record(empty_inputs, (field, 13.5, "13.5곳"), messages=messages)
+
+    assert outcome.result["rejected"][0]["reason"] == f"{field} must be a whole number."
+
+
+def test_a_new_or_changed_plan_is_shown_as_the_code_computed_it(empty_inputs, spec_data):
+    partial = record(empty_inputs, *SIGNUP_NUMBERS[:2]).spec  # no plan yet
+    completed = record(partial, SIGNUP_NUMBERS[2])
+    renamed = run(completed.spec, "update_experiment", title="Renamed")
+
+    assert completed.shown.title == "Computed by code: sample size and duration"
+    rows = dict(completed.shown.rows)
+    assert rows["Control group"] == "14,749 users"
+    assert rows["Required duration"] == "not estimated (new eligible units missing)"
+    assert renamed.shown is None  # the numbers did not change
+
+
+def test_mde_tradeoff_shows_its_rows(spec_data):
+    outcome = run(ExperimentSpec.model_validate(spec_data), "mde_tradeoff")
+
+    assert outcome.shown.title == "Computed by code: sample size by MDE"
+    assert [row[0] for row in outcome.shown.rows] == [
+        "+2.0%",
+        "+5.0%",
+        "+10.0%",
+        "+15.0%",
+        "+20.0%",
+        "+30.0%",
+    ]
+    assert outcome.shown.rows[2][2] == "14,749"
+
+
+def test_feasibility_without_a_baseline_covers_the_baseline_grid(empty_inputs):
+    spec = record(
+        empty_inputs, ("monthly_eligible_users", 13, "한 달에 13곳"), messages=MONTHLY_MESSAGES
+    ).spec
+
+    outcome = run(spec, "feasibility", messages=MONTHLY_MESSAGES)
+
+    result = outcome.result
+    assert result["ok"] is True and result["baseline_known"] is False
+    assert [row["baseline_rate"] for row in result["rows"]] == list(config.BASELINE_GRID)
+    assert [p["days"] for p in result["periods"]] == [91, 182, 364]
+    # Totals and names come from the code, so the model need not add or convert (D-45).
+    assert result["periods"][0] == {
+        "days": 91,
+        "name": "3 months (91 days)",
+        "n_control": 20,
+        "n_treatment": 19,
+        "n_total": 39,
+    }
+    thirty = result["rows"][config.BASELINE_GRID.index(0.30)]
+    assert [cell["days"] for cell in thirty["by_period"]] == [91, 182, 364]
+    assert thirty["by_period"][2]["smallest_detectable_rate"] == pytest.approx(0.515094, abs=1e-6)
+    assert "Do not restate or add up its numbers" in result["note"]
+    assert outcome.spec == spec  # a computation, not a change
+    shown = outcome.shown
+    assert shown.title == "Computed by code: the smallest change each period can detect"
+    assert shown.columns == (
+        "Baseline rate",
+        "3 months (91 days)",
+        "6 months (182 days)",
+        "12 months (364 days)",
+    )
+    assert shown.rows[0] == ("Control / treatment", "20 / 19", "39 / 39", "79 / 78")
+    # 30% over a year: only a large change (78 per group; brentq gives 0.515094)
+    assert shown.rows[4][3] == "51.51% (+21.51 pp)"
+    assert "The baseline rate is not known yet, so several are shown." in shown.notes
+
+
+def test_feasibility_with_a_known_baseline_has_one_row(spec_data):
+    outcome = run(ExperimentSpec.model_validate(spec_data), "feasibility")
+
+    assert outcome.result["baseline_known"] is True
+    assert [row["baseline_rate"] for row in outcome.result["rows"]] == [0.10]
+    assert [p["days"] for p in outcome.result["periods"]] == [14, 28, 56]
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (lambda d: d["inputs"].pop("daily_eligible_users"), "new eligible units"),
+        (lambda d: d.update(metrics=[]), "primary metric"),
+    ],
+)
+def test_feasibility_explains_what_is_missing(spec_data, change, error):
+    change(spec_data)
+
+    outcome = run(ExperimentSpec.model_validate(spec_data), "feasibility")
+
+    assert error in outcome.result["error"]
+    assert outcome.shown is None
+
+
+def test_feasibility_is_shown_in_the_request_language(spec_data_ko):
+    outcome = run(ExperimentSpec.model_validate(spec_data_ko), "feasibility")
+
+    assert outcome.shown.title == "코드 계산: 기간별로 확인할 수 있는 가장 작은 변화"
+    assert outcome.shown.columns[1] == "2주"
+
+
+def test_pause_design_ends_without_changing_the_spec(empty_inputs):
+    messages = [*SIGNUP_MESSAGES, "알겠어, 여기서 멈추고 알아본 뒤에 다시 할게."]
+
+    outcome = run(empty_inputs, "pause_design", messages, user_agreed="여기서 멈추고")
+
+    assert outcome.pause is True and outcome.result["ok"] is True
+    assert outcome.spec == empty_inputs
+
+
+@pytest.mark.parametrize("agreed", ["여기서 멈추고", "  ", "기준 전환율을 모르겠어"])
+def test_pause_design_needs_the_users_agreement_from_their_latest_message(empty_inputs, agreed):
+    """D-47: a quote from an earlier message, or none, does not end the conversation."""
+    messages = ["기준 전환율을 모르겠어", "과거 기록으로도 알 수 없어."]
+
+    outcome = run(empty_inputs, "pause_design", messages, user_agreed=agreed)
+
+    assert outcome.pause is False
+    assert "Ask the user whether to stop here" in outcome.result["error"]
+
+
+ASSUMING = [*SIGNUP_MESSAGES, "모르니까 30% 정도로 가정하고 가자."]
+
+
+def test_an_assumed_baseline_is_recorded_as_an_assumption(empty_inputs):
+    """D-49: the user's own words, marked as their assumption, with a D019 warning."""
+    outcome = run(
+        empty_inputs,
+        "record_inputs",
+        ASSUMING,
+        items=[
+            {"field": "baseline_rate", "value": 0.3, "evidence": "30% 정도로 가정", "assumed": True}
+        ],
+    )
+
+    baseline = outcome.spec.inputs.baseline_rate
+    assert (baseline.value, baseline.source, baseline.evidence) == (
+        0.3,
+        "assumed",
+        "30% 정도로 가정",
+    )
+    assert "D019" in [issue["code"] for issue in outcome.result["issues"]]
+
+
+def test_an_assumption_still_needs_the_users_words(empty_inputs):
+    outcome = run(
+        empty_inputs,
+        "record_inputs",
+        SIGNUP_MESSAGES,
+        items=[{"field": "baseline_rate", "value": 0.3, "evidence": "30%", "assumed": True}],
+    )
+
+    assert outcome.spec.inputs.baseline_rate is None
+    assert "not a quote" in outcome.result["rejected"][0]["reason"]
+
+
+def test_only_the_baseline_rate_can_be_assumed(empty_inputs):
+    outcome = run(
+        empty_inputs,
+        "record_inputs",
+        SIGNUP_MESSAGES,
+        items=[{"field": "mde", "value": 0.1, "evidence": "상대 10% 개선", "assumed": True}],
+    )
+
+    assert outcome.result["rejected"][0]["reason"] == (
+        "Only baseline_rate can be recorded as an assumption."
+    )
