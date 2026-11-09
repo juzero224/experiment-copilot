@@ -889,7 +889,22 @@ KO: dict[str, str] = {
     "Open questions:": "미결 질문:",
     "paused": "멈춤",
     "Paused. The design so far:": "여기서 멈췄습니다. 지금까지의 설계:",
-    # Assumed baseline rate (D-49)
+    # Assumed baseline rate (D-49) and how it compares with the data (D-50)
+    "**Baseline rate assumed in the design:** {assumed} (the user's assumption). The "
+    "control group's observed rate is {observed}.": (
+        "**설계 때 가정한 기준 비율:** {assumed} (사용자 가정). 대조군의 관측 비율은 "
+        "{observed}입니다."
+    ),
+    "At the observed rate, these group sizes could not tell any rate apart.": (
+        "관측 비율에서 이번 그룹 크기로는 어떤 비율도 구별할 수 없었습니다."
+    ),
+    "At the observed rate, the closest rate these group sizes could tell apart is "
+    "{detectable} ({change}); the design was planned for {planned} ({planned_change}).": (
+        "관측 비율에서 이번 그룹 크기로 구별할 수 있었던 가장 가까운 비율은 {detectable} "
+        "({change})이고, 설계는 {planned} ({planned_change})를 목표로 했습니다."
+    ),
+    "Where the two rates differ, the chance of detecting the planned effect differs from "
+    "the plan.": "두 비율이 다르면 계획한 효과를 감지할 가능성도 계획과 달라집니다.",
     "assumed": "사용자 가정",
     "The baseline rate is an assumption, not a measured rate. If the real rate differs, the "
     "effect this sample can detect differs too; compare it with the control group's observed "

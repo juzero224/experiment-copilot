@@ -165,5 +165,6 @@
     ],
     "provisional": null
   },
-  "interpretation": null
+  "interpretation": null,
+  "assumed_baseline": null
 }

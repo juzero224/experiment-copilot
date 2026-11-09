@@ -305,6 +305,16 @@ class Interpretation(_Model):
     model: str
 
 
+class AssumedBaseline(_Model):
+    """An assumed baseline rate next to what the control group showed (D-50). Never a
+    decision; the report writes it."""
+
+    assumed_rate: float  # what the user assumed when designing (D-49)
+    observed_rate: float  # the primary metric's control rate
+    planned_rate: float  # the design's target rate (plan.p_treatment)
+    detectable_rate: float | None  # closest rate these groups could tell apart at the observed
+
+
 class AnalysisResult(_Model):
     """Contents of analysis.json (§3.3)."""
 
@@ -319,3 +329,4 @@ class AnalysisResult(_Model):
     validity: Validity
     decision: Decision
     interpretation: Interpretation | None = None
+    assumed_baseline: AssumedBaseline | None = None  # only for an assumed rate (D-50)

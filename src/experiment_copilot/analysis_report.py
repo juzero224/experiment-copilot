@@ -7,7 +7,13 @@ in the request's language (D-41).
 """
 
 from experiment_copilot import analysis, config, interim, text
-from experiment_copilot.models import AnalysisResult, ExperimentSpec, GroupStats, MetricResult
+from experiment_copilot.models import (
+    AnalysisResult,
+    AssumedBaseline,
+    ExperimentSpec,
+    GroupStats,
+    MetricResult,
+)
 from experiment_copilot.report import (
     bullets,
     cell,
@@ -315,6 +321,8 @@ def _results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[st
         "",
         *_metric_table(roles["primary"], lang, worst_case=False),
     ]
+    if result.assumed_baseline is not None:
+        lines += ["", _assumed_baseline(result.assumed_baseline, lang)]
 
     guardrails = roles["guardrail"]
     alpha = spec.inputs.alpha.value
@@ -371,6 +379,42 @@ def _results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[st
         for m in unsupported
     ] or [t("None.")]
     return lines
+
+
+def _assumed_baseline(compared: AssumedBaseline, lang: str) -> str:
+    """The design's assumed baseline next to the observed control rate (D-50)."""
+    t = text.translator(lang)
+    observed = compared.observed_rate
+    sentences = [
+        t(
+            "**Baseline rate assumed in the design:** {assumed} (the user's assumption). The "
+            "control group's observed rate is {observed}.",
+            assumed=rate(compared.assumed_rate),
+            observed=rate(observed),
+        )
+    ]
+    if compared.detectable_rate is None:
+        sentences.append(
+            t("At the observed rate, these group sizes could not tell any rate apart.")
+        )
+    else:
+        sentences.append(
+            t(
+                "At the observed rate, the closest rate these group sizes could tell apart is "
+                "{detectable} ({change}); the design was planned for {planned} ({planned_change}).",
+                detectable=rate(compared.detectable_rate),
+                change=points(compared.detectable_rate - observed, lang),
+                planned=rate(compared.planned_rate),
+                planned_change=points(compared.planned_rate - compared.assumed_rate, lang),
+            )
+        )
+    sentences.append(
+        t(
+            "Where the two rates differ, the chance of detecting the planned effect differs "
+            "from the plan."
+        )
+    )
+    return " ".join(sentences)
 
 
 def _metric_table(metrics: list[MetricResult], lang: str, *, worst_case: bool) -> list[str]:

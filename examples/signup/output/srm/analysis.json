@@ -248,5 +248,6 @@
       "sample_progress": 0.9377442042198489
     }
   },
-  "interpretation": null
+  "interpretation": null,
+  "assumed_baseline": null
 }

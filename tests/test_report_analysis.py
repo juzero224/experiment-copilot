@@ -15,7 +15,8 @@ from experiment_copilot.analysis import DECISION_LABELS, UNVERIFIABLE, analyze
 from experiment_copilot.analysis_report import render_report
 from experiment_copilot.data import check_quality, load_csv
 from experiment_copilot.models import Interpretation
-from experiment_copilot.report import p_value
+from experiment_copilot.report import p_value, rate
+from experiment_copilot.stats import min_detectable_rate
 from experiment_copilot.text import tr
 from experiment_copilot.text_ko import KO
 
@@ -369,3 +370,67 @@ def test_korean_direction_so_far(tmp_path, spec_data_ko):
     assert "Primary 지표는 개선 쪽을 가리킵니다 (95% 신뢰구간 " in rendered
     assert "계획 표본의 61%)." in rendered
     assert "잠정 결론" not in rendered
+
+
+# D-50: an assumed baseline rate next to what the control group showed.
+
+
+def assume_baseline(spec_data, rate=0.10, words="10% 정도로 가정"):
+    spec_data["inputs"]["baseline_rate"] = {"value": rate, "source": "assumed", "evidence": words}
+    return spec_data
+
+
+def test_an_assumed_baseline_is_compared_with_the_control_rate(tmp_path, spec_data):
+    result, rendered = report_for(tmp_path, assume_baseline(spec_data), "launch_candidate")
+
+    compared = result.assumed_baseline
+    assert compared.assumed_rate == 0.10
+    assert compared.observed_rate == result.metrics[0].control.rate
+    primary = rendered.split("### Primary metric")[1].split("### Guardrail metrics")[0]
+    assert "**Baseline rate assumed in the design:** 10.00% (the user's assumption)." in primary
+    assert f"The control group's observed rate is {rate(compared.observed_rate)}." in primary
+    assert "the design was planned for 11.00% (+1.00 pp)." in primary
+    assert "differs from the plan." in primary
+    assert not OVERCLAIMS.search(primary)
+    assert result.decision.code == "LAUNCH_CANDIDATE"  # the comparison never changes it
+
+
+def test_a_measured_baseline_gets_no_comparison(tmp_path, spec_data):
+    result, rendered = report_for(tmp_path, spec_data, "launch_candidate")
+
+    assert result.assumed_baseline is None
+    assert "Baseline rate assumed in the design" not in rendered
+
+
+def test_korean_assumed_baseline_comparison(tmp_path, spec_data_ko):
+    _, rendered = report_for(tmp_path, assume_baseline(spec_data_ko), "launch_candidate")
+
+    assert "**설계 때 가정한 기준 비율:** 10.00% (사용자 가정). 대조군의 관측 비율은 " in rendered
+    assert "설계는 11.00% (+1.00%p)를 목표로 했습니다." in rendered
+    assert not OVERCLAIMS_KO.search(rendered)
+
+
+def test_the_detectable_rate_is_worked_out_at_the_observed_rate(tmp_path, spec_data):
+    """Not post-hoc power: the observed control rate, the real group sizes, the planned
+    alpha, power and split; the observed effect is not used."""
+    result, _ = report_for(tmp_path, assume_baseline(spec_data, 0.30, "30% 정도로 가정"), "interim")
+
+    primary = result.metrics[0]
+    expected = min_detectable_rate(
+        primary.control.rate,
+        primary.control.users,
+        primary.treatment.users,
+        "increase",
+        0.05,
+        0.80,
+        0.5,
+    )
+    assert result.assumed_baseline.detectable_rate == expected
+    assert result.assumed_baseline.planned_rate == pytest.approx(0.33)
+
+
+def test_no_comparison_when_the_data_failed_a_quality_check(tmp_path, spec_data):
+    result, rendered = report_for(tmp_path, assume_baseline(spec_data), "quality_fail")
+
+    assert result.assumed_baseline is None
+    assert "Baseline rate assumed in the design" not in rendered

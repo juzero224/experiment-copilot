@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Literal
 from experiment_copilot import __version__, config, stats, text
 from experiment_copilot.models import (
     AnalysisResult,
+    AssumedBaseline,
     Check,
     Decision,
     ExperimentSpec,
@@ -228,6 +229,35 @@ def analyze(
         metrics=metrics,
         validity=validity,
         decision=decide(spec, validity, metrics),
+        assumed_baseline=_assumed_baseline(spec, metrics),
+    )
+
+
+def _assumed_baseline(spec: ExperimentSpec, metrics: list[MetricResult]) -> AssumedBaseline | None:
+    """The assumed baseline rate next to the observed control rate (D-50). The closest
+    detectable rate is worked out again at the observed rate with the real group sizes."""
+    baseline = spec.inputs.baseline_rate
+    primary = next((m for m in metrics if m.role == "primary"), None)
+    if baseline is None or baseline.source != "assumed" or primary is None:
+        return None
+    observed = primary.control.rate
+    detectable = None
+    if 0 < observed < 1:
+        inputs = spec.inputs
+        detectable = stats.min_detectable_rate(
+            observed,
+            primary.control.users,
+            primary.treatment.users,
+            next(m for m in spec.metrics if m.role == "primary").desired_direction,
+            inputs.alpha.value,
+            inputs.power.value,
+            inputs.treatment_share.value,
+        )
+    return AssumedBaseline(
+        assumed_rate=baseline.value,
+        observed_rate=observed,
+        planned_rate=spec.plan.p_treatment,
+        detectable_rate=detectable,
     )
 
 
