@@ -889,6 +889,60 @@ KO: dict[str, str] = {
     "Open questions:": "미결 질문:",
     "paused": "멈춤",
     "Paused. The design so far:": "여기서 멈췄습니다. 지금까지의 설계:",
+    # The local screen (D-51)
+    "Open the local screen in your browser: experiments, the design conversation and "
+    "design documents (127.0.0.1 only).": (
+        "브라우저에서 로컬 화면을 엽니다: 실험 목록, 설계 대화, 설계서 (127.0.0.1에서만)."
+    ),
+    "Port to listen on (default {port}).": "열 포트 (기본 {port}).",
+    "Open the browser (with --no-browser, only print the address).": (
+        "브라우저를 엽니다 (--no-browser면 주소만 출력)."
+    ),
+    "Cannot open port {port}: {error}": "{port}번 포트를 열 수 없습니다: {error}",
+    "The local screen is at {url}. Press Ctrl+C to stop.": (
+        "로컬 화면 주소: {url} (끄려면 Ctrl+C)"
+    ),
+    "Describe what you want to test.": "무엇을 실험하고 싶은지 적어 주세요.",
+    "No experiment named {name}.": "{name} 실험이 없습니다.",
+    "The screen is not waiting for a message.": "지금은 메시지를 받을 차례가 아닙니다.",
+    "The screen is not waiting for a confirmation.": "지금은 확정 여부를 받을 차례가 아닙니다.",
+    "The conversation stopped because of an unexpected error.": (
+        "예상하지 못한 오류로 대화가 멈췄습니다."
+    ),
+    "Experiments": "실험",
+    "Open on 127.0.0.1 only": "127.0.0.1에서만 열림",
+    "Today": "오늘",
+    "Yesterday": "어제",
+    "Previous 7 days": "지난 7일",
+    "Older": "이전",
+    "Describe the change and the effect you expect": "바꾸려는 것과 기대하는 효과를 적어 주세요",
+    "You can start without knowing the numbers": "숫자를 몰라도 시작할 수 있어요",
+    "Will calling studios that have not opened a class ten days after joining the platform raise "
+    "openings?": "입점 열흘 뒤에도 수업이 없는 공방에 전화하면 개설이 늘까?",
+    "Will a new signup button design raise signups?": "회원가입 버튼 디자인을 바꾸면 가입이 늘까?",
+    "Numbers are computed by code. Only the conversation and design text go to OpenAI, "
+    "never your result data.": (
+        "숫자는 코드가 계산합니다. 대화와 설계 텍스트만 OpenAI로 보내고, 결과 데이터는 보내지 "
+        "않습니다."
+    ),
+    "Reply to Copilot": "Copilot에게 답하기",
+    "On this page": "이 문서에서",
+    "Show the full confirmation screen": "확인 화면 전체 보기",
+    "Suggest changes": "고칠 점 적기",
+    "New experiment": "새 실험",
+    "What would you like to test?": "무엇을 실험해 볼까요?",
+    "Send": "보내기",
+    "Stop": "멈추기",
+    "Conversation": "대화",
+    "Design document": "설계서",
+    "Conversation record": "대화 기록",
+    "Continue this design": "이 설계 이어 가기",
+    "Confirm": "확정",
+    "What should change? (optional)": "무엇을 바꿀까요? (선택)",
+    "Thinking...": "생각하는 중...",
+    "No experiments yet.": "아직 실험이 없습니다.",
+    "Nothing recorded yet.": "아직 기록이 없습니다.",
+    "Could not read this spec.": "이 spec을 읽을 수 없습니다.",
     # Assumed baseline rate (D-49) and how it compares with the data (D-50)
     "**Baseline rate assumed in the design:** {assumed} (the user's assumption). The "
     "control group's observed rate is {observed}.": (

@@ -292,7 +292,7 @@ def test_the_recorded_screen_does_not_depend_on_the_terminal_width(monkeypatch, 
     screens = []
     for columns in ("40", "250"):
         monkeypatch.setenv("COLUMNS", columns)
-        screens.append(cli_design._screen(spec))
+        screens.append(cli_design.confirmation_screen(spec))
 
     assert screens[0] == screens[1]
     assert max(len(line) for line in screens[0].splitlines()) <= config.TRANSCRIPT_WIDTH
@@ -338,7 +338,7 @@ def test_the_recorded_screen_keeps_every_character_of_long_korean_messages(spec_
     }
     spec = design.recompute(ExperimentSpec.model_validate(spec_data_ko))
 
-    screen = cli_design._screen(spec)
+    screen = cli_design.confirmation_screen(spec)
 
     assert "D019" in screen
     assert "…" not in screen

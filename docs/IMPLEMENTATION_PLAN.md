@@ -112,6 +112,7 @@
 | D-48 | 설계서 읽는 법 | `design.md` 맨 위(생성 파일 안내 다음)에 부분마다 누가 썼고 무엇으로 확인했는지 표로 적는다: 요청(사용자 원문), 상황·가설·변형·지표·위험·미결 질문·가정(design 대화에서는 AI가 정리, 코드는 내용을 확인하지 않고 사용자가 말하지 않은 숫자만 막음, 확정할 때 사용자가 확인), 입력값의 "사용자" 값(design 대화에서는 코드가 인용 문장을 대화 원문과 대조), 기본값·파생값과 표본·기간·종료 기준·확인 항목·검증(코드, 같은 입력이면 같은 결과) | 사용자 결정 (2026-11-09, 맨 위 표). 손으로 쓴 spec도 같은 설계서를 쓰므로 "AI가 썼다"고 단정하지 않는다(CLAUDE.md 규칙 6) |
 | D-49 | 가정한 기준 비율 | 기준 비율을 알 수 없으면 사용자가 그럴듯한 값을 골라(예: 실현 가능성 표의 행) 자기 말로 말하고, Agent가 `record_inputs`에 `assumed: true`로 기록한다. 출처는 `assumed`(사용자 가정)로 남고 evidence 검증은 같다. 기준 비율에만 쓸 수 있다. 가정값이면 D019 경고: 실제 비율이 다르면 같은 표본으로 감지할 수 있는 효과가 달라지니 분석 때 대조군의 관측 비율과 비교하라고 알린다. 모델은 값을 대신 고르지 않는다 | 사용자 결정 (2026-11-09, "가정 기준 비율까지"). 2026-11-09 실제 모델 시험에서 기준 비율을 끝내 알 수 없으면 멈추는 것 말고 길이 없었다. 고정 표본 검정 자체는 가정과 무관하게 타당하고, 가정이 틀리면 검정력만 달라진다. 확인한 값과 진술을 구분한다(CLAUDE.md 규칙 6) |
 | D-50 | 가정한 기준 비율과 관측 비교 | 설계의 기준 비율이 가정값(D-49)이고 Primary 지표가 계산됐으면 `analyze`가 가정한 비율, 대조군의 관측 비율, 설계의 목표 비율, 관측 비율에서 실제 그룹 크기로 감지할 수 있었던 가장 가까운 비율(`stats.min_detectable_rate`, §6.4.1. 관측 비율이 0이나 1이면 계산하지 않는다)을 `AnalysisResult.assumed_baseline`에 숫자로 남기고, `report.md`의 Primary 표 아래에 문장으로 쓴다. 판단(③)은 바꾸지 않고 LLM 해석 payload에도 넣지 않는다 | 사용자 결정 (2026-11-09, "가정 비율 비교 추가"). D019가 "분석 때 대조군 비율과 비교하라"고 안내만 했다. 관측된 효과가 아니라 관측된 기준 비율로 다시 계산하므로, 관측 효과로 검정력을 구하는 사후 검정력과 다르다 |
+| D-51 | 로컬 화면 (v0.2, 기준 문서 1.3) | `expcopilot ui`가 표준 라이브러리 `http.server`로 `127.0.0.1`에만 서버를 열고 브라우저에서 HTML·JS 화면을 보여 준다. 새 의존성·웹 프레임워크·프론트엔드 빌드가 없다. 화면은 입력과 표시만 하고, 설계 대화는 CLI와 같은 `design_agent.run`을 대화마다 스레드 하나에서 돌리며 `Session`의 입력·확인을 큐로 기다린다. 파일 저장과 대화 기록은 CLI와 같은 `cli_design.DesignFiles`를 쓴다. 첫 단계(UI-1)는 실험 목록, 설계 대화(코드 계산 표·확정), 설계서·대화 기록 보기이고, 분석 화면은 UI-2다. 다른 사이트가 이 서버를 부르지 못하게 `Host`가 `127.0.0.1:<port>`나 `localhost:<port>`가 아니면 거절하고, POST는 `application/json`만 받는다 | 사용자 결정 (2026-11-10): 기준 문서 변경 승인, 기술 방식 A(표준 라이브러리 서버 + HTML/JS), 설계 화면부터. Streamlit은 입력마다 화면 코드를 다시 실행해 도구를 여러 번 부르는 대화 루프와 맞지 않고, FastAPI는 의존성이 둘 늘어난다. 지역 단일 사용자에는 표준 라이브러리로 충분하다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -219,7 +220,10 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── __init__.py           # __version__
 │   ├── cli.py
 │   ├── cli_sample_size.py    # sample-size 명령 (P2에서 cli.py에서 나눔)
-│   ├── cli_design.py         # design 명령 (W3-8에서 cli.py에서 나눔)
+│   ├── cli_design.py         # design 명령 (W3-8에서 cli.py에서 나눔), DesignFiles
+│   ├── cli_ui.py             # ui 명령: 로컬 화면 서버와 대화 스레드 (D-51)
+│   ├── markdown_html.py      # 설계서·대화 기록 Markdown → 안전한 HTML (D-51)
+│   ├── web/                  # 로컬 화면의 index.html, app.js, style.css (D-51)
 │   ├── cli_analyze.py        # analyze 명령
 │   ├── config.py
 │   ├── models.py
@@ -257,7 +261,10 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | 모듈 | 책임 | 하지 않는 것 |
 |---|---|---|
 | `cli.py` | Typer 앱, `sample-size`·`validate` 명령, 공통 출력·오류 도우미(예외 → 메시지·종료 코드) | 계산, 비즈니스 규칙 |
-| `cli_sample_size.py`, `cli_design.py`, `cli_analyze.py` | `sample-size`·`design`·`analyze` 명령, 사용자 확인 질문 입력 받기. `cli.py`가 400줄을 넘어 W3-8(`design`·`analyze`)과 P2(`sample-size`)에서 나눴다(§2.3 규칙 5) | 계산, 비즈니스 규칙 |
+| `cli_sample_size.py`, `cli_design.py`, `cli_analyze.py` | `sample-size`·`design`·`analyze` 명령, 사용자 확인 질문 입력 받기. `cli.py`가 400줄을 넘어 W3-8(`design`·`analyze`)과 P2(`sample-size`)에서 나눴다(§2.3 규칙 5). `cli_design.DesignFiles`는 설계 대화 하나의 저장(폴더, `spec.json`, `design.md`)과 `conversation.md` 기록을 맡고 `ui`도 같이 쓴다(D-51) | 계산, 비즈니스 규칙 |
+| `cli_ui.py` | `ui` 명령, 로컬 HTTP 서버(§4.5), 설계 대화 스레드와 이벤트, 화면 문구 | 계산, 판단, 렌더링 규칙 |
+| `markdown_html.py` | 이 도구가 쓰는 Markdown(제목, 문단, 목록, 표, 인용, 코드 블록, 굵게·기울임·코드)을 HTML로. 모든 글자를 먼저 이스케이프한다 | 일반 Markdown 전체 지원 |
+| `web/` | 화면의 정적 파일. 서버 API만 부르고 계산하지 않는다 | 계산, 판단 |
 | `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
 | `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
@@ -284,7 +291,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 
 1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만 import한다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `analysis_report`, `interim`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `analysis_report`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -530,6 +537,7 @@ experiments/20261024-signup-button/
 | `expcopilot design [REQUEST]` | 필요 | 대화형 실험 설계 → `spec.json`, `design.md` |
 | `expcopilot validate SPEC` | 불필요 | 설계 검증·재계산, `--confirm`으로 확정 |
 | `expcopilot analyze DATA` | 선택 | 확정된 spec 기반 결과 분석 → `analysis.json`, `report.md` |
+| `expcopilot ui` | 설계 대화에 필요 | 로컬 화면(브라우저)에서 실험 목록, 설계 대화, 설계서 보기 (v0.2, D-51) |
 | `expcopilot --version` | 불필요 | 버전 출력 |
 
 ### 4.2 명령 상세
@@ -659,6 +667,36 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 - 출력을 파일로 리디렉션하면 Windows는 로캘 인코딩(예: CP949)을 쓰고, 여기에 없는 문자("—" 등)는 오류를 낸다. CLI는 시작할 때 stdout·stderr를 표시할 수 없는 문자만 `?`로 바꾸도록 설정한다. 저장하는 파일은 언제나 UTF-8이다.
 
 ---
+
+### 4.5 로컬 화면 (`expcopilot ui`, D-51)
+
+```text
+expcopilot ui [--out experiments] [--port UI_PORT] [--model M] [--no-browser]
+```
+
+- `127.0.0.1:<port>`에만 연다. 포트가 쓰이고 있으면 오류와 함께 종료 코드 1이다. 열리면 주소를 출력하고, `--no-browser`가 아니면 브라우저를 연다. Ctrl+C로 끈다(종료 코드 0).
+- 화면 문구는 `EXPCOPILOT_LANG`을, 실험에 대한 글(대화, 설계서, 오류)은 CLI처럼 요청 언어를 따른다(D-41).
+- API 키가 없어도 목록과 설계서 보기는 된다. 대화를 시작하면 CLI와 같은 안내(`NO_API_KEY_HELP`)를 오류로 돌려준다.
+
+API (JSON, 화면 전용. 다른 프로그램이 쓰는 공개 API가 아니다):
+
+| 요청 | 동작 |
+|---|---|
+| `GET /` , `GET /static/<file>` | `web/`의 정적 파일 |
+| `GET /api/strings` | 화면 문구(영어 문장 → 화면 언어 문장)와 화면 언어 |
+| `GET /api/experiments` | `--out` 아래 각 폴더의 `spec.json`에서 id, 제목, 상태, 수정 시각. 읽을 수 없는 spec은 `error`와 함께 표시한다 |
+| `GET /api/experiments/<id>` | 제목, 상태, `design.md`와 `conversation.md`의 HTML(`markdown_html`) |
+| `GET /api/conversations` | 아직 끝나지 않은 대화(id, spec id). 화면을 새로 고치면 마지막 대화에 다시 붙어 이벤트를 처음부터 받는다 |
+| `POST /api/conversations` | `{request}`로 새 설계, `{spec_id, message?}`로 저장된 설계 이어 가기. 대화 id를 돌려준다 |
+| `GET /api/conversations/<cid>/events?after=n` | n번째 뒤의 이벤트. 새 이벤트가 없으면 `UI_POLL_SECONDS`까지 기다린다. 지금 무엇을 기다리는지(`message`·`confirm`·없음)와 끝났는지 함께 |
+| `POST /api/conversations/<cid>/messages` | `{text}` 사용자 메시지. 메시지를 기다리지 않을 때는 409 |
+| `POST /api/conversations/<cid>/confirm` | `{confirmed, reason?}` 확인 답. 확인을 기다리지 않을 때는 409 |
+| `POST /api/conversations/<cid>/stop` | 대화를 멈춘다(메시지 대기면 `quit`, 확인 대기면 `interrupted`, CLI의 `/quit`·Ctrl+C와 같다) |
+
+- 이벤트: `user`, `copilot`(모델 글과, 모델이 쓴 Markdown을 `markdown_html`로 바꾼 HTML), `table`(코드 계산 표: 제목·열·행·메모, D-45), `confirm`(spec에서 코드가 만든 확인 문장(결정, 배정 단위, 측정 기간, 계획)과 경고, CLI 확인 화면과 같은 글, 설계서 HTML. 모델의 말은 넣지 않는다), `saved`(spec id), `ended`(종료 이유, 안내 문장, spec id). `conversation.md`에는 CLI와 같은 형식으로 적는다.
+- 대화 하나는 스레드 하나에서 `design_agent.run`을 돌린다. `Session.ask`·`confirm`은 큐에서 답을 기다리고, `say`·`show`·`save`는 이벤트를 쌓고 `DesignFiles`로 저장·기록한다. LLM 오류는 `ended` 이벤트에 CLI와 같은 문장으로 담는다.
+- 화면을 새로 고치거나 닫아 기다리던 요청이 끊기면 조용히 넘어간다(터미널에 traceback을 남기지 않는다).
+- 보안: `Host`가 `127.0.0.1:<port>`·`localhost:<port>`가 아니면 403, POST의 `Content-Type`이 `application/json`이 아니면 415. 다른 사이트가 브라우저를 통해 이 서버에 요청하는 것(CSRF, DNS rebinding)을 막는다. 화면 HTML에 넣는 글은 모두 이스케이프한다.
 
 ## 5. LLM Agent
 
@@ -1110,6 +1148,8 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `BASELINE_GRID` | (0.05, 0.10, 0.20, 0.30, 0.50, 0.70) | 기준 비율을 모를 때 실현 가능성 표의 행(D-44) |
 | `HORIZON_GRID_DAYS` | (14, 28, 56, 91, 182, 364) | 실현 가능성 표의 기간 후보: 2주, 4주, 8주, 3개월, 6개월, 1년(D-44) |
 | `FEASIBILITY_MIN_UNITS_PER_GROUP` | 100 | 실현 가능성 표가 시작하는 기간: 그룹마다 이만큼 모이는 가장 짧은 기간(D-44) |
+| `UI_PORT` | 8765 | `expcopilot ui`의 기본 포트(D-51) |
+| `UI_POLL_SECONDS` | 25 | 화면이 새 이벤트를 기다리는 최대 시간(초, D-51) |
 | `TRANSCRIPT_WIDTH` | 100 | `conversation.md`에 확정 단계 설계 화면을 적을 때의 폭(문자 칸, D-37) |
 
 ---
@@ -1225,6 +1265,7 @@ B,14760,1640,5390,151
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 (`tests/test_interpret.py`) | 기본 |
 | 해석 검사 | `agent/interpret` | `FakeLLMClient`로 판단 불일치 폐기, 숫자·형식 오류 재요청과 폐기, API 오류 처리 (`tests/test_interpret.py`) | 기본 |
 | E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 분석 경로(`analyze`, W3-8, `tests/test_cli_analyze.py`), 전체 경로(`design` → `validate` → `analyze`, 사용자 확인 답은 입력으로 전달, W4-1, `tests/test_e2e.py`) | 기본 |
+| 로컬 화면 | `cli_ui`, `markdown_html` | 포트 0으로 띄운 서버에 `urllib`로 요청: 정적 파일, 목록·설계서, 가짜 LLM으로 새 설계부터 확정까지의 이벤트와 저장 파일, 이어 가기, 멈춤, 409, API 키 없음, `Host`·`Content-Type` 거절. Markdown 변환과 이스케이프(`tests/test_cli_ui.py`, `tests/test_markdown_html.py`). JS 화면은 브라우저에서 손으로 확인한다 | 기본 |
 | 실패 경로 | CLI | 저장 실패, Ctrl+C, 좁은 인코딩으로 리디렉션한 출력(W4-2, `tests/test_cli_robustness.py`) | 기본 |
 | 예제 | `examples/` | 생성 스크립트로 다시 만든 파일이 저장소의 예제와 같은지(W4-3, `tests/test_examples.py`) | 기본 |
 | LLM 클라이언트 | `agent/client` | SDK를 흉내 낸 stub으로 요청 형태(`reasoning_effort` 포함), 응답 변환, 오류 메시지, 키 없음, 환경 변수 읽기 확인 (`tests/test_llm_client.py`) | 기본 |
@@ -1637,6 +1678,20 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 
 ---
 
+### 12.7 v0.2 로컬 화면 (기준 문서 1.3, D-51)
+
+순서는 사용자가 정했다: 설계 화면 먼저, 분석 화면 다음.
+
+- [x] **UI-1 설계 화면:** `expcopilot ui`, 실험 목록, 새 설계·이어 가기 대화(코드 계산 표, 확정·고칠 점, 멈추기), 설계서·대화 기록 보기, `DesignFiles`로 CLI와 같은 저장, 테스트(§9.1 로컬 화면), README.
+  - 진행 메모 (2026-11-10):
+    - **구현:** `cli_design.py`의 저장·기록 클로저를 `DesignFiles` 클래스와 `new_spec`·`ending_message`·`confirmation_screen`·`fenced`·`markdown_table`로 꺼냈다(CLI 출력과 기록은 그대로, 기존 테스트 통과). 새 `cli_ui.py`(서버, API, 대화 스레드, 화면 문구 22개), `markdown_html.py`, `web/index.html`·`app.js`·`style.css`. 새 의존성 없음. `uv build`로 만든 wheel에 `web/` 파일이 들어가는 것을 확인했다.
+    - **테스트:** `tests/test_cli_ui.py` 15개(정적 파일·문구, 새 설계부터 확정까지와 저장 파일, 화면과 CLI의 `conversation.md`가 시각만 빼고 같음, 차례가 아닌 답 409, 멈춤 `quit`·확인 중 멈춤 `interrupted`, 이어 가기, 모델 오류, API 키 없음, 다른 Host 403·JSON 아닌 POST 415, 없는·깨진 spec, 쓰이는 포트, 새로 고침 뒤 다시 붙기, 모델 Markdown의 이스케이프, 끊긴 요청에 traceback 없음), `tests/test_markdown_html.py` 8개.
+    - **브라우저 확인 (내장 브라우저, 실제 `gpt-6-luna`):** 목록·설계서·대화 기록 보기, 새 설계 시작과 답 보내기, 대화 중 새로 고침 뒤 다시 붙기, 멈추기와 이어 가기 버튼, 휴대폰 폭(375px)에서 가로 넘침 없음. 확인하면서 고친 것: CSS `display: flex`가 `hidden`을 덮어 "이 설계 이어 가기"가 대화 중에 보이던 것, 모델의 `**굵게**`가 그대로 보이던 것, 새 실험이 대화가 끝나야 목록에 나오던 것, 새로 고치면 대화를 잃던 것, 긴 파일 경로의 가로 넘침, 끊긴 요청의 traceback.
+    - **확인하지 않은 것:** 확정 버튼을 실제 모델 대화로 끝까지 누른 경우(가짜 LLM 테스트로만 확인), macOS·Linux 브라우저.
+    - **화면 디자인 (2026-11-10, 사용자 결정):** Claude Design 캔버스에서 여러 시안(첫 시안, 노트북형, 대안 세 가지, 채팅형)을 그려 비교했고, 사용자가 "ChatGPT 스타일의 깔끔한 화면"을 골랐다. 회색 사이드바(새 실험, 날짜별 실험 목록), 가운데 한 줄 대화(내 말은 오른쪽 둥근 말풍선, Copilot 말은 말풍선 없는 글), 코드 계산 표는 "코드 계산" 표시가 붙은 카드, 확정은 spec에서 만든 사실·경고와 "확인 화면 전체 보기"가 있는 카드, 아래쪽 둥근 입력창과 데이터 안내 문구, 새 실험은 가운데 질문과 입력창·예시 두 개, 설계서는 표를 둥근 상자에 넣고 목차를 오른쪽에 둔다. 다크 모드 지원. 로고·이름·색은 우리 것이고 다른 회사 디자인을 복제하지 않았다.
+    - **디자인에 따른 변경:** `confirm` 이벤트에 `facts`·`warnings`(`cli_ui.confirm_facts`), 화면 문구 정리(32개), `markdown_html`이 표를 `table-wrap`으로 감싼다(넓은 표가 화면 안에서 가로로 스크롤). 가짜 LLM 데모 서버로 시작·표·확정·설계서를 브라우저에서 확인했고, 그때 찾은 좁은 표 열의 글자 단위 줄바꿈을 `word-break: keep-all`로 고쳤다.
+- [ ] **UI-2 분석 화면:** CSV 선택, 확인 질문(U01~U04) 답변, `--no-llm` 선택, 리포트 보기. UI-1을 써 본 뒤 범위를 정한다.
+
 ## 13. 기술적 위험과 대응
 
 | ID | 위험 | 가능성 | 영향 | 대응 | 조기 신호 |
@@ -1698,7 +1753,7 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 | 개발 | `ruff` | lint, format |
 | 개발 | `statsmodels` | 교차 검증 |
 
-추가하지 않는 것: 템플릿 엔진(Jinja 등), `python-dotenv`, LangChain·LangGraph, 웹 프레임워크, ORM·DB 드라이버, 속성 기반 테스트 라이브러리. 새 의존성이 필요하면 이 표와 §0을 먼저 고친다.
+추가하지 않는 것: 템플릿 엔진(Jinja 등), `python-dotenv`, LangChain·LangGraph, 웹 프레임워크, ORM·DB 드라이버, 속성 기반 테스트 라이브러리. 로컬 화면(D-51)은 표준 라이브러리(`http.server`, `threading`, `queue`, `webbrowser`)와 직접 쓴 HTML·JS만 쓴다(외부 스크립트·CDN 없음). 새 의존성이 필요하면 이 표와 §0을 먼저 고친다.
 
 ---
 
@@ -1720,7 +1775,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 - 원인이 확인된 교차 배정 사용자 제외 옵션 (D-20)
 - CSV 타임스탬프 기반 실험 기간·일별 유입 검증 (U01을 데이터 확인으로 전환)
 - 소표본 정확 검정 (D-27)
-- 로컬 화면(UI): 브라우저에서 설계 대화, 확인 질문 답변, 분석 실행, 리포트 보기를 하는 로컬 웹 화면. 2026-11-07 사용자 요청으로 기록했다. 터미널 대신 화면에서 진행하고 결과를 보고 싶다는 요구다. 기준 문서 §8.3의 "웹 프론트엔드"는 v0.1 범위 밖이므로, 넣으려면 기준 문서 변경 절차(§0.2)가 필요하다. 그 전까지는 `report.md`를 VS Code의 Markdown 미리보기 등으로 렌더링해 본다.
+- ~~로컬 화면(UI)~~: 2026-11-10 기준 문서 1.3으로 v0.2 범위에 넣었다(§12.7, D-51). 아래는 처음 기록한 내용이다. 브라우저에서 설계 대화, 확인 질문 답변, 분석 실행, 리포트 보기를 하는 로컬 웹 화면. 2026-11-07 사용자 요청으로 기록했다. 터미널 대신 화면에서 진행하고 결과를 보고 싶다는 요구다. 기준 문서 §8.3의 "웹 프론트엔드"는 v0.1 범위 밖이므로, 넣으려면 기준 문서 변경 절차(§0.2)가 필요하다. 그 전까지는 `report.md`를 VS Code의 Markdown 미리보기 등으로 렌더링해 본다.
 
 ---
 
@@ -1760,6 +1815,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-10 | 기준 문서 1.3(로컬 화면, 소유자 승인). D-51, §2 `cli_ui.py`·`markdown_html.py`·`web/`, §4.1·§4.5 `ui`, §6.8 `UI_PORT`·`UI_POLL_SECONDS`, §9.1, §12.7, §15, §16 |
 | 2026-11-09 | 가정 비율 비교 D-50. §3.3 `AssumedBaseline`, §10.2 통계 결과 |
 | 2026-11-09 | P4 실제 모델 시험 1 반영: D-49(가정한 기준 비율), D-45·D-47 보완, §3.2 `Source.ASSUMED`, §5.1 요약, §5.2 `pause_design` 인자·`assumed`, §5.4, §7 D019, §10.1 |
 | 2026-11-09 | P4 차별점 강화 결정 D-43~D-48. §2 모듈 책임, §4.2 `design`, §5.1~§5.5 도구 7개·표 표시·문자 검사·멈춤, §6.3 하루 평균, §6.4.1 최소 감지 효과, §6.8 상수 5개, §7 D007·D018, §9.1, §10.1, §12.6 |

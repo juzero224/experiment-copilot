@@ -1,6 +1,7 @@
 """The `design` command (docs/IMPLEMENTATION_PLAN.md §4.2, §5.1).
 
-The conversation and its files follow the language of the request (D-41).
+The conversation and its files follow the language of the request (D-41). DesignFiles
+saves a conversation's files the same way for the CLI and the local screen (D-51).
 """
 
 import io
@@ -77,54 +78,20 @@ def design_command(
                 lang,
             )
         lang = text.language(first_message)
-        now = datetime.now(UTC)
-        spec = design.recompute(
-            ExperimentSpec(
-                id=f"{now:%Y%m%d}-experiment",  # the model proposes the slug (D-35)
-                title="Untitled experiment",
-                created_at=now,
-                updated_at=now,
-                request=first_message,
-            )
-        )
+        spec = new_spec(first_message)
     t = text.translator(lang)
-    saved_to: list[Path] = [spec_path] if spec_path is not None else []
-    transcript = [f"\n## {datetime.now(UTC):%Y-%m-%d %H:%M} UTC\n"]
-
-    def record(entry: str = "") -> None:
-        """Add to conversation.md (D-37); entries wait until the experiment folder exists."""
-        transcript.append(entry)
-        if saved_to:
-            path = saved_to[0].with_name("conversation.md")
-            heading = (
-                "" if path.exists() else t("# Design conversation: {name}", name=path.parent.name)
-            )
-            storage.append_text(path, (heading + "\n" if heading else "") + "".join(transcript))
-            transcript.clear()
-
-    def save(updated: ExperimentSpec) -> ExperimentSpec:
-        if not saved_to:
-            folder = _new_folder(out, updated.id)
-            updated = updated.model_copy(update={"id": folder.name})
-            saved_to.append(folder / "spec.json")
-        storage.save_spec(updated, saved_to[0])
-        storage.save_text(saved_to[0].with_name("design.md"), report.render_design(updated))
-        record()  # the folder may be new: write what the conversation held so far
-        return updated
-
+    files = DesignFiles(out, spec_path, lang)
     you = t("You")
-    question = t("Confirm this design?")
-    shown = t("The design as shown for confirmation:")
 
     def ask() -> str:
         message = input(f"{you} > ")
         if message.strip():
-            record(f"\n**{you}:** {message.strip()}\n")
+            files.user(message.strip())
         return message
 
     def say(reply: str) -> None:
         console.print(Text(f"Copilot > {reply}"))
-        record(f"\n**Copilot:** {reply}\n")
+        files.copilot(reply)
 
     def show(computed: tables.Shown) -> None:
         """A table the code computed, shown and recorded as it is (D-45)."""
@@ -136,27 +103,26 @@ def design_command(
         console.print(table)
         for note in computed.notes:
             console.print(Text(note))
-        record(_markdown(computed))
+        files.table(computed)
 
     def confirm(proposed: ExperimentSpec) -> str | None:
         cli._print_design(console, proposed)
         console.print(cli._design_inputs_table(proposed))
-        # What the user is asked to agree to, even when the model wrote no summary (D-37).
-        record(f"\n*{shown}*\n" + _fenced(_screen(proposed)))
+        files.confirmation(proposed)
         try:
-            confirmed = typer.confirm(question, default=False)
+            confirmed = typer.confirm(t("Confirm this design?"), default=False)
         except typer.Abort:  # Ctrl+C or end of input; the draft is already saved
             raise KeyboardInterrupt from None
         if confirmed:
-            record(f"\n*{question}* {t('yes')}\n")
+            files.answer(True)
             return None
         reason = input(t("What should change? (optional) > ")).strip()
-        record(f"\n*{question}* {t('no')}. {reason}".rstrip() + "\n")
+        files.answer(False, reason)
         return reason
 
     if first_message:
-        record(f"\n**{you}:** {first_message}\n")
-    session = design_agent.Session(ask=ask, say=say, show=show, confirm=confirm, save=save)
+        files.user(first_message)
+    session = design_agent.Session(ask=ask, say=say, show=show, confirm=confirm, save=files.save)
     console.print(t("Type /show to see the design so far, or /quit to save and stop."))
     try:
         result = design_agent.run(
@@ -164,53 +130,141 @@ def design_command(
         )
     except LLMError as error:
         message = text.tr(lang, error.template, **error.values)
-        record(t("\n*Ended: error. {error}*\n", error=message))
+        files.error(message)
         resume = (
             t(
                 " Your draft is saved; continue with: expcopilot design --spec {path}",
-                path=saved_to[0],
+                path=files.spec_path,
             )
-            if saved_to
+            if files.spec_path
             else ""
         )
         cli._fail(f"{message}{resume}", lang)
     except OSError as error:  # saving the draft failed; the transcript cannot be written either
-        cli._save_failed(saved_to[0].parent if saved_to else out, error, lang)
+        cli._save_failed(files.spec_path.parent if files.spec_path else out, error, lang)
 
     if result.ended == "paused":  # what is still open, from the spec (D-47)
         so_far = design_agent.summary(result.spec)
         console.print(t("Paused. The design so far:"))
         console.print(Text(so_far))
-        record(f"\n*{t('Paused. The design so far:')}*\n" + _fenced(so_far))
-    record(t("\n*Ended: {ending}.*\n", ending=t(result.ended)))
-    if result.ended == "confirmed":
-        console.print(
-            t(
-                "Confirmed. Saved {spec} and {design}.",
-                spec=saved_to[0],
-                design=saved_to[0].with_name("design.md"),
-            )
+        files.paused(so_far)
+    files.ended(result.ended)
+    console.print(ending_message(result.ended, files.spec_path, lang))
+
+
+def new_spec(request: str) -> ExperimentSpec:
+    """A new draft for a request; the model proposes the slug later (D-35)."""
+    now = datetime.now(UTC)
+    return design.recompute(
+        ExperimentSpec(
+            id=f"{now:%Y%m%d}-experiment",
+            title="Untitled experiment",
+            created_at=now,
+            updated_at=now,
+            request=request,
         )
-        return
+    )
+
+
+def ending_message(ended: str, spec_path: Path | None, lang: str) -> str:
+    """What the user is told when a design conversation ends (§4.2)."""
+    t = text.translator(lang)
+    if ended == "confirmed":
+        return t(
+            "Confirmed. Saved {spec} and {design}.",
+            spec=spec_path,
+            design=spec_path.with_name("design.md"),
+        )
     reasons = {
         "interrupted": t("Stopped."),
         "turn_limit": t("The conversation reached {turns} turns.", turns=config.AGENT_MAX_TURNS),
         "tool_limit": t("The assistant made too many tool calls in one turn."),
     }
-    if result.ended in reasons:
-        console.print(reasons[result.ended])
-    if saved_to:
-        console.print(
+    lines = [reasons[ended]] if ended in reasons else []
+    if spec_path:
+        lines.append(
             t(
                 "Draft saved at {path}. Continue with: expcopilot design --spec {path}",
-                path=saved_to[0],
+                path=spec_path,
             )
         )
     else:
-        console.print(t("Nothing was saved."))
+        lines.append(t("Nothing was saved."))
+    return "\n".join(lines)
 
 
-def _screen(spec: ExperimentSpec) -> str:
+class DesignFiles:
+    """Where one design conversation is saved: the experiment folder with spec.json and
+    design.md (§3.5), and conversation.md (D-37). The CLI and the local screen (D-51)
+    share it, so both write the same files the same way."""
+
+    def __init__(self, out: Path, spec_path: Path | None, lang: str) -> None:
+        self.out = out
+        self.spec_path = spec_path  # set when the experiment folder exists
+        self.lang = lang
+        self._pending = [f"\n## {datetime.now(UTC):%Y-%m-%d %H:%M} UTC\n"]
+
+    def record(self, entry: str = "") -> None:
+        """Add to conversation.md; entries wait until the experiment folder exists."""
+        t = text.translator(self.lang)
+        self._pending.append(entry)
+        if self.spec_path is None:
+            return
+        path = self.spec_path.with_name("conversation.md")
+        heading = "" if path.exists() else t("# Design conversation: {name}", name=path.parent.name)
+        storage.append_text(path, (heading + "\n" if heading else "") + "".join(self._pending))
+        self._pending.clear()
+
+    def save(self, updated: ExperimentSpec) -> ExperimentSpec:
+        """Save the spec and design.md; the first save creates the folder and may change
+        the id to the folder's name."""
+        if self.spec_path is None:
+            folder = _new_folder(self.out, updated.id)
+            updated = updated.model_copy(update={"id": folder.name})
+            self.spec_path = folder / "spec.json"
+        storage.save_spec(updated, self.spec_path)
+        storage.save_text(self.spec_path.with_name("design.md"), report.render_design(updated))
+        self.record()  # the folder may be new: write what the conversation held so far
+        return updated
+
+    def user(self, message: str) -> None:
+        t = text.translator(self.lang)
+        self.record(f"\n**{t('You')}:** {message}\n")
+
+    def copilot(self, reply: str) -> None:
+        self.record(f"\n**Copilot:** {reply}\n")
+
+    def table(self, computed: tables.Shown) -> None:
+        self.record(markdown_table(computed))
+
+    def confirmation(self, proposed: ExperimentSpec) -> None:
+        """What the user is asked to agree to, even when the model wrote no summary."""
+        t = text.translator(self.lang)
+        shown = t("The design as shown for confirmation:")
+        self.record(f"\n*{shown}*\n" + fenced(confirmation_screen(proposed)))
+
+    def answer(self, confirmed: bool, reason: str = "") -> None:
+        t = text.translator(self.lang)
+        question = t("Confirm this design?")
+        if confirmed:
+            self.record(f"\n*{question}* {t('yes')}\n")
+        else:
+            self.record(f"\n*{question}* {t('no')}. {reason}".rstrip() + "\n")
+
+    def paused(self, so_far: str) -> None:
+        t = text.translator(self.lang)
+        self.record(f"\n*{t('Paused. The design so far:')}*\n" + fenced(so_far))
+
+    def error(self, message: str) -> None:
+        t = text.translator(self.lang)
+        self.record(t("\n*Ended: error. {error}*\n", error=message))
+
+    def ended(self, ending: str) -> None:
+        t = text.translator(self.lang)
+        self.record(t("\n*Ended: {ending}.*\n", ending=t(ending)))
+
+
+def confirmation_screen(spec: ExperimentSpec) -> str:
     """The confirmation screen as plain text, at a fixed width so the record is the same
     on every terminal."""
     capture = Console(file=io.StringIO(), width=config.TRANSCRIPT_WIDTH, record=True)
@@ -219,13 +273,13 @@ def _screen(spec: ExperimentSpec) -> str:
     return capture.export_text(styles=False)
 
 
-def _fenced(screen: str) -> str:
+def fenced(screen: str) -> str:
     """A text block for Markdown; trailing spaces from the tables are dropped."""
     lines = [line.rstrip() for line in screen.splitlines()]
     return "\n```text\n" + "\n".join(lines) + "\n```\n"
 
 
-def _markdown(computed: tables.Shown) -> str:
+def markdown_table(computed: tables.Shown) -> str:
     """A computed table for conversation.md."""
     lines = [
         "",

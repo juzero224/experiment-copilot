@@ -171,6 +171,30 @@ uv run expcopilot analyze results.csv --spec experiments/<folder>/spec.json
   know" (the decision is then on hold). CSV files saved by Korean Excel (CP949) are read
   too.
 
+### In the browser (v0.2, design only)
+
+The same work can be done in a browser instead of the terminal.
+
+```bash
+uv run expcopilot ui
+```
+
+- Your browser opens the screen at `http://127.0.0.1:8765/`. It is open on your own
+  computer only; other computers cannot reach it. Press Ctrl+C in the terminal to stop it.
+- The left side lists the experiments in `experiments/`. Pick one to read its design
+  document and conversation record, or continue it with "Continue this design".
+- "New experiment" starts a design conversation. Tables the code computed appear between
+  the messages as cards marked "Computed by code". To confirm, a card lists what the spec
+  says (decision, unit, window, plan) and its warnings, with "Confirm" or "Suggest
+  changes"; the full terminal confirmation screen is one click away.
+- The files it saves (`spec.json`, `design.md`, `conversation.md`) and every calculation
+  are the same as with `expcopilot design`.
+- Set `EXPCOPILOT_LANG=ko` for Korean screen wording; experiment content follows the
+  language of the request.
+- Options: `--out` (experiments folder), `--port` (default 8765), `--model`,
+  `--no-browser` (only print the address). Analysis in the browser comes next; for now use
+  `expcopilot analyze`.
+
 ## Without an API key
 
 Everything except the design conversation works offline:

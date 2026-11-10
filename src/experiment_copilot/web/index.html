@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Experiment Copilot</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="sidebar" aria-label="Experiments" data-ta="Experiments">
+      <div class="side-top"><span class="brand">Experiment Copilot</span></div>
+      <button id="new-experiment" class="side-new" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span data-t="New experiment">New experiment</span>
+      </button>
+      <div id="experiments" class="side-list"></div>
+      <p class="side-foot" data-t="Open on 127.0.0.1 only">Open on 127.0.0.1 only</p>
+    </nav>
+
+    <main class="main">
+      <header id="topbar" class="topbar" hidden>
+        <span id="view-title" class="title"></span>
+        <span id="view-status" class="chip"></span>
+        <span class="grow"></span>
+        <button id="show-chat" class="pill" type="button" data-t="Conversation">Conversation</button>
+        <button id="show-design" class="pill" type="button" data-t="Design document">Design document</button>
+        <button id="show-record" class="pill" type="button" data-t="Conversation record">Conversation record</button>
+        <button id="continue" class="pill dark" type="button" data-t="Continue this design" hidden>Continue this design</button>
+      </header>
+
+      <section id="start" class="start" hidden>
+        <h1 data-t="What would you like to test?">What would you like to test?</h1>
+        <form id="start-form" class="composer big">
+          <label class="sr" for="request" data-t="What would you like to test?">What would you like to test?</label>
+          <textarea id="request" rows="2" data-tp="Describe the change and the effect you expect"></textarea>
+          <div class="composer-row">
+            <span class="hint" data-t="You can start without knowing the numbers">You can start without knowing the numbers</span>
+            <span class="grow"></span>
+            <button type="submit" class="send" data-ta="Send" aria-label="Send">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </form>
+        <div class="examples">
+          <button type="button" class="example" data-t="Will calling studios that have not opened a class ten days after joining the platform raise openings?">Will calling studios that have not opened a class ten days after joining the platform raise openings?</button>
+          <button type="button" class="example" data-t="Will a new signup button design raise signups?">Will a new signup button design raise signups?</button>
+        </div>
+        <p id="start-error" class="error" hidden></p>
+        <p class="disclaimer" data-t="Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.">Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.</p>
+      </section>
+
+      <section id="chat" class="chat" hidden>
+        <div id="messages" class="thread"></div>
+        <p id="thinking" class="thinking" hidden data-t="Thinking...">Thinking...</p>
+      </section>
+
+      <div id="composer-wrap" class="composer-wrap" hidden>
+        <form id="composer" class="composer">
+          <label class="sr" for="input" data-t="Reply to Copilot">Reply to Copilot</label>
+          <textarea id="input" rows="2" data-tp="Reply to Copilot"></textarea>
+          <div class="composer-row">
+            <button type="button" id="stop" class="pill quiet">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+              <span data-t="Stop">Stop</span>
+            </button>
+            <span class="grow"></span>
+            <button type="submit" class="send" data-ta="Send" aria-label="Send">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </form>
+        <p class="disclaimer" data-t="Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.">Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.</p>
+      </div>
+
+      <section id="document" class="document" hidden>
+        <article id="doc" class="doc"></article>
+        <nav id="toc" class="toc" aria-label="On this page" data-ta="On this page">
+          <p data-t="On this page">On this page</p>
+          <ul id="toc-list"></ul>
+        </nav>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

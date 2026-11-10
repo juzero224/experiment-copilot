@@ -54,6 +54,10 @@ DEFAULT_LANGUAGE = "en"
 # conversation.md keeps the confirmation screen at this width, whatever the terminal (D-37).
 TRANSCRIPT_WIDTH = 100
 
+# The local screen (D-51): its default port, and how long it waits for new events.
+UI_PORT = 8765
+UI_POLL_SECONDS = 25
+
 
 def model_name(override: str | None = None) -> str:
     """The model to use: an explicit choice, then EXPCOPILOT_MODEL, then DEFAULT_MODEL."""
