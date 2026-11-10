@@ -2,7 +2,7 @@
 
 Every value is read as text and converted explicitly; pandas never guesses types. A
 quality problem is reported, never guessed at or silently dropped (CLAUDE.md rule 15).
-The wording of each check lives in analysis.DATA_CHECKS; this module only finds problems
+The wording of each check lives in checks.DATA_CHECKS; this module only finds problems
 and describes them in the request's language (D-41).
 """
 

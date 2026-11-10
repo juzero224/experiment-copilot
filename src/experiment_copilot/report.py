@@ -8,7 +8,7 @@ request (D-41).
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from experiment_copilot import analysis, config, text
+from experiment_copilot import checks, config, text
 from experiment_copilot.models import VOLUME_FIELDS, DesignInputs, ExperimentSpec, Sourced
 
 SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
@@ -261,7 +261,7 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         f"### {t('Checked from the data')}",
         "",
-        *[f"- **{code}** {text_}" for code, text_ in analysis.data_checks(lang)],
+        *[f"- **{code}** {text_}" for code, text_ in checks.data_checks(lang)],
         "",
         f"### {t('Questions you will be asked')}",
         "",
@@ -272,7 +272,7 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         *[
             f"- **{code}** {text_}"
-            for code, text_ in analysis.user_questions(
+            for code, text_ in checks.user_questions(
                 plan.recommended_days if plan else None,
                 text.unit_name(spec.randomization_unit, lang),
                 lang,
@@ -283,7 +283,7 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         t("Every report lists these as not checked."),
         "",
-        *[f"- **{code}** {t(text_)}" for code, text_ in analysis.UNVERIFIABLE],
+        *[f"- **{code}** {t(text_)}" for code, text_ in checks.UNVERIFIABLE],
         "",
         f"## {t('Validation')}",
         "",

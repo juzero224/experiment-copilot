@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from experiment_copilot import analysis, analysis_report, report, storage
+from experiment_copilot import analysis, analysis_report, checks, report, storage
 from experiment_copilot.data import check_quality, load_csv
 from experiment_copilot.design import recompute
 from experiment_copilot.models import ExperimentSpec
@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 SHOWN_ROOT = Path("examples/signup")  # paths as they appear in the outputs
 CONFIRMED_AT = datetime(2026, 11, 7, 0, 0, tzinfo=UTC)
 SEED = 20261107
-YES = {code: "yes" for code, _ in analysis.user_questions(None)}
+YES = {code: "yes" for code, _ in checks.user_questions(None)}
 
 SPEC = {
     "id": "20261107-signup-button",

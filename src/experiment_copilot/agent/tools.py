@@ -1,5 +1,7 @@
-"""Design agent tools (docs/IMPLEMENTATION_PLAN.md §5.2); evidence checks are in
-agent/evidence.py (§5.3).
+"""Design agent tools (docs/IMPLEMENTATION_PLAN.md §5.2): the tool list, execute(), and the
+tools that change the spec or end the conversation. Argument models and ToolOutcome are
+in agent/tool_types.py, the tools that compute a table in agent/compute_tools.py, and
+evidence checks in agent/evidence.py (§5.3).
 
 Tools are pure: each takes the current spec and returns a recomputed spec plus the
 result sent back to the LLM, and sometimes a table the user is shown as it is (D-45).
@@ -11,135 +13,39 @@ calculation.
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 
-from experiment_copilot import config, design, stats
-from experiment_copilot.agent import tables
+from experiment_copilot import design, validation
+from experiment_copilot.agent import compute_tools, tables
 from experiment_copilot.agent.evidence import evidence_problem, quotes, unsaid_reason
+from experiment_copilot.agent.tool_types import (
+    InputItem,
+    NoArgs,
+    PauseArgs,
+    RecordInputsArgs,
+    SetMetricsArgs,
+    ToolArgs,
+    ToolOutcome,
+    UpdateExperimentArgs,
+    error_result,
+)
 from experiment_copilot.models import (
     VOLUME_FIELDS,
     DesignInputs,
     ExperimentContext,
     ExperimentSpec,
     Hypothesis,
-    Metric,
-    Variant,
 )
 
-InputField = Literal[
-    "baseline_rate",
-    "mde",
-    "mde_type",
-    "alpha",
-    "power",
-    "treatment_share",
-    "daily_eligible_users",
-    "weekly_eligible_users",
-    "monthly_eligible_users",
-    "traffic_fraction",
-]
 SLUG = re.compile(r"^[a-z0-9-]{3,40}$")
-
-
-class _Args(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class HypothesisPatch(_Args):
-    change: str | None = None
-    population: str | None = None
-    exposure_trigger: str | None = None
-    expected_effect: str | None = None
-    null_hypothesis: str | None = None
-    alternative_hypothesis: str | None = None
-
-
-class ContextPatch(_Args):
-    situation: str | None = Field(None, description="The business situation, in brief.")
-    decision: str | None = Field(None, description="What the result will be used to decide.")
-
-
-class UpdateExperimentArgs(_Args):
-    title: str | None = None
-    slug: str | None = Field(
-        None, description="Short English name for files: 3-40 characters of a-z, 0-9 and '-'."
-    )
-    context: ContextPatch | None = Field(
-        None, description="Only the context fields you pass are changed."
-    )
-    hypothesis: HypothesisPatch | None = Field(
-        None, description="Only the hypothesis fields you pass are changed."
-    )
-    variants: list[Variant] | None = Field(
-        None, description="Replaces all variants: exactly one control and one treatment."
-    )
-    randomization_unit: str | None = Field(
-        None,
-        description="What is randomly assigned and analyzed, one result row each: 'user' or "
-        "a name such as '고객사' (customer account), in the user's language.",
-    )
-    measurement_window: str | None = Field(
-        None,
-        description="How long each unit's outcome is counted, e.g. '30 days after assignment'.",
-    )
-    risks: list[str] | None = Field(
-        None, description="Risks to the experiment and how each is handled; replaces the list."
-    )
-    open_questions: list[str] | None = None
-    assumptions: list[str] | None = None
-
-
-class SetMetricsArgs(_Args):
-    metrics: list[Metric]
-
-
-class InputItem(_Args):
-    field: InputField
-    value: float | str = Field(
-        description="A number (rates as fractions: 0.1 for 10%), or 'relative'/'absolute' "
-        "for mde_type."
-    )
-    evidence: str = Field(
-        description="The user's exact words that state this value, copied from their message."
-    )
-    assumed: bool = Field(
-        False,
-        description="Only for baseline_rate: true when the user said the value is their "
-        "assumption or guess, not a known rate.",
-    )
-
-
-class RecordInputsArgs(_Args):
-    items: list[InputItem]
-
-
-class NoArgs(_Args):
-    pass
-
-
-class PauseArgs(_Args):
-    user_agreed: str = Field(
-        description="The user's words agreeing to stop here, copied from their latest message."
-    )
-
-
-@dataclass(frozen=True)
-class ToolOutcome:
-    spec: ExperimentSpec
-    result: dict  # sent back to the LLM as JSON
-    finalize: bool = False  # finalize_design passed: the CLI now asks the user to confirm
-    invalid_call: bool = False  # unknown tool or malformed arguments (§5.5 counts these)
-    shown: tables.Shown | None = None  # computed by code, shown to the user as is (D-45)
-    pause: bool = False  # pause_design: the conversation ends with a draft (D-47)
 
 
 @dataclass(frozen=True)
 class _Tool:
-    args: type[_Args]
+    args: type[ToolArgs]
     description: str
-    run: Callable[[ExperimentSpec, _Args, list[str]], ToolOutcome]
+    run: Callable[[ExperimentSpec, ToolArgs, list[str]], ToolOutcome]
 
 
 def execute(
@@ -157,7 +63,7 @@ def execute(
     """
     tool = _TOOLS.get(name)
     if tool is None:
-        return ToolOutcome(spec, _error(f"Unknown tool '{name}'."), invalid_call=True)
+        return ToolOutcome(spec, error_result(f"Unknown tool '{name}'."), invalid_call=True)
     try:
         args = tool.args.model_validate_json(arguments or "{}")
     except ValidationError as error:
@@ -165,7 +71,7 @@ def execute(
             f"{'.'.join(str(p) for p in e['loc']) or 'arguments'}: {e['msg']}"
             for e in error.errors()
         )
-        return ToolOutcome(spec, _error(f"Invalid arguments. {problems}"), invalid_call=True)
+        return ToolOutcome(spec, error_result(f"Invalid arguments. {problems}"), invalid_call=True)
 
     if not (slug_locked and getattr(args, "slug", None) is not None):
         return tool.run(spec, args, user_messages)
@@ -177,10 +83,6 @@ def execute(
         "rejected": [*outcome.result["rejected"], {"field": "slug", "reason": reason}],
     }
     return ToolOutcome(outcome.spec, result)
-
-
-def _error(message: str) -> dict:
-    return {"ok": False, "error": message}
 
 
 def _state(spec: ExperimentSpec) -> dict:
@@ -286,7 +188,7 @@ def _record_inputs(spec: ExperimentSpec, args: RecordInputsArgs, messages) -> To
         if problem is None:
             problem = evidence_problem(item.field, value, item.evidence, messages)
         if problem is None and item.field != "mde_type":
-            rule = design.out_of_range(item.field, value)
+            rule = validation.out_of_range(item.field, value)
             if rule is not None:
                 problem = f"{value:g} is outside the allowed range {rule}."
         if problem is not None:
@@ -320,111 +222,6 @@ def _typed_value(item: InputItem) -> tuple[float | int | str | None, str | None]
     return value, None
 
 
-def _mde_tradeoff(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
-    inputs, primary = spec.inputs, design.primary_metric(spec)
-    if inputs.baseline_rate is None:
-        return ToolOutcome(spec, _error("Record baseline_rate first."))
-    if primary is None:
-        return ToolOutcome(spec, _error("Define exactly one primary metric first."))
-    try:
-        options = stats.mde_tradeoff(
-            inputs.baseline_rate.value,
-            primary.desired_direction,
-            inputs.alpha.value,
-            inputs.power.value,
-            inputs.treatment_share.value,
-            inputs.daily_eligible(),
-            inputs.traffic_fraction.value,
-        )
-    except ValueError as error:
-        return ToolOutcome(spec, _error(f"Cannot compute the table: {error}"))
-    rows = [
-        {
-            "relative_mde": o.relative_mde,
-            "target_rate": o.sample_size.p_treatment,
-            "n_control": o.sample_size.n_control,
-            "n_treatment": o.sample_size.n_treatment,
-            "required_days": o.duration.required_days if o.duration else None,
-            "recommended_days": o.duration.recommended_days if o.duration else None,
-            "exceeds_max_days": o.exceeds_max_days,
-        }
-        for o in options
-    ]
-    return ToolOutcome(
-        spec,
-        {
-            "ok": True,
-            "direction": primary.desired_direction,
-            "rows": rows,
-            "note": "Fixed candidates, already shown to the user as a table. Do not restate "
-            "or add up its numbers; point to a row, then ask the user to state the MDE they "
-            "choose in their own words, saying relative or absolute.",
-        },
-        shown=tables.tradeoff_table(spec, options),
-    )
-
-
-def _feasibility(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
-    inputs, primary = spec.inputs, design.primary_metric(spec)
-    if primary is None:
-        return ToolOutcome(spec, _error("Define exactly one primary metric first."))
-    daily = inputs.daily_eligible()
-    if daily is None:
-        return ToolOutcome(
-            spec,
-            _error("Record the number of new eligible units (per day, week or month) first."),
-        )
-    known = inputs.baseline_rate is not None
-    baselines = [inputs.baseline_rate.value] if known else list(config.BASELINE_GRID)
-    try:
-        result = stats.feasibility(
-            baselines,
-            daily,
-            inputs.traffic_fraction.value,
-            primary.desired_direction,
-            inputs.alpha.value,
-            inputs.power.value,
-            inputs.treatment_share.value,
-        )
-    except ValueError as error:
-        return ToolOutcome(spec, _error(f"Cannot compute the table: {error}"))
-    return ToolOutcome(
-        spec,
-        {
-            "ok": True,
-            "direction": primary.desired_direction,
-            "baseline_known": known,
-            "periods": [
-                {
-                    "days": h.days,
-                    "name": tables.period_name(h.days, "en"),
-                    "n_control": h.n_control,
-                    "n_treatment": h.n_treatment,
-                    "n_total": h.n_control + h.n_treatment,
-                }
-                for h in result.horizons
-            ],
-            "rows": [
-                {
-                    "baseline_rate": row.p_control,
-                    "by_period": [
-                        {"days": h.days, "smallest_detectable_rate": rate, "rough": rough}
-                        for h, rate, rough in zip(
-                            result.horizons, row.p_treatment, row.rough, strict=True
-                        )
-                    ],
-                }
-                for row in result.rows
-            ],
-            "note": "The user already sees this table: for each baseline and period, the "
-            "closest rate the experiment could tell apart (null: nothing detectable). Do not "
-            "restate or add up its numbers; point to a row and column and explain what it "
-            "means for the decision and the options.",
-        },
-        shown=tables.feasibility_table(spec, result),
-    )
-
-
 def _finalize_design(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
     spec = design.recompute(spec)
     if any(issue.severity == "error" for issue in spec.validation):
@@ -440,7 +237,7 @@ def _pause_design(spec: ExperimentSpec, args: PauseArgs, messages) -> ToolOutcom
     if not messages or not quotes(messages[-1], args.user_agreed):
         return ToolOutcome(
             spec,
-            _error(
+            error_result(
                 "user_agreed is not in the user's latest message. Ask the user whether to "
                 "stop here, and call pause_design after they agree, quoting their words."
             ),
@@ -477,7 +274,7 @@ _TOOLS = {
         NoArgs,
         "Sample size and duration for fixed MDE candidates, for a user who does not know "
         "the MDE. Needs baseline_rate and a primary metric.",
-        _mde_tradeoff,
+        compute_tools.mde_tradeoff,
     ),
     "feasibility": _Tool(
         NoArgs,
@@ -485,7 +282,7 @@ _TOOLS = {
         "from the recorded number of new eligible units. Use it when the baseline rate is "
         "unknown, or to show whether this volume can support the experiment at all. Needs a "
         "primary metric and the number of new eligible units.",
-        _feasibility,
+        compute_tools.feasibility,
     ),
     "finalize_design": _Tool(
         NoArgs,

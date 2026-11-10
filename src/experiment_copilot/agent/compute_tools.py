@@ -1,0 +1,117 @@
+"""The design agent tools that compute a table (docs/IMPLEMENTATION_PLAN.md §5.2, §6.4):
+mde_tradeoff and feasibility. Split from tools.py when it passed 400 lines (§2.3).
+
+They take no arguments, so the LLM cannot pass numbers into the calculation, and they
+leave the spec unchanged. The user is shown the table as the code computed it (D-45);
+the LLM gets the same rows to point at.
+"""
+
+from experiment_copilot import config, design, stats
+from experiment_copilot.agent import tables
+from experiment_copilot.agent.tool_types import NoArgs, ToolOutcome, error_result
+from experiment_copilot.models import ExperimentSpec
+
+
+def mde_tradeoff(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
+    inputs, primary = spec.inputs, design.primary_metric(spec)
+    if inputs.baseline_rate is None:
+        return ToolOutcome(spec, error_result("Record baseline_rate first."))
+    if primary is None:
+        return ToolOutcome(spec, error_result("Define exactly one primary metric first."))
+    try:
+        options = stats.mde_tradeoff(
+            inputs.baseline_rate.value,
+            primary.desired_direction,
+            inputs.alpha.value,
+            inputs.power.value,
+            inputs.treatment_share.value,
+            inputs.daily_eligible(),
+            inputs.traffic_fraction.value,
+        )
+    except ValueError as error:
+        return ToolOutcome(spec, error_result(f"Cannot compute the table: {error}"))
+    rows = [
+        {
+            "relative_mde": o.relative_mde,
+            "target_rate": o.sample_size.p_treatment,
+            "n_control": o.sample_size.n_control,
+            "n_treatment": o.sample_size.n_treatment,
+            "required_days": o.duration.required_days if o.duration else None,
+            "recommended_days": o.duration.recommended_days if o.duration else None,
+            "exceeds_max_days": o.exceeds_max_days,
+        }
+        for o in options
+    ]
+    return ToolOutcome(
+        spec,
+        {
+            "ok": True,
+            "direction": primary.desired_direction,
+            "rows": rows,
+            "note": "Fixed candidates, already shown to the user as a table. Do not restate "
+            "or add up its numbers; point to a row, then ask the user to state the MDE they "
+            "choose in their own words, saying relative or absolute.",
+        },
+        shown=tables.tradeoff_table(spec, options),
+    )
+
+
+def feasibility(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
+    inputs, primary = spec.inputs, design.primary_metric(spec)
+    if primary is None:
+        return ToolOutcome(spec, error_result("Define exactly one primary metric first."))
+    daily = inputs.daily_eligible()
+    if daily is None:
+        return ToolOutcome(
+            spec,
+            error_result("Record the number of new eligible units (per day, week or month) first."),
+        )
+    known = inputs.baseline_rate is not None
+    baselines = [inputs.baseline_rate.value] if known else list(config.BASELINE_GRID)
+    try:
+        result = stats.feasibility(
+            baselines,
+            daily,
+            inputs.traffic_fraction.value,
+            primary.desired_direction,
+            inputs.alpha.value,
+            inputs.power.value,
+            inputs.treatment_share.value,
+        )
+    except ValueError as error:
+        return ToolOutcome(spec, error_result(f"Cannot compute the table: {error}"))
+    return ToolOutcome(
+        spec,
+        {
+            "ok": True,
+            "direction": primary.desired_direction,
+            "baseline_known": known,
+            "periods": [
+                {
+                    "days": h.days,
+                    "name": tables.period_name(h.days, "en"),
+                    "n_control": h.n_control,
+                    "n_treatment": h.n_treatment,
+                    "n_total": h.n_control + h.n_treatment,
+                }
+                for h in result.horizons
+            ],
+            "rows": [
+                {
+                    "baseline_rate": row.p_control,
+                    "by_period": [
+                        {"days": h.days, "smallest_detectable_rate": rate, "rough": rough}
+                        for h, rate, rough in zip(
+                            result.horizons, row.p_treatment, row.rough, strict=True
+                        )
+                    ],
+                }
+                for row in result.rows
+            ],
+            "note": "The user already sees this table: for each baseline and period, the "
+            "closest rate the experiment could tell apart (null: nothing detectable). Do not "
+            "restate or add up its numbers; point to a row and column and explain what it "
+            "means for the decision and the options.",
+        },
+        shown=tables.feasibility_table(spec, result),
+    )

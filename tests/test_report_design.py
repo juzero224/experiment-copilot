@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from experiment_copilot import analysis
+from experiment_copilot.checks import UNVERIFIABLE, data_checks, user_questions
 from experiment_copilot.design import recompute
 from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import render_design
@@ -85,7 +85,7 @@ def test_has_every_section_in_order(spec_data):
 def test_lists_every_analysis_check(spec_data):
     rendered = render_design(designed_spec(spec_data))
 
-    checks = [*analysis.data_checks(), *analysis.user_questions(21), *analysis.UNVERIFIABLE]
+    checks = [*data_checks(), *user_questions(21), *UNVERIFIABLE]
     for code, text in checks:
         assert f"**{code}** {text}" in rendered
 

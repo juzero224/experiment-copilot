@@ -1,6 +1,6 @@
 # Experiment Copilot — 구현 계획
 
-> **문서 성격: 구현 계획 (살아 있는 문서)** · 대상 버전: v0.1 MVP · 최종 갱신: 2026-10-24
+> **문서 성격: 구현 계획 (살아 있는 문서)** · 대상 버전: v0.1 MVP · 최종 갱신: 2026-11-10
 > 관련 문서: [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) (기준 문서: 목표·범위·원칙) · [CLAUDE.md](../CLAUDE.md) (작업 규칙과 문서 지도)
 >
 > 구현 방법(공식, 기본값, 임계값, 판단 규칙, 명령 인터페이스, 일정)의 기준이다. 구현하면서 계속 고친다.
@@ -229,10 +229,13 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── models.py
 │   ├── stats.py
 │   ├── design.py
+│   ├── validation.py         # 설계 검증 규칙 D001~D019 (2026-11-10 design.py에서 나눔)
 │   ├── data.py
 │   ├── analysis.py
+│   ├── checks.py             # 확인 항목·질문 문구와 Check (2026-11-10 analysis.py에서 나눔)
 │   ├── report.py
 │   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
+│   ├── report_results.py     # report.md의 통계 결과 섹션 (2026-11-10 analysis_report.py에서 나눔)
 │   ├── interim.py            # 판단 보류 때 현재까지의 방향 문장 (D-42)
 │   ├── storage.py
 │   ├── text.py               # 출력 언어와 tr() (D-41)
@@ -242,6 +245,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │       ├── client.py
 │       ├── prompts.py
 │       ├── tools.py
+│       ├── tool_types.py     # 도구 인자 모델과 ToolOutcome (2026-11-10 tools.py에서 나눔)
+│       ├── compute_tools.py  # 표를 계산하는 도구 mde_tradeoff·feasibility (2026-11-10 tools.py에서 나눔)
 │       ├── evidence.py       # evidence 검증 (P4에서 tools.py가 400줄을 넘어 나눔)
 │       ├── tables.py         # 사용자에게 바로 보여 줄 코드 계산 표 (D-45)
 │       ├── design_agent.py
@@ -268,30 +273,37 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
 | `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
-| `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙), `primary_metric(spec)`, `out_of_range(field, value)`(입력 허용 범위, 도구와 공유) | LLM 호출, 파일 저장 |
+| `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙을 입력에서 계산한 계획과 함께 실행), `primary_metric(spec)`, `missing_inputs(inputs)` | LLM 호출, 파일 저장 |
+| `validation.py` | §7 설계 검증 규칙을 묶음별 함수로(변형, 지표, 입력, 계획, 맥락), `out_of_range(field, value)`(입력 허용 범위, 도구와 공유). `design.py`가 455줄이 되어 2026-11-10에 나눴다(§2.3 규칙 5) | 계획 계산, LLM 호출 |
 | `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계 | 통계 검정 |
-| `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 확인 항목·사용자 확인 질문·판단 표시 문구·기본 다음 행동 문구의 정본, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
+| `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 판단 표시 문구·기본 다음 행동 문구의 정본, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
+| `checks.py` | 확인 항목(Q01~Q07, V01, V02, N01~N06)과 사용자 확인 질문(U01~U04) 문구의 정본(`design.md`와 `analyze`가 같이 쓴다), 확인 결과 `Check` 만들기와 타당성 상태. `analysis.py`가 455줄이 되어 2026-11-10에 나눴다 | 판단, 입력 받기 |
 | `report.py` | 숫자 서식(§10.3), `design.md` 렌더링(Python 문자열 템플릿), 두 리포트가 함께 쓰는 Markdown 도우미 | 계산, LLM |
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
+| `report_results.py` | `report.md`의 통계 결과 섹션: 그룹 크기와 배정 비율 검사 문장, 역할별 지표 표, 가정한 기준 비율 비교(D-50). `analysis_report.py`가 458줄이 되어 2026-11-10에 나눴다 | 계산, LLM |
 | `interim.py` | 판단 보류 때 "현재까지의 방향 (결론 아님)" 문장(리포트 항목·요약 한 줄·터미널 한 줄, D-42). `analysis_report.py`가 400줄이라 따로 둔다 | 판단, 계산 |
 | `storage.py` | 실험 디렉터리 경로, JSON·MD 읽기/쓰기, 입력 파일 SHA-256 | 데이터 해석 |
 | `text.py` | 출력 언어 정하기(`language`: 요청에 한글이 있으면 `ko`, `env_language`: `EXPCOPILOT_LANG`), `tr(lang, 문장, **값)`(D-41) | 문구 내용, 언어 감지 라이브러리 |
 | `text_ko.py` | 한국어 사전 `KO`(영어 문장 → 한국어 문장, 자리표시자는 같게) | 로직 |
-
-기본 다음 행동 문구는 `Decision.next_actions`(§3.3)에 담겨 `analysis.json`에도 남아야 해서 `analysis.py`에 둔다(W3-5). `report.py`가 `analysis.py`를 import하므로 반대로 두면 순환 import가 된다.
 | `agent/client.py` | OpenAI SDK 얇은 래퍼 `complete(messages, tools, tool_choice)`, 응답을 내부 타입으로 변환, API 오류 매핑 | 프로바이더 추상화 계층 |
 | `agent/prompts.py` | 설계·해석 시스템 프롬프트 문자열 | 로직 |
-| `agent/tools.py` | 도구 JSON Schema(Pydantic 모델에서 생성), 핸들러 | 대화 흐름 제어 |
+| `agent/tools.py` | 도구 목록과 JSON Schema(인자 모델에서 생성), `execute`, spec을 바꾸는 도구와 `finalize_design`·`pause_design` 핸들러 | 대화 흐름 제어 |
+| `agent/tool_types.py` | 도구 인자 모델(Pydantic, 알 수 없는 필드 거부)과 도구 반환값 `ToolOutcome`. `tools.py`가 515줄이 되어 2026-11-10에 나눴다 | 도구 실행 |
+| `agent/compute_tools.py` | 표를 계산하는 도구 `mde_tradeoff`·`feasibility`(인자 없음, spec을 바꾸지 않음). 같은 때 `tools.py`에서 나눴다 | spec 변경 |
 | `agent/evidence.py` | evidence 검증(§5.3)과 자유 텍스트의 숫자 검사. P4에서 `tools.py`가 566줄이 되어 나눴다(§2.3 규칙 5) | 도구 실행 |
 | `agent/tables.py` | 도구가 사용자에게 바로 보여 줄 코드 계산 표(계획, MDE 후보, 실현 가능성)를 요청 언어 문자열로 만든다(D-45). 화면 출력은 CLI가 한다 | 계산, Rich 출력 |
 | `agent/design_agent.py` | 대화 루프, 반복 한도, draft 저장·재개, 확정 단계 연결, 답변 문자 검사(D-46) | 통계 계산 |
 | `agent/interpret.py` | 해석 호출, 출력 스키마 검증, 판단 일치·숫자 금지 검사(§5.6) | 판단 결정 |
 
+기본 다음 행동 문구는 `Decision.next_actions`(§3.3)에 담겨 `analysis.json`에도 남아야 해서 `analysis.py`에 둔다(W3-5). `analysis_report.py`가 `analysis.py`를 import하므로 반대로 두면 순환 import가 된다.
+
+Core 안의 import 방향은 `design` → `validation` → `report` → `checks`, `analysis` → `checks`, `analysis_report` → `analysis`·`report_results`·`report`, `report_results` → `report`다. `design`·`validation`이 `report`의 숫자 서식을 쓰므로 `report`와 `checks`는 `design`·`validation`·`analysis`를 import하지 않는다(하면 순환한다).
+
 ### 2.3 의존성 규칙
 
 1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만 import한다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `config`, `stats`, `design`, `data`, `analysis`, `report`, `analysis_report`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `config`, `stats`, `design`, `validation`, `data`, `analysis`, `checks`, `report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -758,7 +770,7 @@ for turn in 1..AGENT_MAX_TURNS:
 `record_inputs`의 `field`는 `baseline_rate, mde, mde_type, alpha, power, treatment_share, daily_eligible_users, weekly_eligible_users, monthly_eligible_users, traffic_fraction` 중 하나다. 신규 대상 수 세 필드는 정수이고 하나만 남는다(D-43).
 인자 스키마는 Pydantic 모델에서 생성하고, 받은 인자도 같은 모델로 검증한다.
 
-구현 세부 (W2-4, `agent/tools.py`):
+구현 세부 (W2-4, `agent/tools.py`. 인자 모델과 `ToolOutcome`은 `agent/tool_types.py`, `mde_tradeoff`·`feasibility`는 `agent/compute_tools.py`):
 
 - 도구는 순수 함수다. `execute(spec, name, arguments, user_messages, *, slug_locked=False)`가 재계산된 새 spec과 LLM에 돌려줄 결과, 확인 단계로 넘길지(`finalize`), 잘못된 호출인지(`invalid_call`)를 `ToolOutcome`으로 반환하고, draft 저장은 대화 루프(`design_agent.py`)가 한다. `slug_locked`이면 slug만 거부한다(W2-5).
 - 상태를 바꾸는 도구의 결과: `{ok, applied, rejected, missing_inputs, plan, issues}`. `rejected`에는 항목별 거부 사유가 들어가고, 통과한 항목은 그대로 반영된다.
@@ -785,20 +797,20 @@ LLM이 사용자가 말하지 않은 숫자를 기록하지 못하게 하는 핵
 5. 실패하면 거부 사유를 도구 결과로 돌려준다. LLM은 사용자에게 숫자로 다시 확인해야 한다.
 6. 기본값(`source=default`)은 시스템이 evidence 없이 설정한다. 기본값을 바꾸려면 사용자 발화 인용이 필요하다.
 
-구현 세부 (W2-4, `agent/tools.evidence_problem`). 위 규칙의 취지 안에서 다음을 정했다.
+구현 세부 (W2-4, `agent/evidence.evidence_problem`). 위 규칙의 취지 안에서 다음을 정했다.
 
 - 정규화: 전각 문자를 반각으로 바꾸고(예: `１０％` → `10%`), 대소문자를 무시하고, 공백을 하나로 줄인다.
 - **숫자를 자르는 인용은 거부한다.** 예: "하루 2,000명"에서 `2`나 `2,`만 인용해 2명으로 기록하는 경우. 인용의 시작이나 끝이 숫자 중간이면 인용으로 인정하지 않는다.
 - 퍼센트 표시로 `%`·`%p` 외에 "퍼센트"·"프로"도 인정한다(한국어 사용자가 흔히 쓰는 표현).
 - 배수 단위: "천"·"만"이 붙은 숫자는 곱한 값만 인정하고(예: "2만"은 20000이며 2는 아니다), "k"는 숫자에 붙어 있을 때만 배수로 본다(예: "3k").
 - 한글로 쓴 수("이천 명")는 숫자로 읽지 않는다. 이때는 숫자로 다시 물어야 한다.
-- 검사 순서: 값의 형식(숫자·정수·`relative`/`absolute`) → 인용이 사용자 발화에 있는지 → 인용이 그 숫자를 말하는지 → 허용 범위(`design.out_of_range`, §7 D005와 같은 정의).
+- 검사 순서: 값의 형식(숫자·정수·`relative`/`absolute`) → 인용이 사용자 발화에 있는지 → 인용이 그 숫자를 말하는지 → 허용 범위(`validation.out_of_range`, §7 D005와 같은 정의).
 
 **의도한 트레이드오프:** 사용자가 Agent의 제안에 "응"처럼 숫자 없이 동의하면 값이 기록되지 않는다. 명시성을 편의성보다 우선한다. 프롬프트는 사용자가 숫자로 답하도록 질문하게 한다.
 
 **한계:** 의미를 잘못 이해하는 경우(예: 전체 방문자를 신규 방문자로 착각)는 막지 못한다. 그래서 확정 전 요약에 `값 ← "인용"` 형태로 근거를 보여 주고 사용자가 검토한다.
 
-**자유 텍스트의 숫자 (P1, 2026-11-07):** 상황·결정, 가설, 측정 기간, 위험, 지표 정의·메모에 든 숫자는 사용자 메시지 어딘가에 같은 숫자로 나와야 한다(`tools.unsaid_numbers`, 전각 숫자와 천 단위 쉼표는 같게 보고, `error_v2`처럼 식별자 안의 숫자는 세지 않는다). 아니면 그 항목만 거부하고 사용자에게 물으라고 돌려준다. 실제 모델이 사용자가 말하지 않은 측정 기간("첫 방문 후 7일")을 써 넣은 것을 보고 더했다. 글자로 쓴 수는 잡지 못한다.
+**자유 텍스트의 숫자 (P1, 2026-11-07):** 상황·결정, 가설, 측정 기간, 위험, 지표 정의·메모에 든 숫자는 사용자 메시지 어딘가에 같은 숫자로 나와야 한다(`evidence.unsaid_numbers`, 전각 숫자와 천 단위 쉼표는 같게 보고, `error_v2`처럼 식별자 안의 숫자는 세지 않는다). 아니면 그 항목만 거부하고 사용자에게 물으라고 돌려준다. 실제 모델이 사용자가 말하지 않은 측정 기간("첫 방문 후 7일")을 써 넣은 것을 보고 더했다. 글자로 쓴 수는 잡지 못한다.
 
 **적용 범위:** evidence 검증은 Agent 경로에만 적용한다. CLI 옵션이나 사람이 직접 작성한 spec의 값은 작성자가 책임진다(`source=user`, evidence는 `"CLI --baseline"` 등 또는 생략).
 
@@ -1034,7 +1046,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | U05 | (집계형 입력만) 집계하기 전 원본에서 중복 사용자와 두 그룹에 동시 배정된 사용자가 없음을 확인했나요? | 무효 | 미완료 |
 
 - 질문은 고정 템플릿이며 LLM이 만들거나 대신 답하지 않는다.
-- (a)·(b)·(c) 문구의 정본은 `analysis.py`(영어, 한국어는 `text_ko.py`, D-41)이며, `design.md`와 `analyze`가 같은 문구를 쓴다. 이 절의 표는 의미를 설명한다.
+- (a)·(b)·(c) 문구의 정본은 `checks.py`(영어, 한국어는 `text_ko.py`, D-41)이며, `design.md`와 `analyze`가 같은 문구를 쓴다. 이 절의 표는 의미를 설명한다.
 - 같은 질문을 `design.md`의 "분석 시 확인 항목"에 미리 적어, 실험 전에 준비하게 한다.
 - `--no-input`이거나 입력을 받을 수 없으면 모든 답을 "모름"으로 기록한다.
 
@@ -1105,14 +1117,14 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `LAUNCH_CANDIDATE` | "출시 전 확인 필요" 목록(Guardrail 최대 악화 폭, 검정 불가·미지원 Guardrail, 확인하지 못한 항목, 신뢰구간 하한의 비즈니스적 의미)을 검토한 뒤 사용자가 결정한다 |
 | `NO_CLEAR_BENEFIT` | 신뢰구간 범위를 확인한다. MDE보다 작은 효과는 감지하지 못했을 수 있다. 가설을 다시 검토한다 |
 
-구현 세부 (W3-5, `analysis.py`):
+구현 세부 (W3-5, `analysis.py`. 확인 항목 문구와 `Check` 만들기는 `checks.py`):
 
 - `analyze(spec, loaded, quality, answers, analyzed_at) -> AnalysisResult`. 확정(`designed`)되고 계획이 있는 spec만 받고, 답은 U01~U04에 대한 `yes`·`no`·`unknown`이다. 빠진 답은 `unknown`, 그 밖의 코드나 값은 `ValueError`다.
 - 품질 검사가 하나라도 FAIL이면 SRM·지표를 계산하지 않고, V01·V02는 `skipped`, U 항목은 묻지 않은 것(`skipped`)으로 기록한다.
 - `decide(spec, validity, metrics) -> Decision`은 §6.7.3 규칙만 본다. Secondary는 판단에 쓰지 않는다. `NO_CLEAR_BENEFIT`의 MDE는 계획의 절대 효과 크기 `|p_t − p_c|`다.
 - `HOLD`의 근거와 다음 행동은 해당하는 원인마다 하나씩 넣는다(품질 FAIL, SRM, "아니요", 계획 표본 미달, "모름", Primary 검정 불가). 지표가 계산됐고 Primary나 Guardrail이 `degradation`이면 `Warning:`으로 시작하는 근거와 다음 행동을 더한다(S13). 리포트 요약은 이 근거를 강조한다.
 - `before_launch`·`reasons`에는 숫자를 넣지 않는다. 숫자 서식은 리포트(§10.3)에서만 정하고, 최대 악화 폭 같은 값은 리포트의 표에서 보여 준다.
-- `data.py`(pandas)는 `analyze` 안에서 import한다. `report.py`를 거쳐 모든 CLI 명령이 `analysis.py`를 불러오므로, 분석하지 않는 명령이 pandas 로딩 시간(약 0.7초)을 내지 않게 한다.
+- `data.py`(pandas)는 `analyze` 안에서 import한다(`checks.py`는 타입 표시에만 쓴다). `cli.py`가 명령을 등록하려고 `cli_analyze.py`를 import해 모든 CLI 명령이 `analysis.py`를 불러오므로, 분석하지 않는 명령이 pandas 로딩 시간(약 0.7초)을 내지 않게 한다.
 
 ### 6.8 상수 (`config.py`)
 
@@ -1156,7 +1168,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 
 ## 7. 설계 검증 규칙
 
-`design.validate_design(spec)`이 결정론적으로 검사한다. ERROR가 하나라도 있으면 확정할 수 없고 `validate`는 종료 코드 1을 낸다.
+`design.validate_design(spec)`이 결정론적으로 검사한다(규칙은 `validation.py`에 묶음별 함수로 있다). ERROR가 하나라도 있으면 확정할 수 없고 `validate`는 종료 코드 1을 낸다.
 
 - `validate_design`은 spec에 들어 있는 `plan`을 믿지 않고 입력값에서 직접 계산한다. 손으로 고친 spec에 낡은 계산 결과가 남아 있어도 잘못 판정하지 않는다.
 - `design.recompute(spec)`는 `plan`과 `validation`만 다시 계산하는 순수 함수다(시각은 바꾸지 않는다). 계획은 D002~D005 오류가 없을 때만 계산한다. D001·D006은 표본 크기와 무관하므로 계획은 계산하되 확정은 막는다.
@@ -1235,7 +1247,7 @@ B,14760,1640,5390,151
 
 - `load_csv(path, encoding=None, user_col="user_id") -> LoadedCsv`(표, `InputInfo`, 경고). 파일 바이트에서 SHA-256(`storage.sha256`)을 구하고, 인코딩은 `utf-8-sig` → `cp949`(경고) 순서다. 컬럼 이름과 값의 앞뒤 공백은 지운다(앞자리 0이 있는 ID는 그대로 남는다). 읽을 수 없거나 비어 있거나 CSV가 아니면 `DataError`다.
 - 집계형(Should)은 아직 지원하지 않는다. `users` 컬럼이 있고 사용자 컬럼이 없으면 지원하지 않는다고 안내하는 `DataError`를 낸다. §12.5에서 가장 먼저 빼는 Should라 W3에서는 미뤘다.
-- `check_quality(loaded, spec, user_col, variant_col) -> Quality`는 실패한 코드와 사유만 돌려주고, 문구는 `analysis.DATA_CHECKS`가 붙인다(`data.py`가 `analysis.py`를 import하지 않게). 지표 컬럼은 binary 지표만 본다.
+- `check_quality(loaded, spec, user_col, variant_col) -> Quality`는 실패한 코드와 사유만 돌려주고, 문구는 `checks.DATA_CHECKS`가 붙인다(`data.py`가 `checks.py`를 import하지 않게). 지표 컬럼은 binary 지표만 본다.
 - Q01이 FAIL이면 나머지는 돌리지 않는다(`skipped`). 그 밖의 검사는 서로 독립으로 모두 돌려 문제를 한 번에 보여 준다.
 - 예시 값은 `EXAMPLE_VALUES_SHOWN`(5)개까지다(Q03 variant 값, Q04 잘못된 값, Q06 ID). Q06의 ID는 `Quality.cross_assigned_examples`에만 두고 메시지·`analysis.json`·리포트에는 수만 남긴다.
 - `group_counts(loaded, spec, quality)`는 품질 검사를 통과한 데이터에서만 그룹별 사용자 수와 지표별 전환 수를 센다. `1`·`true`(대소문자 무시)가 전환이다.
@@ -1372,7 +1384,7 @@ B,14760,1640,5390,151
 8. 다음 행동: §6.7.5 기본 행동 + LLM 제안
 9. 재현 정보: 도구 버전, 입력 파일 SHA-256, spec 경로, 실행 명령, 사용자 확인 답과 시각
 
-구현 세부 (W3-6, `analysis_report.render_report(result, spec, *, spec_path, command)`):
+구현 세부 (W3-6, `analysis_report.render_report(result, spec, *, spec_path, command)`. 통계 결과 섹션은 `report_results.py`):
 
 - 문구는 요청 언어(D-41)를 따른다. 아래는 영어 문구다. 판단은 `analysis.DECISION_LABELS`(§6.7.3 표시 문구), 데이터 항목은 passed/failed/not run, 사용자 진술은 yes/no/don't know/not asked("Your statements (not verified by the data)" 아래), 확인 불가 항목은 "Not checked"로 쓴다.
 - 통계 결과 표: 대조군·처리군(전환율, 전환 수/사용자 수), 차이와 신뢰구간(pp), 상대 개선과 신뢰구간, p-value, 결과. Guardrail 표에는 최대 악화 폭 열을 더하고, 검정할 수 없으면 `-`다. 품질 검사가 FAIL이면 숫자 없이 "Not computed"만 쓴다.
@@ -1667,6 +1679,7 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
   - **시험 1 뒤 수정 (사용자 결정 "가정 기준 비율까지"):** ① 프롬프트·도구 메모에 표 숫자를 다시 쓰지 말고 행·열을 가리키라고 쓰고, 도구 결과에 기간별 합계와 이름을 넣었다(D-45) ② `pause_design`에 동의 인용 `user_agreed`를 받는다(D-47) ③ 가정한 기준 비율(D-49, D019) ④ 요약에서 D004를 뺐다.
   - **실제 모델 시험 2 (2026-11-09):** 같은 사례에 "가정을 권하면 50%로 가정하고, 개선 폭은 표에서 고른다"를 사용자 사실 목록에 더했다. 월 단위 기록 → `feasibility` 표 → 가정 제안 → "50%로 가정"이 `assumed`로 기록되고 D019 → `mde_tradeoff` 표 → 상대 30% 선택 → 계획 표(그룹당 고객사 167, 권장 777일, D009) → 위험 → 확정까지 갔다. 모델은 표 숫자를 다시 쓰지 않고 "12개월 열"처럼 가리켰다. 사용자 결정은 시뮬레이션이 대신했으므로 이 기간이 받아들일 만한지는 실제 사용자가 판단할 일이다.
   - **가정 비율 비교 (2026-11-09, 사용자 선택):** D-50. `analyze`가 가정한 기준 비율과 대조군 관측 비율, 관측 비율에서 감지할 수 있던 변화를 리포트에 쓴다. 테스트 5개(비교 문장과 위치, 측정값이면 없음, 한국어, 관측 비율로 다시 계산한 감지 비율, 품질 실패면 없음). 이 변경으로 `analysis.py` 455줄, `analysis_report.py` 458줄이 되어 §2.3 규칙 5에 따라 나누는 작업을 따로 제안했다.
+  - **모듈 나누기 (2026-11-10):** 동작·문구를 바꾸지 않고 약 400줄을 넘은 모듈을 나눴다(§2). `analysis.py` 455 → 343줄(확인 항목·질문 문구와 `Check` 만들기를 `checks.py` 137줄로), `analysis_report.py` 458 → 279줄(통계 결과 섹션을 `report_results.py` 199줄로), `design.py` 455 → 127줄(D001~D019 규칙을 `validation.py` 348줄로), `agent/tools.py` 515 → 312줄(인자 모델·`ToolOutcome`을 `agent/tool_types.py` 123줄로, `mde_tradeoff`·`feasibility`를 `agent/compute_tools.py` 117줄로). 옮긴 함수는 이름의 `_`만 떼었고, `validation.input_issues`는 Primary 지표를 인자로 받아 `design`을 import하지 않는다. `report.py`는 이제 `analysis` 대신 `checks`를 import한다. `stats.py`(410줄)는 앞서처럼 약 400줄로 보고 두었다. 확인: 옮긴 정의 72개가 이름 바꾸기 뒤 원래 AST와 같고 다른 7개는 연결부(모듈 경로, `primary` 인자)뿐이다, LLM에 보내는 도구 스키마가 바이트 단위로 같다, golden·예제·테스트 기대값은 그대로이고, UI-1(D-51) 위로 옮긴 뒤 테스트 791개가 통과한다.
   - **시험 2에서 고친 것:** 확인 화면 기록(폭 100)에서 Rich의 기본 줄넘김이 D019 문장의 한 글자를 "…"로 바꿨다. 긴 글 열(출처·비고·메시지, 코드 계산 표)을 `overflow="fold"`로 바꿔 글자를 버리지 않게 했다(테스트 추가). MDE 표의 일수에 천 단위 쉼표를 넣었다.
 
 **확정 화면 기록 (완료, 2026-11-08).** P2 대화 예시에서 찾은 후속 후보(사용자 확인).
@@ -1815,6 +1828,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-10 | 400줄을 넘은 모듈 나누기(동작 변화 없음): `checks.py`, `report_results.py`, `validation.py`, `agent/tool_types.py`, `agent/compute_tools.py`. §2.1 구조, §2.2 모듈 책임과 Core import 방향(표 중간에 끼어 표를 끊던 다음 행동 문단은 표 뒤로), §2.3 Core 목록, §5.2·§5.3·§6.7·§7·§8.3·§10.2의 모듈 경로(§5.3의 P4 뒤 낡은 `tools.` 경로 포함), §12.6 진행 메모 |
 | 2026-11-10 | 기준 문서 1.3(로컬 화면, 소유자 승인). D-51, §2 `cli_ui.py`·`markdown_html.py`·`web/`, §4.1·§4.5 `ui`, §6.8 `UI_PORT`·`UI_POLL_SECONDS`, §9.1, §12.7, §15, §16 |
 | 2026-11-09 | 가정 비율 비교 D-50. §3.3 `AssumedBaseline`, §10.2 통계 결과 |
 | 2026-11-09 | P4 실제 모델 시험 1 반영: D-49(가정한 기준 비율), D-45·D-47 보완, §3.2 `Source.ASSUMED`, §5.1 요약, §5.2 `pause_design` 인자·`assumed`, §5.4, §7 D019, §10.1 |

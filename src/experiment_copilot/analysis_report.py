@@ -6,24 +6,16 @@ describe a decision. Number formats come from report.py (§10.3). The report is 
 in the request's language (D-41).
 """
 
-from experiment_copilot import analysis, config, interim, text
-from experiment_copilot.models import (
-    AnalysisResult,
-    AssumedBaseline,
-    ExperimentSpec,
-    GroupStats,
-    MetricResult,
-)
+from experiment_copilot import analysis, config, interim, report_results, text
+from experiment_copilot.models import AnalysisResult, ExperimentSpec, MetricResult
 from experiment_copilot.report import (
     bullets,
     cell,
     count,
     p_phrase,
-    p_value,
     planned_groups,
     points,
     rate,
-    relative,
     timestamp,
     units,
 )
@@ -44,13 +36,6 @@ RESULTS_HEADING = {
     "invalid": "Unreliable results (for reference only)",
 }
 CHECK_KINDS = ("data", "user", "unverifiable")
-SECTION_ROLES = ("primary", "guardrail", "secondary")
-OUTCOME_TEXT = {
-    "improvement": "improved (significant)",
-    "degradation": "got worse (significant)",
-    "not_significant": "no significant difference",
-    "not_testable": "not tested (too few conversions or non-conversions)",
-}
 
 
 def decision_label(code: str, lang: str) -> str:
@@ -161,7 +146,7 @@ def render_report(
         f"## {t(RESULTS_HEADING[validity.status])}",
         "",
     ]
-    lines += _results(result, spec, lang)
+    lines += report_results.results(result, spec, lang)
 
     lines += [
         "",
@@ -291,168 +276,4 @@ def _primary_line(primary: MetricResult | None, lang: str) -> str:
             high=points(high, lang),
         )
         line += f", {interval}, {p_phrase(primary.p_value)}"
-    return f"{line}): {t(OUTCOME_TEXT[primary.outcome])}."
-
-
-def _results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[str]:
-    t = text.translator(lang)
-    if not result.metrics:
-        return [t("Not computed: a data quality check failed. Fix the data and analyze again.")]
-    lines = []
-    srm = result.srm
-    if srm is not None:
-        observed = ", ".join(f"`{cell(k)}` {count(v)}" for k, v in srm.observed.items())
-        lines += [
-            t(
-                "Group sizes ({units}): {observed}. Sample ratio check: χ² = {chi2}, {p} "
-                "({verdict}).",
-                units=units(spec),
-                unit=text.unit_name(spec.randomization_unit, lang),
-                observed=observed,
-                chi2=f"{srm.chi2:.3g}",
-                p=p_phrase(srm.p_value),
-                verdict=t("mismatch") if srm.detected else t("no mismatch"),
-            ),
-            "",
-        ]
-    roles = {role: [m for m in result.metrics if m.role == role] for role in SECTION_ROLES}
-    lines += [
-        f"### {t('Primary metric')}",
-        "",
-        *_metric_table(roles["primary"], lang, worst_case=False),
-    ]
-    if result.assumed_baseline is not None:
-        lines += ["", _assumed_baseline(result.assumed_baseline, lang)]
-
-    guardrails = roles["guardrail"]
-    alpha = spec.inputs.alpha.value
-    lines += ["", f"### {t('Guardrail metrics')}", ""]
-    if guardrails:
-        k, shown_alpha, total = len(guardrails), f"{alpha:g}", f"{len(guardrails) * alpha:g}"
-        tested = (
-            t(
-                "{k} guardrail was tested at {alpha} without correction, so the chance of at "
-                "least one false alarm can reach {total}.",
-                k=k,
-                alpha=shown_alpha,
-                total=total,
-            )
-            if k == 1
-            else t(
-                "{k} guardrails were each tested at {alpha} without correction, so the "
-                "chance of at least one false alarm can reach {total}.",
-                k=k,
-                alpha=shown_alpha,
-                total=total,
-            )
-        )
-        lines += [
-            t(
-                "Not significant does not mean safe: the sample size was planned for the "
-                "primary metric, so guardrails have little power to detect harm. The worst "
-                "case is the end of the confidence interval on the harmful side; whether you "
-                "can accept it is your call."
-            ),
-            "",
-            tested,
-            "",
-            *_metric_table(guardrails, lang, worst_case=True),
-        ]
-    else:
-        lines.append(t("None."))
-
-    lines += [
-        "",
-        f"### {t('Secondary metrics (exploratory, no multiple-comparison correction)')}",
-        "",
-    ]
-    lines += (
-        _metric_table(roles["secondary"], lang, worst_case=False)
-        if roles["secondary"]
-        else [t("None.")]
-    )
-
-    unsupported = [m for m in spec.metrics if m.type == "unsupported"]
-    lines += ["", f"### {t('Not analyzed in v0.1')}", ""]
-    lines += [
-        t("- `{name}` ({role}): check by hand.", name=cell(m.name), role=t(m.role))
-        for m in unsupported
-    ] or [t("None.")]
-    return lines
-
-
-def _assumed_baseline(compared: AssumedBaseline, lang: str) -> str:
-    """The design's assumed baseline next to the observed control rate (D-50)."""
-    t = text.translator(lang)
-    observed = compared.observed_rate
-    sentences = [
-        t(
-            "**Baseline rate assumed in the design:** {assumed} (the user's assumption). The "
-            "control group's observed rate is {observed}.",
-            assumed=rate(compared.assumed_rate),
-            observed=rate(observed),
-        )
-    ]
-    if compared.detectable_rate is None:
-        sentences.append(
-            t("At the observed rate, these group sizes could not tell any rate apart.")
-        )
-    else:
-        sentences.append(
-            t(
-                "At the observed rate, the closest rate these group sizes could tell apart is "
-                "{detectable} ({change}); the design was planned for {planned} ({planned_change}).",
-                detectable=rate(compared.detectable_rate),
-                change=points(compared.detectable_rate - observed, lang),
-                planned=rate(compared.planned_rate),
-                planned_change=points(compared.planned_rate - compared.assumed_rate, lang),
-            )
-        )
-    sentences.append(
-        t(
-            "Where the two rates differ, the chance of detecting the planned effect differs "
-            "from the plan."
-        )
-    )
-    return " ".join(sentences)
-
-
-def _metric_table(metrics: list[MetricResult], lang: str, *, worst_case: bool) -> list[str]:
-    t = text.translator(lang)
-    header = (
-        f"| {t('Metric')} | {t('Control')} | {t('Treatment')} | {t('Difference (CI)')} "
-        f"| {t('Relative (CI)')} | p-value | {t('Result')} |"
-    )
-    rule = "|---|---|---|---|---|---|---|"
-    if worst_case:
-        header, rule = header + f" {t('Worst case')} |", rule + "---|"
-    rows = [header, rule]
-    for m in metrics:
-        relative_cell = "-" if m.rel_lift is None else relative(m.rel_lift)
-        if m.rel_ci is not None:
-            relative_cell += " (" + _span(relative(m.rel_ci[0]), relative(m.rel_ci[1]), t) + ")"
-        difference = _span(points(m.abs_ci[0], lang), points(m.abs_ci[1], lang), t)
-        row = (
-            f"| `{cell(m.metric)}` | {_group(m.control)} | {_group(m.treatment)} "
-            f"| {points(m.abs_diff, lang)} ({difference}) "
-            f"| {relative_cell} | {'-' if m.p_value is None else p_value(m.p_value)} "
-            f"| {t(OUTCOME_TEXT[m.outcome])} |"
-        )
-        if worst_case:
-            worst = m.worst_case_degradation
-            if m.outcome == "not_testable":
-                row += " - |"
-            else:
-                shown = t("none within the interval") if worst is None else points(worst, lang)
-                row += f" {shown} |"
-        rows.append(row)
-    return rows
-
-
-def _span(low: str, high: str, t) -> str:
-    """'-0.50 pp to +1.20 pp' (an interval)."""
-    return t("{low} to {high}", low=low, high=high)
-
-
-def _group(group: GroupStats) -> str:
-    return f"{rate(group.rate)} ({count(group.conversions)} / {count(group.users)})"
+    return f"{line}): {t(report_results.OUTCOME_TEXT[primary.outcome])}."

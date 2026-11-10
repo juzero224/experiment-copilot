@@ -13,7 +13,7 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from experiment_copilot import analysis, analysis_report, cli, interim, storage, text
+from experiment_copilot import analysis, analysis_report, checks, cli, interim, storage, text
 from experiment_copilot.agent import interpret
 from experiment_copilot.agent.client import MissingApiKeyError
 from experiment_copilot.models import AnalysisResult, ExperimentSpec
@@ -110,7 +110,7 @@ def analyze_command(
         else:
             unit = text.unit_name(spec.randomization_unit, lang)
             answers = _ask(
-                console, analysis.user_questions(spec.plan.recommended_days, unit, lang), lang
+                console, checks.user_questions(spec.plan.recommended_days, unit, lang), lang
             )
 
         result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))

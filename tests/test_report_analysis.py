@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
 
-from experiment_copilot.analysis import DECISION_LABELS, UNVERIFIABLE, analyze
+from experiment_copilot.analysis import DECISION_LABELS, analyze
 from experiment_copilot.analysis_report import render_report
+from experiment_copilot.checks import UNVERIFIABLE
 from experiment_copilot.data import check_quality, load_csv
 from experiment_copilot.models import Interpretation
 from experiment_copilot.report import p_value, rate

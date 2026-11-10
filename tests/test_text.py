@@ -16,10 +16,12 @@ import pytest
 from experiment_copilot import (
     analysis,
     analysis_report,
+    checks,
     cli_ui,
     config,
     interim,
     report,
+    report_results,
     stats,
     text,
 )
@@ -96,15 +98,15 @@ def literal_values(model, field: str) -> set[str]:
 
 # Sentences translated through a variable: wording constants and model values.
 CONSTANTS = {
-    *(check for _, check in analysis.DATA_CHECKS),
-    *(item for _, item in analysis.UNVERIFIABLE),
+    *(check for _, check in checks.DATA_CHECKS),
+    *(item for _, item in checks.UNVERIFIABLE),
     *analysis.DECISION_LABELS.values(),
     *analysis.NEXT_ACTIONS.values(),
     *analysis_report.DATA_STATUS.values(),
     *analysis_report.USER_STATUS.values(),
     *analysis_report.VALIDITY_TEXT.values(),
     *analysis_report.RESULTS_HEADING.values(),
-    *analysis_report.OUTCOME_TEXT.values(),
+    *report_results.OUTCOME_TEXT.values(),
     stats.SAMPLE_SIZE_METHOD,
     stats.TEST_METHOD,
     *stats.SAMPLE_SIZE_ASSUMPTIONS,
