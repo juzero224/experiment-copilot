@@ -11,7 +11,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from experiment_copilot import cli, config, report, stats, text
+from experiment_copilot import cli, config, report, stats, stats_means, text
 from experiment_copilot.models import DesignInputs, Duration, MdeOption
 
 HELP = cli.HELP
@@ -19,10 +19,25 @@ HELP = cli.HELP
 
 @cli.app.command(
     "sample-size",
-    help=HELP("Calculate the sample size and duration of an A/B test on a conversion rate."),
+    help=HELP(
+        "Calculate the sample size and duration of an A/B test on a conversion rate, or on a "
+        "mean or ratio (--mean and --sd)."
+    ),
 )
 def sample_size_command(
-    baseline: Annotated[float, typer.Option(help=HELP("Control conversion rate, e.g. 0.10."))],
+    baseline: Annotated[
+        float | None, typer.Option(help=HELP("Control conversion rate, e.g. 0.10."))
+    ] = None,
+    mean: Annotated[
+        float | None,
+        typer.Option(
+            "--mean", help=HELP("Baseline mean (or ratio) of a continuous or ratio metric.")
+        ),
+    ] = None,
+    sd: Annotated[
+        float | None,
+        typer.Option("--sd", help=HELP("Standard deviation per unit of that metric.")),
+    ] = None,
     mde_rel: Annotated[
         float | None, typer.Option("--mde-rel", help=HELP("Relative MDE, e.g. 0.10 for 10%."))
     ] = None,
@@ -89,7 +104,14 @@ def sample_size_command(
         raise typer.BadParameter(t("--table shows every MDE candidate; drop --mde-rel/--mde-abs."))
     if not table and (mde_rel is None) == (mde_abs is None):
         raise typer.BadParameter(t("Give exactly one of --mde-rel or --mde-abs, or use --table."))
+    numeric = mean is not None or sd is not None  # a continuous or ratio metric (D-56)
+    if (baseline is not None) == numeric or (numeric and (mean is None or sd is None)):
+        raise typer.BadParameter(
+            t("Give --baseline for a conversion rate, or both --mean and --sd for a mean.")
+        )
     _require_between("--baseline", baseline, 0, 1)
+    _require_between("--mean", mean, 0, math.inf)
+    _require_between("--sd", sd, 0, math.inf)
     _require_between("--mde-rel", mde_rel, 0, math.inf)
     _require_between("--mde-abs", mde_abs, 0, math.inf)
     _require_between("--alpha", alpha, *config.ALPHA_RANGE, include_high=True)
@@ -99,6 +121,8 @@ def sample_size_command(
     mde_option = "--mde-rel" if mde_rel is not None else "--mde-abs"
     inputs = _cli_inputs(
         baseline_rate=(baseline, "--baseline"),
+        baseline_mean=(mean, "--mean"),
+        baseline_sd=(sd, "--sd"),
         mde=(mde_rel if mde_rel is not None else mde_abs, mde_option),
         mde_type=(None if table else "relative" if mde_rel is not None else "absolute", mde_option),
         alpha=(alpha, "--alpha"),
@@ -111,21 +135,32 @@ def sample_size_command(
     settings = (inputs.alpha.value, inputs.power.value, inputs.treatment_share.value)
 
     try:
-        if table:
+        if table and numeric:
+            options = stats_means.mean_mde_tradeoff(
+                mean, sd, direction, *settings, daily_users, inputs.traffic_fraction.value
+            )
+        elif table:
             options = stats.mde_tradeoff(
                 baseline, direction, *settings, daily_users, inputs.traffic_fraction.value
             )
         else:
-            size = stats.sample_size(
-                baseline, inputs.mde.value, inputs.mde_type.value, direction, *settings
-            )
+            if numeric:
+                size = stats_means.mean_sample_size(
+                    mean, sd, inputs.mde.value, inputs.mde_type.value, direction, *settings
+                )
+            else:
+                size = stats.sample_size(
+                    baseline, inputs.mde.value, inputs.mde_type.value, direction, *settings
+                )
             days = None
             if daily_users is not None:
                 days = stats.duration(size.n_total, daily_users, inputs.traffic_fraction.value)
     except ValueError as error:
         cli._fail(str(error), lang)
 
-    assumptions = [t(a) for a in (*stats.SAMPLE_SIZE_ASSUMPTIONS, stats.DURATION_ASSUMPTION)]
+    base = stats_means.MEAN_SAMPLE_SIZE_ASSUMPTIONS if numeric else stats.SAMPLE_SIZE_ASSUMPTIONS
+    assumptions = [t(a) for a in (*base, stats.DURATION_ASSUMPTION)]
+    kind = "continuous" if numeric else "binary"
     if as_json:
         payload = {
             "inputs": inputs.model_dump(mode="json"),
@@ -143,7 +178,7 @@ def sample_size_command(
 
     console = Console()
     if table:
-        _print_tradeoff(console, inputs, direction, options, lang)
+        _print_tradeoff(console, inputs, direction, options, lang, kind)
     else:
         direction_source = t("user (CLI --decrease)") if decrease else t("default")
         console.print(
@@ -154,6 +189,7 @@ def sample_size_command(
                 direction_source,
                 size,
                 lang,
+                kind,
             )
         )
         console.print(
@@ -215,20 +251,35 @@ def _exceeds_max_days(days: Duration | None) -> bool:
 
 
 def _print_tradeoff(
-    console: Console, inputs: DesignInputs, direction: str, options: list[MdeOption], lang: str
+    console: Console,
+    inputs: DesignInputs,
+    direction: str,
+    options: list[MdeOption],
+    lang: str,
+    kind: str = "binary",
 ) -> None:
     t = text.translator(lang)
+    baseline = (
+        report.rate(inputs.baseline_rate.value)
+        if kind == "binary"
+        else t(
+            "mean {mean} (standard deviation {sd})",
+            mean=report.number(inputs.baseline_mean.value),
+            sd=report.number(inputs.baseline_sd.value),
+        )
+    )
     title = t(
         "MDE trade-off: baseline {baseline}, alpha {alpha} two-sided, power {power}, "
         "treatment share {share}, {direction}",
-        baseline=report.rate(inputs.baseline_rate.value),
+        baseline=baseline,
         alpha=f"{inputs.alpha.value:g}",
         power=report.rate(inputs.power.value),
         share=report.rate(inputs.treatment_share.value),
         direction=t(direction),
     )
     grid = Table(title=title, title_justify="left")
-    for column in (t("Relative MDE"), t("Target rate"), t("Control"), t("Treatment")):
+    target = t("Target rate") if kind == "binary" else t("Target value")
+    for column in (t("Relative MDE"), target, t("Control"), t("Treatment")):
         grid.add_column(column, justify="right")
     grid.add_column(t("Required days"), justify="right")
     grid.add_column(t("Recommended days"), justify="right")
@@ -237,7 +288,7 @@ def _print_tradeoff(
         size, days = option.sample_size, option.duration
         grid.add_row(
             report.relative(size.relative_effect),
-            report.rate(size.p_treatment),
+            report.metric_value(size.p_treatment, kind),
             report.count(size.n_control),
             report.count(size.n_treatment),
             str(days.required_days) if days else "-",

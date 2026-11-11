@@ -4,6 +4,7 @@ import copy
 import json
 
 import pytest
+from fakes import unsourced
 
 from experiment_copilot import config
 from experiment_copilot.agent.evidence import evidence_problem
@@ -257,9 +258,10 @@ def test_where_the_data_is_recorded_is_saved_in_the_users_words(spec_data):
     spec = ExperimentSpec.model_validate(spec_data | {"metrics": metrics})
     assert {"D020", "D021"} <= {issue.code for issue in validate_design(spec)}
 
-    updated = run(spec, "update_experiment", assignment_source="CRM의 실험 그룹 필드")
+    said = ["배정은 CRM의 실험 그룹 필드에 남고, 결과는 CRM 통화 기록에서 뽑아."]
+    updated = run(spec, "update_experiment", said, assignment_source="CRM의 실험 그룹 필드")
     sourced = [m | {"data_source": "CRM 통화 기록"} for m in metrics]
-    outcome = run(updated.spec, "set_metrics", metrics=sourced)
+    outcome = run(updated.spec, "set_metrics", said, metrics=sourced)
 
     assert updated.result["applied"] == ["assignment_source"]
     assert outcome.spec.assignment_source == "CRM의 실험 그룹 필드"
@@ -279,6 +281,63 @@ def test_data_sources_cannot_carry_unsaid_numbers(spec_data):
     assert by_assignment.result["rejected"][0]["field"] == "assignment_source"
     assert by_metric.spec.metrics == spec.metrics
     assert by_assignment.spec.assignment_source == spec.assignment_source
+
+
+# --- data sources and names (D-59) ---------------------------------------------------
+
+SOURCES_SAID = ["가입은 signup_completed 이벤트로 남고, 우리 데이터 열 이름은 가입 완료 여부야."]
+
+
+@pytest.mark.parametrize(
+    ("source", "applied"),
+    [("signup_completed 이벤트", True), ("주문 데이터베이스", False), ("미정", False)],
+)
+def test_a_data_source_must_be_the_users_words(spec_data, source, applied):
+    metrics = unsourced(spec_data["metrics"])
+    metrics[0]["data_source"] = source
+
+    outcome = run(
+        ExperimentSpec.model_validate(spec_data), "set_metrics", SOURCES_SAID, metrics=metrics
+    )
+
+    assert (outcome.result["applied"] == ["metrics"]) is applied
+    if not applied:
+        assert "only in the user's own words" in outcome.result["rejected"][0]["reason"]
+
+
+def test_an_unsaid_assignment_source_is_refused_and_the_rest_applies(spec_data):
+    spec = ExperimentSpec.model_validate(spec_data)
+
+    outcome = run(spec, "update_experiment", SOURCES_SAID, title="Kept", assignment_source="미정")
+
+    assert outcome.result["applied"] == ["title"]
+    assert outcome.result["rejected"][0]["field"] == "assignment_source"
+    assert outcome.spec.assignment_source == spec.assignment_source
+
+
+@pytest.mark.parametrize(
+    ("change", "applied", "words"),
+    [
+        ({"name": "개설 여부"}, False, "snake_case"),
+        ({"name": "Signup"}, False, "snake_case"),
+        ({"name": "signup_7d"}, True, None),
+        ({"column": "개설 여부 (공방별 0/1)"}, False, "column '개설 여부 (공방별 0/1)'"),
+        ({"column": "가입_완료"}, True, None),
+        ({"column": "가입 완료 여부"}, True, None),  # the user's own column name
+        ({"column": "sessions per user"}, False, "letters, digits and _"),
+    ],
+)
+def test_metric_and_column_names(spec_data, change, applied, words):
+    metrics = unsourced(spec_data["metrics"])
+    metrics[0] |= change
+
+    outcome = run(
+        ExperimentSpec.model_validate(spec_data), "set_metrics", SOURCES_SAID, metrics=metrics
+    )
+
+    assert (outcome.result["applied"] == ["metrics"]) is applied
+    if words:
+        assert words in outcome.result["rejected"][0]["reason"]
 
 
 def test_a_partial_context_keeps_the_other_field(spec_data):
@@ -325,7 +384,7 @@ def test_slug_sets_the_id_and_a_bad_slug_is_rejected(spec_data):
 
 def test_set_metrics_replaces_the_list_and_reports_issues(spec_data):
     spec = ExperimentSpec.model_validate(spec_data)
-    only_secondary = [{**spec_data["metrics"][0], "role": "secondary"}]
+    only_secondary = [{**unsourced(spec_data["metrics"])[0], "role": "secondary"}]
 
     outcome = run(spec, "set_metrics", metrics=only_secondary)
 
@@ -629,3 +688,87 @@ def test_only_the_baseline_rate_can_be_assumed(empty_inputs):
     assert outcome.result["rejected"][0]["reason"] == (
         "Only baseline_rate can be recorded as an assumption."
     )
+
+
+# --- a continuous primary (D-56, D-57) --------------------------------------------------
+
+REVENUE_MESSAGES = [
+    "사용자당 평균 매출은 5만 원, 표준편차는 10만 원 정도야. 상대 10% 개선을 보고 싶어."
+]
+
+
+def revenue_spec(spec_data) -> ExperimentSpec:
+    data = copy.deepcopy(spec_data)
+    data["metrics"][0] = {
+        "name": "revenue",
+        "role": "primary",
+        "type": "continuous",
+        "definition": "Revenue per visitor",
+        "desired_direction": "increase",
+        "data_source": "orders table",
+    }
+    data["inputs"] = {"daily_eligible_users": spec_data["inputs"]["daily_eligible_users"]}
+    return ExperimentSpec.model_validate(data)
+
+
+def test_a_stated_mean_and_sd_give_a_continuous_plan(spec_data):
+    spec = revenue_spec(spec_data)
+    before = run(spec, "update_experiment", REVENUE_MESSAGES, title="Revenue test")
+    assert set(before.result["missing_inputs"]) >= {"baseline_mean", "baseline_sd"}
+
+    outcome = record(
+        spec,
+        ("baseline_mean", 50000, "평균 매출은 5만 원"),
+        ("baseline_sd", 100000, "표준편차는 10만 원"),
+        ("mde", 0.1, "상대 10% 개선"),
+        ("mde_type", "relative", "상대 10% 개선"),
+        messages=REVENUE_MESSAGES,
+    )
+
+    assert outcome.result["rejected"] == []
+    assert outcome.spec.plan.n_control == 6280  # σ/μ = 2, the same as mean 50, SD 100
+    assert outcome.result["plan"]["target_value"] == 55000
+    assert outcome.shown.rows[0] == ("Target value", "55,000.00 (+5,000.00, +10.0%)")
+
+
+def test_numeric_tables_need_the_mean_and_sd(spec_data):
+    spec = revenue_spec(spec_data)
+
+    tradeoff = run(spec, "mde_tradeoff")
+    feasibility = run(spec, "feasibility")
+
+    for outcome in (tradeoff, feasibility):
+        assert outcome.result["ok"] is False
+        assert "expcopilot baseline" in outcome.result["error"]
+
+
+def test_numeric_tables_once_the_mean_and_sd_are_known(spec_data):
+    spec = record(
+        revenue_spec(spec_data),
+        ("baseline_mean", 50000, "평균 매출은 5만 원"),
+        ("baseline_sd", 100000, "표준편차는 10만 원"),
+        messages=REVENUE_MESSAGES,
+    ).spec
+
+    tradeoff = run(spec, "mde_tradeoff")
+    feasibility = run(spec, "feasibility")
+
+    assert tradeoff.result["rows"][2]["target_value"] == 55000
+    assert tradeoff.shown.rows[2][1] == "55,000.00"
+    [row] = feasibility.result["rows"]
+    assert row["baseline_mean"] == 50000
+    assert all(cell["smallest_detectable_value"] > 50000 for cell in row["by_period"])
+    assert feasibility.shown.columns[0] == "Baseline mean (or ratio)"
+
+
+def test_hand_written_names_with_spaces_are_warned(spec_data):
+    """D024: no tool checks a hand-written spec, so validation warns (D-59)."""
+    spec_data["metrics"][0] |= {"name": "가입 완료", "column": "signup (0/1)"}
+
+    issues = validate_design(ExperimentSpec.model_validate(spec_data))
+
+    d024 = next(issue for issue in issues if issue.code == "D024")
+    assert d024.severity == "warning"
+    assert "가입 완료, signup (0/1)" in d024.message
+    clean = validate_design(ExperimentSpec.model_validate({**spec_data, "metrics": []}))
+    assert "D024" not in {issue.code for issue in clean}

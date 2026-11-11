@@ -6,7 +6,7 @@ The request is in Korean, so the terminal output and the files are in Korean (D-
 import json
 import re
 
-from fakes import FakeLLMClient, call, calls, text
+from fakes import FakeLLMClient, call, calls, text, unsourced
 from typer.testing import CliRunner
 
 from experiment_copilot import cli, cli_design, config, design
@@ -44,7 +44,7 @@ def signup_replies(spec_data):
                     "variants": spec_data["variants"],
                 },
             ),
-            ("set_metrics", {"metrics": spec_data["metrics"]}),
+            ("set_metrics", {"metrics": unsourced(spec_data["metrics"])}),
         ),
         text("현재 전환율, 하루 신규 방문자 수, 개선 폭을 알려 주세요."),
         call(

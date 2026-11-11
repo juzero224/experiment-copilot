@@ -1,11 +1,13 @@
-"""Design validation rules D001-D021 (docs/IMPLEMENTATION_PLAN.md §7).
+"""Design validation rules D001-D024 (docs/IMPLEMENTATION_PLAN.md §7).
 
 design.validate_design() runs these on a spec and the plan it computes from the inputs.
 Each rule group is a pure function of what it is given, with messages in the request's
 language (D-41). Split from design.py when it passed 400 lines (§2.3).
 """
 
-from experiment_copilot import config, report, stats, text
+import re
+
+from experiment_copilot import config, report, stats, stats_means, text
 from experiment_copilot.models import (
     VOLUME_FIELDS,
     ExperimentSpec,
@@ -19,6 +21,8 @@ _POWER_LOW, _POWER_HIGH = config.POWER_RANGE
 # Allowed range of each numeric input (D005): (check, rule shown to the user).
 _INPUT_RANGES = {
     "baseline_rate": (lambda v: 0 < v < 1, "(0, 1)"),
+    "baseline_mean": (lambda v: v > 0, "> 0"),  # D-56
+    "baseline_sd": (lambda v: v > 0, "> 0"),
     "mde": (lambda v: v > 0, "> 0"),
     "alpha": (lambda v: _ALPHA_LOW < v <= _ALPHA_HIGH, f"({_ALPHA_LOW:g}, {_ALPHA_HIGH:g}]"),
     "power": (lambda v: _POWER_LOW <= v <= _POWER_HIGH, f"[{_POWER_LOW:g}, {_POWER_HIGH:g}]"),
@@ -131,18 +135,34 @@ def metric_issues(spec: ExperimentSpec, t) -> list[ValidationIssue]:
             )
         )
     for metric in primaries:
-        if metric.type != "binary":
+        if metric.type == "unsupported":
             issues.append(
                 _issue(
                     "D003",
                     "error",
                     t(
-                        "Primary metric '{name}' must be binary (0/1 per user) in v0.1.",
+                        "Primary metric '{name}' must be binary, continuous or ratio; a metric "
+                        "checked by hand cannot be the primary.",
                         name=metric.name,
                     ),
                     "metrics",
                 )
             )
+    no_denominator = [
+        m.name for m in spec.metrics if m.type == "ratio" and not m.denominator_column
+    ]
+    if no_denominator:
+        issues.append(
+            _issue(
+                "D022",
+                "error",
+                t(
+                    "Ratio metrics need a denominator column: {names}.",
+                    names=", ".join(no_denominator),
+                ),
+                "metrics",
+            )
+        )
     names = [m.name for m in spec.metrics]
     if len(set(names)) != len(names):
         issues.append(_issue("D006", "error", t("Metric names must be unique."), "metrics"))
@@ -154,6 +174,26 @@ def metric_issues(spec: ExperimentSpec, t) -> list[ValidationIssue]:
                 "D010",
                 "warning",
                 t("No guardrail metric. Add a metric that must not get worse."),
+                "metrics",
+            )
+        )
+    # D-59: a name or column with spaces or symbols makes an awkward CSV header.
+    odd = [
+        value
+        for m in spec.metrics
+        for value in (m.name, m.column, m.denominator_column)
+        if value and not re.fullmatch(r"\w+", value)
+    ]
+    if odd:
+        issues.append(
+            _issue(
+                "D024",
+                "warning",
+                t(
+                    "Names with spaces or symbols are hard to use as CSV columns: {names}. Use "
+                    "letters, digits and _.",
+                    names=", ".join(dict.fromkeys(odd)),
+                ),
                 "metrics",
             )
         )
@@ -219,7 +259,7 @@ def input_issues(spec: ExperimentSpec, primary: Metric | None, t=None) -> list[V
     inputs = spec.inputs
     issues = [
         _issue("D004", "error", t("Missing input: {name}.", name=name), f"inputs.{name}")
-        for name in ("baseline_rate", "mde", "mde_type")
+        for name in (*baseline_fields(primary), "mde", "mde_type")
         if getattr(inputs, name) is None
     ]
 
@@ -241,7 +281,22 @@ def input_issues(spec: ExperimentSpec, primary: Metric | None, t=None) -> list[V
                 )
             )
 
-    if not issues and primary is not None:
+    if not issues and primary is not None and primary.type in ("continuous", "ratio"):
+        mean, mde = inputs.baseline_mean.value, inputs.mde.value
+        step = mean * mde if inputs.mde_type.value == "relative" else mde
+        if primary.desired_direction == "decrease" and mean - step <= 0:
+            issues.append(
+                _issue(
+                    "D005",
+                    "error",
+                    t(
+                        "The target value would be {value}, at or below 0. Use a smaller MDE.",
+                        value=report.number(mean - step),
+                    ),
+                    "inputs.mde",
+                )
+            )
+    elif not issues and primary is not None:
         p_treatment = stats.target_rate(
             inputs.baseline_rate.value,
             inputs.mde.value,
@@ -339,6 +394,40 @@ def input_issues(spec: ExperimentSpec, primary: Metric | None, t=None) -> list[V
             )
         )
     return issues
+
+
+def baseline_fields(primary: Metric | None) -> tuple[str, ...]:
+    """The baseline inputs the primary metric's type needs (D-56)."""
+    if primary is not None and primary.type in ("continuous", "ratio"):
+        return ("baseline_mean", "baseline_sd")
+    return ("baseline_rate",)
+
+
+def approximation_issues(
+    spec: ExperimentSpec, plan: SampleSizePlan | None, t
+) -> list[ValidationIssue]:
+    """D023: past data shows values so skewed that the planned groups could not be tested
+    (§6.5.3, D-57)."""
+    skewness = spec.inputs.baseline_skewness
+    if plan is None or skewness is None:
+        return []
+    needed = stats_means.units_needed(skewness.value)
+    if min(plan.n_control, plan.n_treatment) >= needed:
+        return []
+    return [
+        _issue(
+            "D023",
+            "warning",
+            t(
+                "The past data is skewed (skewness {skewness}): each group needs at least {n} "
+                "units for the test, more than planned. Plan for more units, or expect the "
+                "primary metric to be not testable.",
+                skewness=f"{skewness.value:.2f}",
+                n=f"{needed:,}",
+            ),
+            "inputs.baseline_skewness",
+        )
+    ]
 
 
 def plan_issues(plan: SampleSizePlan | None, t) -> list[ValidationIssue]:

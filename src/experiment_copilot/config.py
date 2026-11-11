@@ -34,6 +34,10 @@ FEASIBILITY_MIN_UNITS_PER_GROUP = 100
 
 SRM_P_THRESHOLD = 0.001
 MIN_CELL_COUNT = 10
+# Means and ratios (§6.5.3, D-56): each group needs at least this many units, and at least
+# SKEW_SAMPLE_FACTOR × skewness² (Cochran 1977) for the sample mean to be near normal.
+MIN_UNITS_FOR_MEAN = 30
+SKEW_SAMPLE_FACTOR = 25
 EXAMPLE_VALUES_SHOWN = 5
 GUARDRAIL_WARN_COUNT = 3
 

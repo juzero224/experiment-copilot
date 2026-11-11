@@ -34,6 +34,28 @@ def count(value: int) -> str:
     return f"{value:,}"
 
 
+def number(value: float) -> str:
+    """A metric value that is not a rate (D-56): 12,345.68, 2.35, 0.01234; 0 -> '0'."""
+    if value == 0:
+        return "0"
+    return f"{value:,.2f}" if abs(value) >= 1 else f"{value:.4g}"
+
+
+def signed(value: float) -> str:
+    """A difference in a metric's own units: '+1,234.50', '-0.0123'."""
+    return ("-" if value < 0 else "+") + number(abs(value))
+
+
+def metric_value(value: float, kind: str) -> str:
+    """A group's value: a percentage for 0/1 metrics, the number itself otherwise."""
+    return rate(value) if kind == "binary" else number(value)
+
+
+def metric_change(value: float, kind: str, lang: str = "en") -> str:
+    """A difference: percentage points for 0/1 metrics, the metric's units otherwise."""
+    return points(value, lang) if kind == "binary" else signed(value)
+
+
 def p_value(value: float) -> str:
     """Two significant digits; below 0.0001 -> '< 0.0001'"""
     return "< 0.0001" if value < 0.0001 else f"{value:.2g}"

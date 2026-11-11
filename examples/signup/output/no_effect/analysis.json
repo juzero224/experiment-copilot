@@ -36,13 +36,17 @@
         "variant": "A",
         "users": 4000,
         "conversions": 387,
-        "rate": 0.09675
+        "rate": 0.09675,
+        "sd": null,
+        "skewness": null
       },
       "treatment": {
         "variant": "B",
         "users": 4000,
         "conversions": 381,
-        "rate": 0.09525
+        "rate": 0.09525,
+        "sd": null,
+        "skewness": null
       },
       "abs_diff": -0.0015000000000000013,
       "abs_ci": [
@@ -59,7 +63,11 @@
       "alpha": 0.05,
       "outcome": "not_significant",
       "worst_case_degradation": null,
-      "method": "two-sided two-proportion z-test, unpooled variance, Wald interval"
+      "method": "two-sided two-proportion z-test, unpooled variance, Wald interval",
+      "type": "binary",
+      "t": null,
+      "df": null,
+      "units_needed": null
     },
     {
       "metric": "had_error",
@@ -68,13 +76,17 @@
         "variant": "A",
         "users": 4000,
         "conversions": 40,
-        "rate": 0.01
+        "rate": 0.01,
+        "sd": null,
+        "skewness": null
       },
       "treatment": {
         "variant": "B",
         "users": 4000,
         "conversions": 41,
-        "rate": 0.01025
+        "rate": 0.01025,
+        "sd": null,
+        "skewness": null
       },
       "abs_diff": 0.0002500000000000002,
       "abs_ci": [
@@ -91,7 +103,11 @@
       "alpha": 0.05,
       "outcome": "not_significant",
       "worst_case_degradation": 0.004637533531770367,
-      "method": "two-sided two-proportion z-test, unpooled variance, Wald interval"
+      "method": "two-sided two-proportion z-test, unpooled variance, Wald interval",
+      "type": "binary",
+      "t": null,
+      "df": null,
+      "units_needed": null
     }
   ],
   "validity": {

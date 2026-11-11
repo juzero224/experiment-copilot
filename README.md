@@ -66,6 +66,23 @@ With a 10% conversion rate, to detect a relative +10% change (10% -> 11%) with 2
 users a day, you need 14,749 users per group: 15 days, 21 days recommended (whole weeks).
 Add `--table` to compare several effect sizes, or `--json` for machine-readable output.
 
+For a metric that is a number per unit, such as revenue per visitor (v0.3), give its
+mean and standard deviation instead of a rate:
+
+```bash
+uv run expcopilot sample-size --mean 50 --sd 100 --mde-rel 0.10 --daily-users 500
+```
+
+Most people do not know the standard deviation. Compute it, with the mean and how
+skewed the values are, from data from before the experiment (one row per unit):
+
+```bash
+uv run expcopilot baseline last_month.csv --spec experiments/<folder>/spec.json
+```
+
+The code reads the file and records the numbers in the draft design with the source
+"data" and the file's SHA-256; the AI never sees the file.
+
 ### 2. Design an experiment in conversation
 
 Set your OpenAI API key once:
@@ -212,6 +229,9 @@ uv run expcopilot ui
   know), keep or turn off the AI interpretation, and analyze. When they fail, you see why
   and can still make the report, which holds the decision. The summary and the report
   appear on the screen, and "Report" shows it later.
+- A draft design has "Baseline from past data": choose a CSV from before the experiment
+  and the code computes the baseline (and, for a mean or ratio, its standard deviation) and
+  records it in the design, as `expcopilot baseline` does.
 - Large files: the screen sends the file as it is and the server writes it to disk as
   it arrives. The analysis then reads the whole file into memory (about 13 times the
   file size in our test: 3 million rows, 51 MB, about 0.65 GB). For very large data,
@@ -257,13 +277,16 @@ Everything except the design conversation works offline:
 - **How it is tested:** reference values, cross-checks against statsmodels, and
   20,000-run simulations of the type I error rate, power and interval coverage.
 
-## Limitations of v0.1
+## Limitations
 
 - Two groups, one randomized unit (users, or for example customer accounts) analyzed as
-  randomized with one row per unit, a 0/1 primary metric, a fixed sample analyzed once,
-  two-sided tests only.
-- Not supported: averages such as revenue per user, ratio metrics such as clicks per
-  session, A/B/n tests, sequential, Bayesian or CUPED analysis, one-sided and
+  randomized with one row per unit, a fixed sample analyzed once, two-sided tests only.
+- Metrics (v0.3): 0/1 per unit, a number per unit (its mean, Welch t-test, such as
+  revenue per user), or a numerator and a denominator per unit (their ratio of sums with
+  the delta method, such as clicks per session), each as primary, guardrail or
+  secondary. Means and ratios are not tested when the groups are too small for how
+  skewed the values are (at least 25 x skewness squared units per group, and 30).
+- Not supported: medians and other quantiles, A/B/n tests, sequential, Bayesian or CUPED analysis, one-sided and
   non-inferiority tests, multiple-comparison correction, segment analysis, session
   randomization, randomizing one unit but analyzing another (for example accounts
   assigned, users analyzed), and analysis without a prior design.

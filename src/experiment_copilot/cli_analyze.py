@@ -124,8 +124,7 @@ def analyze_command(
         elif no_input:
             answers = {}
         else:
-            aggregated = loaded.info.format == "aggregated"
-            answers = _ask(console, questions(spec, lang, aggregated), lang)
+            answers = _ask(console, questions(spec, lang, quality), lang)
 
         result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))
         if not no_llm:
@@ -159,10 +158,13 @@ def analyze_command(
 # --- shared with the local screen's analysis (cli_ui_analysis, D-52) -----------------------
 
 
-def questions(spec: ExperimentSpec, lang: str, aggregated: bool = False) -> list[tuple[str, str]]:
-    """The fixed questions U01~U04, and U05 for totals (§6.7.2 (b)), in the spec's language."""
+def questions(spec: ExperimentSpec, lang: str, quality) -> list[tuple[str, str]]:
+    """The fixed questions U01~U04, U05 for totals and U06 for totals without skewness
+    (§6.7.2 (b)), in the spec's language. `quality` is data.Quality."""
     unit = text.unit_name(spec.randomization_unit, lang)
-    return checks.user_questions(spec.plan.recommended_days, unit, lang, aggregated)
+    return checks.user_questions(
+        spec.plan.recommended_days, unit, lang, quality.from_totals, quality.skew_unknown
+    )
 
 
 def interpreted(

@@ -117,6 +117,10 @@
 | D-53 | 집계형 CSV 입력 (D-10의 Should 구현) | `analyze`와 화면이 그룹당 한 행(`variant, users, <지표 열…>`)인 집계형 CSV를 받는다. 형식은 `--format auto\|user\|aggregated`로 정하고, 기본 `auto`는 `users` 열이 있고 ID 열이 없으면 집계형이다. 집계형에는 Q01(열), Q03(설계에 있는 변형이 그룹마다 한 행), Q04(`users`와 지표 값이 0 이상 정수이고 전환 수 ≤ `users`), Q07(그룹마다 `users` > 0)을 적용한다. 원본이 없어 확인할 수 없는 Q02·Q05·Q06은 `skipped`로 남기고 U05를 묻는다. U05는 빈 값까지 묻는다(Q02도 건너뛰므로). 같은 그룹이 두 줄이면 더하지 않고 Q03 실패다(CLAUDE.md 규칙 15). 통계 계산과 판단 코드는 같은 수의 사용자 단위 데이터와 같다. 타당성 충족이어도 판단 근거와 리포트는 "합계로 할 수 있는 데이터 검사는 모두 통과"라고 쓰고 확인하지 못한 것을 적는다 | 사용자 결정 (2026-11-11, "업로드 개선과 집계형 CSV 먼저"). 원본이 수억 행이어도 웨어하우스에서 GROUP BY 한 번이면 몇 줄이 되고, 집계 수치만 가진 사용자도 쓸 수 있다. 데이터로 확인하지 못한 것은 사용자 진술로 남는다(CLAUDE.md 규칙 6) |
 | D-54 | 화면의 CSV 전송 방식 (D-52 변경) | 화면이 파일을 base64 JSON이 아니라 원본 바이트 그대로(`Content-Type: application/octet-stream`) 보내고, 파일 이름·열 이름·인코딩은 주소의 쿼리로 보낸다. 서버는 `UPLOAD_CHUNK_BYTES`씩 읽어 `data/`의 임시 파일에 쓰면서 SHA-256을 계산한다. CSV로 읽히면 임시 파일을 사본 이름으로 바꾸고, 읽히지 않으면 지운다. 사본 이름 규칙과 분석 흐름은 D-52 그대로다 | 사용자 결정 (2026-11-11). base64 JSON은 업로드하는 동안 브라우저와 서버에 파일 크기의 몇 배를 올렸다(문자열 변환, JSON, 디코딩). `application/octet-stream`도 CORS 단순 요청이 아니어서 다른 사이트의 요청은 사전 요청(preflight)에서 막힌다(D-51 보안 그대로). 분석 자체의 메모리는 바뀌지 않는다(2026-11-11 측정: 파일 크기의 약 13배, 300만 행 51MB에 0.65GB·약 24초, §16) |
 | D-55 | 결과 데이터 준비와 데이터 출처 | 설계 대화가 배정 기록(어느 단위가 어느 그룹인지)과 지표마다 그 값이 어디에 기록되는지를 묻고, spec의 `assignment_source`와 `Metric.data_source`에 사용자의 말로 남긴다. AI가 정리하는 다른 글처럼 숫자 검사만 한다. 비어 있으면 경고한다(D020 배정 기록, D021 binary 지표). `design.md`에 "결과 데이터 준비" 섹션을 코드가 spec에서 만든다: 실험하는 동안 남길 기록(배정과 지표: 무엇을, 어디에), 분석용 CSV의 열(이름, 내용, 값)과 첫 줄, 집계형 CSV 대안과 그때 묻는 U05, 데이터는 종료 기준을 채운 뒤 한 번 뽑는다는 안내. SQL 예시는 넣지 않는다 | 사용자 결정 (2026-11-11): "기록 항목 + CSV 형식", "출처도 묻고 저장". 실험이 끝난 뒤에야 노출이나 지표가 기록되지 않았다는 것을 알게 되는 일을 막는다. 배정 기록의 출처는 지표 출처와 같은 이유로 함께 넣었다(구현하며 정함, 사용자 검토 필요). SQL은 회사마다 문법이 달라 그대로 실행되지 않는다 |
+| D-56 | 연속형·비율 지표 (v0.3, 기준 문서 1.4) | 지표 `type`에 `continuous`(배정 단위별 수치의 평균)와 `ratio`(배정 단위별 분자 합계 ÷ 분모 합계)를 더한다. 둘 다 Primary·Secondary·Guardrail로 쓸 수 있다. 연속형은 Welch t-검정과 그 신뢰구간(§6.5.1), 비율은 delta method로 분산을 추정한 z-검정(§6.5.2)이다. 상대 개선 신뢰구간은 이항과 같은 로그 척도다. 근사 조건은 그룹마다 `n ≥ max(MIN_UNITS_FOR_MEAN, SKEW_SAMPLE_FACTOR × 왜도²)`이고(§6.5.3), 미충족이면 `not_testable`이다. 연속형·비율 Primary의 표본 크기는 기준값 μ와 단위별 표준편차 σ로 정규 근사 공식으로 계산한다(§6.2.1). 판단 규칙(§6.7)은 outcome만 보므로 그대로다 | 사용자 결정 (2026-11-11): 기준 문서 변경 승인, 범위는 "Primary까지", 비율 지표 "함께 넣기"와 "비율도 Primary까지". 매출처럼 0/1이 아닌 지표가 실제 업무에서 많다. 치우친 값(매출의 큰 손 몇 명)이 평균을 좌우하면 정규 근사가 틀리므로 Cochran(1977)의 기준(표본 > 25 × 왜도²)으로 막고, 막히면 다른 검정으로 바꾸지 않고 판단을 보류한다(D-27과 같은 태도) |
+| D-57 | 과거 데이터로 기준값 계산 | 새 명령 `expcopilot baseline PAST.csv --spec SPEC`이 실험 전 기간의 배정 단위별 CSV(ID와 Primary 지표 열)에서 코드로 기준값을 계산해 draft spec의 입력으로 기록한다: 이항은 전환율, 연속형은 평균·표준편차·왜도, 비율은 비·선형화 표준편차(delta method)·왜도. 출처는 새 `Source.DATA`("과거 데이터")이고 근거에는 파일 이름·SHA-256 앞 12자·단위 수를 적으며, spec의 `baseline_data`에 파일 기록(경로, SHA-256, 행 수, 인코딩)을 남긴다. 결측·숫자가 아닌 값·ID 중복은 기록하지 않고 오류로 끝낸다(CLAUDE.md 규칙 15). 확정된 spec은 바꾸지 않는다. 과거 데이터는 LLM에 보내지 않는다. 사용자가 말한 평균·표준편차(evidence 검증)도 그대로 받는다 | 사용자 결정 (2026-11-11, "과거 데이터 CSV에서 계산"). 대부분의 사용자는 표준편차를 모르고, 비율 지표의 분산·공분산은 사람이 말할 수 없는 값이다. 숫자를 LLM이 아니라 코드가 데이터에서 만들게 해 CLAUDE.md 규칙 2를 지킨다 |
+| D-58 | 연속형 지표의 집계형 입력 | 집계형 CSV에서 연속형 지표는 `<열>_mean`, `<열>_sd`(필수), `<열>_skew`(선택) 열로 받는다. 왜도 열이 있으면 근사 조건을 데이터로 확인하고, 없으면 그 지표의 치우침을 묻는 사용자 확인 항목 U06을 더한다. 비율 지표는 단위별 분자·분모 쌍이 있어야 분산을 추정할 수 있어 집계형으로 받지 않는다(Q01 실패와 안내) | 사용자 결정 (2026-11-11, "평균·표준편차 열도 받기"). 왜도는 SQL로 계산할 수 있지만 모든 DB에 함수가 있지는 않아 선택으로 둔다 |
+| D-59 | 데이터 출처 인용과 지표·열 이름 형식 | 설계 도구가 저장하기 전에 코드가 확인한다. (1) `assignment_source`·`Metric.data_source`는 사용자 메시지에 있는 문구여야 한다(evidence와 같은 정규화: 전각→반각, 대소문자, 공백). 아니면 그 필드를 거부하고 "사용자가 말한 기록 위치를 그 말대로 인용하고, 말하지 않았으면 물어보라"는 이유를 돌려준다. (2) 지표 `name`은 영문 snake_case(`^[a-z][a-z0-9_]*$`, 40자 이하)다. (3) `column`·`denominator_column`은 사용자 메시지에 있는 문구이거나, 공백·기호 없는 이름(글자·숫자·`_`)이어야 한다. 손으로 쓴 spec에는 도구 검사가 없으므로, 이름이나 열에 공백·기호가 있으면 경고한다(D024) | 사용자 결정 (2026-11-12, "보완해줘"). 2026-11-11~12 실제 모델 시험에서 모델이 사용자가 말하기 전에 출처를 지어내 적고("주문 데이터베이스", "미정"), 지표·열 이름을 한글과 공백·괄호로 지어("개설 여부 (공방별 0/1)") 설계서의 CSV 첫 줄이 어색해졌다. 프롬프트를 고친 뒤에도 출처를 먼저 적는 일이 남아, 숫자처럼 코드가 확인한다(CLAUDE.md 규칙 2와 같은 방식) |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -227,20 +231,26 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── cli_design.py         # design 명령 (W3-8에서 cli.py에서 나눔), DesignFiles
 │   ├── cli_ui.py             # ui 명령: 로컬 화면 서버와 API 경로 (D-51)
 │   ├── cli_ui_design.py      # 화면의 설계 대화 스레드와 확인 문장 (UI-2에서 cli_ui.py가 400줄을 넘어 나눔)
-│   ├── cli_ui_analysis.py    # 화면의 데이터 받기와 분석 (D-52)
+│   ├── cli_ui_analysis.py    # 화면의 데이터 받기와 분석, 과거 데이터 기준값 (D-52, D-57)
+│   ├── cli_ui_strings.py     # 화면 문구 (cli_ui.py가 400줄을 넘어 나눔)
 │   ├── markdown_html.py      # 설계서·대화 기록 Markdown → 안전한 HTML (D-51)
 │   ├── web/                  # 로컬 화면의 index.html, app.js, style.css (D-51)
 │   ├── cli_analyze.py        # analyze 명령
+│   ├── cli_baseline.py       # baseline 명령: 과거 데이터로 기준값 (D-57)
 │   ├── config.py
 │   ├── models.py
 │   ├── stats.py
+│   ├── stats_means.py        # 연속형·비율 지표의 검정·표본 크기 (D-56, stats.py가 410줄이라 따로 둠)
 │   ├── design.py
 │   ├── validation.py         # 설계 검증 규칙 D001~D021 (2026-11-10 design.py에서 나눔)
 │   ├── data.py
+│   ├── data_totals.py        # 집계형 CSV의 검사와 그룹 값 (D-53, D-58, data.py가 400줄을 넘을 때 나눔)
 │   ├── analysis.py
 │   ├── checks.py             # 확인 항목·질문 문구와 Check (2026-11-10 analysis.py에서 나눔)
 │   ├── report.py
 │   ├── design_report.py      # design.md (결과 데이터 준비 섹션을 더하며 report.py에서 나눔, D-55)
+│   ├── design_data.py        # design.md의 결과 데이터 준비 섹션 (연속형·비율 열을 더하며 나눔, D-56)
+│   ├── past_data.py          # 과거 데이터의 기준값 계산과 기록 (D-57)
 │   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
 │   ├── report_results.py     # report.md의 통계 결과 섹션 (2026-11-10 analysis_report.py에서 나눔)
 │   ├── interim.py            # 판단 보류 때 현재까지의 방향 문장 (D-42)
@@ -276,19 +286,25 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `cli_sample_size.py`, `cli_design.py`, `cli_analyze.py` | `sample-size`·`design`·`analyze` 명령, 사용자 확인 질문 입력 받기. `cli.py`가 400줄을 넘어 W3-8(`design`·`analyze`)과 P2(`sample-size`)에서 나눴다(§2.3 규칙 5). `cli_design.DesignFiles`는 설계 대화 하나의 저장(폴더, `spec.json`, `design.md`)과 `conversation.md` 기록을 맡고 `ui`도 같이 쓴다(D-51) | 계산, 비즈니스 규칙 |
 | `cli_ui.py` | `ui` 명령, 로컬 HTTP 서버(§4.5)와 API 경로, 실험 목록·보기, 화면 문구 | 계산, 판단, 렌더링 규칙 |
 | `cli_ui_design.py` | 화면의 설계 대화 하나(스레드, 이벤트, `Session` 콜백)와 확인 카드 문장(`confirm_facts`), 화면 모듈이 같이 쓰는 `ApiError`. UI-2를 시작할 때 `cli_ui.py`가 556줄이라 나눴다(§2.3 규칙 5). 에이전트를 부르므로 `cli_` 이름이다(§2.3 규칙 3) | 계산, 판단 |
-| `cli_ui_analysis.py` | 화면의 분석(D-52): 받은 CSV의 사본 저장, 품질 검사와 확인 질문, 분석·해석·저장. 저장과 요약 문장은 `cli_analyze`의 함수를 같이 쓴다 | 계산, 판단 |
+| `cli_ui_analysis.py` | 화면의 분석(D-52): 받은 CSV의 사본 저장, 품질 검사와 확인 질문, 분석·해석·저장, 과거 데이터의 기준값(D-57). 저장과 요약 문장은 `cli_analyze`·`cli_baseline`의 함수를 같이 쓴다 | 계산, 판단 |
+| `cli_ui_strings.py` | 화면 문구(영어 문장 목록). `cli_ui.py`가 400줄을 넘어 나눴다 | 로직 |
 | `markdown_html.py` | 이 도구가 쓰는 Markdown(제목, 문단, 목록, 표, 인용, 코드 블록, 굵게·기울임·코드)을 HTML로. 모든 글자를 먼저 이스케이프한다 | 일반 Markdown 전체 지원 |
 | `web/` | 화면의 정적 파일. 서버 API만 부르고 계산하지 않는다 | 계산, 판단 |
 | `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
 | `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
+| `stats_means.py` | 연속형·비율 지표의 순수 통계 함수(D-56): 단위별 값·분자분모에서 그룹 통계(평균·표준편차·왜도, 선형화), Welch 검정, delta method 검정, 로그 척도 상대 신뢰구간, 근사 조건, 표본 크기, 최소 감지 효과, MDE 표, 실현 가능성. `stats.py`의 `outcome`·`worst_case_degradation`·`duration`·`feasibility_horizons`를 같이 쓴다 | I/O, spec 접근, LLM |
 | `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙을 입력에서 계산한 계획과 함께 실행), `primary_metric(spec)`, `missing_inputs(inputs)` | LLM 호출, 파일 저장 |
 | `validation.py` | §7 설계 검증 규칙을 묶음별 함수로(변형, 지표, 입력, 계획, 맥락), `out_of_range(field, value)`(입력 허용 범위, 도구와 공유). `design.py`가 455줄이 되어 2026-11-10에 나눴다(§2.3 규칙 5) | 계획 계산, LLM 호출 |
-| `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계 | 통계 검정 |
+| `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계, 지표 유형별 그룹 값(`metric_groups`, D-56) | 통계 검정 |
+| `data_totals.py` | 집계형 CSV의 품질 검사(Q01·Q03·Q04·Q07, 연속형 `_mean`·`_sd`·`_skew`, 비율 거부)와 그룹 값. 연속형 집계형(D-58)을 더하며 `data.py`에서 나눴다 | 통계 검정 |
 | `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 판단 표시 문구·기본 다음 행동 문구의 정본, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
 | `checks.py` | 확인 항목(Q01~Q07, V01, V02, N01~N06)과 사용자 확인 질문(U01~U05, U05는 집계형 입력만) 문구의 정본(`design.md`와 `analyze`가 같이 쓴다), 확인 결과 `Check` 만들기와 타당성 상태. `analysis.py`가 455줄이 되어 2026-11-10에 나눴다 | 판단, 입력 받기 |
 | `report.py` | 숫자 서식(§10.3), 두 문서가 함께 쓰는 Markdown 도우미 | 계산, LLM |
-| `design_report.py` | `design.md` 렌더링(Python 문자열 템플릿, §10.1)과 결과 데이터 준비 섹션(D-55). `report.py`가 384줄이라 섹션을 더하며 나눴다(§2.3 규칙 5) | 계산, LLM |
+| `design_report.py` | `design.md` 렌더링(Python 문자열 템플릿, §10.1). `report.py`가 384줄이라 결과 데이터 준비 섹션(D-55)을 더하며 나눴다(§2.3 규칙 5) | 계산, LLM |
+| `design_data.py` | `design.md`의 결과 데이터 준비 섹션: 기록 표, 지표 유형별 CSV 열, 집계형 대안, U05·U06 줄. 연속형·비율 열(D-56)을 더하며 `design_report.py`에서 나눴다 | 계산, LLM |
+| `past_data.py` | 과거 데이터(배정 단위 하나당 한 행)에서 Primary 지표의 기준값 계산(`summarize`, 문제는 모두 모아 `DataError`)과 spec 기록(`record`, `Source.DATA`, `baseline_data`, 다시 계산) (D-57) | LLM 호출, 파일 저장 |
+| `cli_baseline.py` | `baseline` 명령: 초안 spec만 받고, 계산 결과를 "코드 계산" 표로 보여 주고, `spec.json`·`design.md`를 저장 | 계산 |
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `report_results.py` | `report.md`의 통계 결과 섹션: 그룹 크기와 배정 비율 검사 문장, 역할별 지표 표, 가정한 기준 비율 비교(D-50). `analysis_report.py`가 458줄이 되어 2026-11-10에 나눴다 | 계산, LLM |
 | `interim.py` | 판단 보류 때 "현재까지의 방향 (결론 아님)" 문장(리포트 항목·요약 한 줄·터미널 한 줄, D-42). `analysis_report.py`가 400줄이라 따로 둔다 | 판단, 계산 |
@@ -311,7 +327,7 @@ Core 안의 import 방향은 `design` → `validation` → `report`, `design_rep
 
 ### 2.3 의존성 규칙
 
-1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만 import한다.
+1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만, `stats_means.py`는 거기에 `stats.py`만 더해 import한다.
 2. `openai`는 `agent/client.py`에서만 import한다.
 3. Core 모듈(`models`, `config`, `stats`, `design`, `validation`, `data`, `analysis`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
@@ -343,6 +359,7 @@ class Source(StrEnum):
     USER = "user"          # 사용자 발화(Agent) 또는 사용자가 작성한 값(CLI 옵션, 수동 spec)
     DEFAULT = "default"    # config.py의 시스템 기본값
     ASSUMED = "assumed"    # 사용자가 가정이라고 말한 기준 비율 (D-49)
+    DATA = "data"          # 과거 데이터에서 코드가 계산한 값 (`expcopilot baseline`, D-57)
 
 class Sourced(BaseModel, Generic[T]):
     value: T
@@ -357,11 +374,13 @@ class Variant(BaseModel):
 class Metric(BaseModel):
     name: str              # 예: "signup" (영문 snake_case)
     role: Literal["primary", "secondary", "guardrail"]
-    type: Literal["binary", "unsupported"]
-                           # binary = 사용자별 0/1, 분모는 실험 대상 사용자
+    type: Literal["binary", "continuous", "ratio", "unsupported"]
+                           # binary = 단위별 0/1, continuous = 단위별 숫자의 평균,
+                           # ratio = 단위별 분자 합계 ÷ 분모 합계 (D-56)
     definition: str        # 예: "가입 페이지 방문 사용자 중 가입을 완료한 사용자 비율"
     desired_direction: Literal["increase", "decrease"]
-    column: str | None     # CSV 컬럼명. None이면 name과 같다고 본다
+    column: str | None     # CSV 컬럼명(비율은 분자). None이면 name과 같다고 본다
+    denominator_column: str | None  # 비율 지표의 분모 열 (D-56)
     data_source: str | None  # 이 값이 기록되는 곳, 사용자의 말 (예: "CRM 통화 기록", D-55)
     note: str | None       # unsupported 사유, 수동 확인 방법 등
 
@@ -374,7 +393,10 @@ class Hypothesis(BaseModel):
     alternative_hypothesis: str   # v0.1은 양측
 
 class DesignInputs(BaseModel):
-    baseline_rate: Sourced[float] | None
+    baseline_rate: Sourced[float] | None    # 이항 Primary
+    baseline_mean: Sourced[float] | None    # 연속형·비율 Primary의 기준 평균(또는 비), D-56
+    baseline_sd: Sourced[float] | None      # 단위별 표준편차(비율은 선형화 값의)
+    baseline_skewness: Sourced[float] | None  # 과거 데이터에서만 (D-57)
     mde: Sourced[float] | None
     mde_type: Sourced[Literal["relative", "absolute"]] | None
     alpha: Sourced[float]                   # 기본 0.05, source=default
@@ -421,6 +443,7 @@ class ExperimentSpec(BaseModel):
     measurement_window: str | None          # 예: "배정 후 30일" (D-40)
     assignment_source: str | None           # 어느 단위가 어느 그룹인지 기록되는 곳 (D-55)
     inputs: DesignInputs
+    baseline_data: BaselineData | None      # 기준값을 계산한 과거 데이터 파일(경로, SHA-256, 행 수, 인코딩), D-57
     plan: SampleSizePlan | None             # 파생
     validation: list[ValidationIssue]       # 파생
     risks: list[str]                        # 위험과 대응 (D-40)
@@ -521,6 +544,7 @@ class AssumedBaseline(BaseModel):          # 판단이 아니다. 문장은 리�
 - `InputInfo`는 `path, sha256, format, encoding, rows`이고, `format`은 `"user"`(사용자 단위) 또는 `"aggregated"`(집계형, D-53)다.
 - `Check.status`의 `skipped`: data 항목은 앞선 검사가 실패해 돌리지 못한 경우(Q01 실패 시 Q02~Q07, 품질 검사 실패 시 V01·V02)와 집계형 입력에서 확인할 수 없는 Q02·Q05·Q06(D-53), user 항목은 품질 검사 실패로 묻지 않은 경우다.
 - `AnalysisResult.interpretation`의 기본값은 `None`이다.
+- 연속형·비율 지표(D-56): `GroupStats.rate`는 지표 값(전환율, 단위당 평균, 합계의 비)이고, `conversions`는 이항만 쓴다(그 밖에는 `None`). `sd`·`skewness`는 연속형은 값의, 비율은 선형화 값의 표준편차와 왜도다(집계형에 왜도 열이 없으면 `None`). `MetricResult`에 `type`(기본 `binary`), `t`·`df`(Welch), `units_needed`(근사 조건이 요구하는 그룹당 단위 수)를 더했다. z 검정(이항·비율)은 `z`, Welch는 `t`에 통계량을 둔다.
 
 ### 3.4 생명주기
 
@@ -561,6 +585,7 @@ experiments/20261024-signup-button/
 | `expcopilot design [REQUEST]` | 필요 | 대화형 실험 설계 → `spec.json`, `design.md` |
 | `expcopilot validate SPEC` | 불필요 | 설계 검증·재계산, `--confirm`으로 확정 |
 | `expcopilot analyze DATA` | 선택 | 확정된 spec 기반 결과 분석 → `analysis.json`, `report.md` |
+| `expcopilot baseline PAST_DATA --spec SPEC` | 불필요 | 과거 데이터로 초안 설계의 기준값 계산 → `spec.json`, `design.md` (D-57, §8.4) |
 | `expcopilot ui` | 설계 대화에 필요, 해석은 선택 | 로컬 화면(브라우저)에서 실험 목록, 설계 대화, 설계서 보기, 결과 분석과 리포트 보기 (v0.2, D-51, D-52) |
 | `expcopilot --version` | 불필요 | 버전 출력 |
 
@@ -571,7 +596,8 @@ experiments/20261024-signup-button/
 ```text
 expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000
 
-  --baseline FLOAT          [필수] 대조군 기준 전환율 (0~1, 예: 0.10)
+  --baseline FLOAT          대조군 기준 전환율 (0~1, 예: 0.10)   ┐ 하나 필수
+  --mean FLOAT --sd FLOAT   연속형·비율 지표의 기준 평균과 단위별 표준편차 (D-56) ┘
   --mde-rel FLOAT           상대 MDE (예: 0.10 = +10%)    ┐ 둘 중 하나 필수
   --mde-abs FLOAT           절대 MDE (예: 0.01 = +1%p)    ┘ (--table이면 생략)
   --alpha FLOAT             [기본 0.05]
@@ -588,6 +614,7 @@ expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000
 
 - 출처: 명령줄에서 준 값은 `user`(evidence `CLI --옵션`), 생략한 값은 `default`다. 기본값과 같은 값을 직접 줘도 `user`다.
 - `--mde-rel`과 `--mde-abs`는 정확히 하나만 받는다. `--table`은 둘과 함께 쓸 수 없다.
+- `--baseline`과 `--mean`·`--sd`는 둘 중 하나만 받는다(`--mean`·`--sd`는 함께). 평균이면 §6.2.1 공식, 표는 `stats_means.mean_mde_tradeoff`이고, `--mde-abs`는 지표 단위다. 둘 다 0보다 커야 한다(D-56).
 - 범위: `--power`는 `POWER_RANGE`, `--alpha`는 `ALPHA_RANGE`, 확률 옵션은 (0, 1), `--traffic-fraction`은 (0, 1], `--daily-users`는 1 이상이다. 벗어나면 사용법 오류(종료 코드 2)다. 목표 전환율이 (0, 1)을 벗어나면 입력 오류(종료 코드 1)다.
 - `--json` 출력의 키: `inputs`(DesignInputs, 출처 포함), `direction`, `assumptions`, 그리고 `sample_size`·`duration`·`exceeds_max_days` 또는 `--table`이면 `options`.
 - 콘솔 출력은 Windows 기본 인코딩에서도 깨지지 않도록 ASCII 문자만 쓴다.
@@ -710,8 +737,9 @@ API (JSON, 화면 전용. 다른 프로그램이 쓰는 공개 API가 아니다)
 | `GET /` , `GET /static/<file>` | `web/`의 정적 파일 |
 | `GET /api/strings` | 화면 문구(영어 문장 → 화면 언어 문장)와 화면 언어 |
 | `GET /api/experiments` | `--out` 아래 각 폴더의 `spec.json`에서 id, 제목, 상태, 수정 시각. 읽을 수 없는 spec은 `error`와 함께 표시한다 |
-| `GET /api/experiments/<id>` | 제목, 상태, 분석할 수 있는지(`analyzable`: 확정되고 계획이 있다), `design.md`·`conversation.md`·`report.md`의 HTML(`markdown_html`, 파일이 없으면 빈 글. 설계서는 없으면 spec에서 만든다) |
+| `GET /api/experiments/<id>` | 제목, 상태, 분석할 수 있는지(`analyzable`: 확정되고 계획이 있다), 과거 데이터로 기준값을 넣을 수 있는지(`baseline`: 초안이고 Primary가 분석 가능한 유형, D-57), `design.md`·`conversation.md`·`report.md`의 HTML(`markdown_html`, 파일이 없으면 빈 글. 설계서는 없으면 spec에서 만든다) |
 | `POST /api/experiments/<id>/data?name=…` | 본문은 파일 바이트 그대로(`application/octet-stream`, D-54)이고, 쿼리는 원래 파일 이름(`name`)과 `user_col`·`variant_col`·`encoding`(비면 CLI 기본값)이다. 서버가 조금씩 읽어 `data/`의 임시 파일에 쓰고, CSV로 읽히면 사본을 `data/`에 저장하고(D-52) 사본 이름, 형식(`user`·`aggregated`, D-53), 인코딩 경고, 품질 검사 결과(통과 여부, 실패 항목과 사유, Q01 실패로 건너뛴 항목, 교차 배정 ID 예시), 통과했으면 확인 질문(코드와 요청 언어 문장)을 돌려준다. 확정되지 않은 spec은 409, CSV로 읽을 수 없으면 422(임시 파일을 지우고 사본을 남기지 않는다), `Content-Length`가 없거나 본문이 그보다 짧으면 400 |
+| `POST /api/experiments/<id>/baseline?name=…` | 과거 데이터로 초안의 기준값(D-57). 본문은 파일 바이트 그대로(`application/octet-stream`), 쿼리는 `name`·`user_col`·`encoding`. 데이터 받기와 같이 조금씩 받아, `past_data.summarize`가 통과하면 사본을 `data/`에 두고 `past_data.record`로 spec과 `design.md`를 저장한다. 계산한 값(이름과 표시)과 문장(단위 수·파일, 바꾼 입력, D023)을 돌려준다. 확정된 spec·그 실험의 대화가 진행 중이면 409, 데이터 문제는 422(사본 없음) |
 | `POST /api/experiments/<id>/analyze` | `{file, user_col?, variant_col?, encoding?, answers, interpret}`. `data/`의 사본을 다시 읽어 품질 검사부터 CLI 순서대로 분석하고 저장한다. `answers`는 U01~U04(집계형이면 U05까지)에 대한 `yes`·`no`·`unknown`이고 빠진 답은 "모름"이다(품질 검사가 실패하면 쓰지 않는다). 요약 문장(CLI가 끝에 출력하는 판단·타당성·근거·현재까지의 방향·저장 위치), 해석이 빠진 이유, `report.md` HTML을 돌려준다. 없는 사본은 404, 잘못된 답 코드·값은 400, 확정되지 않은 spec은 409 |
 | `GET /api/conversations` | 아직 끝나지 않은 대화(id, spec id). 화면을 새로 고치면 마지막 대화에 다시 붙어 이벤트를 처음부터 받는다 |
 | `POST /api/conversations` | `{request}`로 새 설계, `{spec_id, message?}`로 저장된 설계 이어 가기. 대화 id를 돌려준다 |
@@ -793,7 +821,8 @@ for turn in 1..AGENT_MAX_TURNS:
 
 - 도구는 순수 함수다. `execute(spec, name, arguments, user_messages, *, slug_locked=False)`가 재계산된 새 spec과 LLM에 돌려줄 결과, 확인 단계로 넘길지(`finalize`), 잘못된 호출인지(`invalid_call`)를 `ToolOutcome`으로 반환하고, draft 저장은 대화 루프(`design_agent.py`)가 한다. `slug_locked`이면 slug만 거부한다(W2-5).
 - 상태를 바꾸는 도구의 결과: `{ok, applied, rejected, missing_inputs, plan, issues}`. `rejected`에는 항목별 거부 사유가 들어가고, 통과한 항목은 그대로 반영된다.
-- `update_experiment`: 넘긴 필드만 바꾼다. `hypothesis`는 넘긴 항목만 합치고, `slug`는 `^[a-z0-9-]{3,40}$`를 통과하면 `id`를 `<created_at 날짜>-<slug>`로 바꾼다. 형식이 틀린 slug는 거부하고 나머지는 반영한다.
+- `update_experiment`: 넘긴 필드만 바꾼다. `hypothesis`는 넘긴 항목만 합치고, `slug`는 `^[a-z0-9-]{3,40}$`를 통과하면 `id`를 `<created_at 날짜>-<slug>`로 바꾼다. 형식이 틀린 slug는 거부하고 나머지는 반영한다. `assignment_source`는 사용자 메시지에 있는 문구일 때만 반영한다(D-59).
+- `set_metrics`(D-59): 지표 이름은 영문 snake_case, 데이터 출처는 사용자 메시지의 문구, `column`·`denominator_column`은 사용자 메시지의 문구이거나 공백·기호 없는 이름이어야 한다. 하나라도 어기면 목록 전체를 거부하고(정의의 숫자 검사와 같다) 지표마다 이유를 돌려준다.
 - `mde_tradeoff`: spec을 바꾸지 않고 `{ok, direction, rows, note}`를 돌려준다. 방향은 Primary 지표를 따른다. baseline이나 Primary가 없으면 무엇이 필요한지 알려 준다.
 - `finalize_design`: ERROR가 있으면 `ok: false`와 이슈를, 없으면 `ok: true`와 CLI 확인 단계로 넘긴다는 표시를 돌려준다.
 - `feasibility`: spec을 바꾸지 않고 `{ok, direction, baseline_known, periods, rows, note}`를 돌려준다. `periods`는 기간마다 일수·이름·그룹별 수·합계, `rows`는 기준 비율마다 기간별 최소 감지 비율과 정규 근사 주의 표시다. Primary 지표와 신규 대상 수가 없으면 무엇이 필요한지 알려 준다. 같은 내용을 표로 사용자에게 보여 준다(D-45).
@@ -864,7 +893,7 @@ P4에서 더한 원칙(2026-11-09):
 - 기준 비율을 알아 올 수 없으면 가정한 기준 비율로 설계할 수 있다고 설명한다. 사용자가 표의 행이나 자기 짐작에서 값을 골라 말하면 `assumed: true`로 기록하고, 계획이 그 가정에 기대며 대조군 결과가 실제 비율을 알려 준다고 말한다. 값을 대신 고르지 않는다(D-49).
 - 사용자가 먼저 알아 와야 할 것이 있어 설계를 끝낼 수 없고 가정으로 진행하지도 않으면, 무엇이 빠졌고 어떻게 알 수 있는지 말하고 여기서 멈출지 묻는다. 동의하면 그 말을 인용해 `pause_design`을 부른다(D-47).
 
-결과 데이터 준비에서 더한 원칙(2026-11-11, D-55):
+결과 데이터 준비에서 더한 원칙(2026-11-11, D-55. 2026-11-12부터 출처 인용과 이름 형식은 도구가 확인한다, D-59):
 
 - ③에서 어느 단위가 어느 그룹에 배정됐는지 어디에 기록되는지 묻고 `assignment_source`에, ④에서 지표마다 그 0/1 값이 어디에 기록되는지(테이블, 이벤트 로그, CRM 보고서 등) 묻고 `data_source`에 사용자의 말로 남긴다. 아직 기록되지 않는다면 실험 전에 기록을 준비해야 한다고 말한다. 사용자가 모르면 미결 질문에 적는다(D020·D021 경고로 남는다).
 - 두 필드는 사용자가 말한 것만 담는다. 말하기 전에는 비워 두고, "미정"·"확인 필요" 같은 자리표시자나 추측을 쓰지 않는다(2026-11-11 실제 모델 시험에서 자리표시자를 넣어 경고를 막을 뻔했다).
@@ -934,6 +963,21 @@ n_c  = ⌈ n_c* ⌉,   n_t = ⌈ k · n_c* ⌉,   n_total = n_c + n_t
 - 기준값(감소 방향): p_c=0.10, 상대 MDE 10% 감소 → p_t=0.09, **n_c = n_t = 13,493**.
 - 시그니처: `sample_size(p_control, mde, mde_type, direction, alpha, power, treatment_share) -> SampleSize`, `target_rate(p_control, mde, mde_type, direction) -> float`. 수학적으로 불가능한 입력(확률이 (0,1) 밖, mde ≤ 0 등)은 `ValueError`를 낸다. 정책 범위(`ALPHA_RANGE` 등)는 §7이 검사한다.
 
+#### 6.2.1 연속형·비율 Primary의 표본 크기 (D-56)
+
+```text
+μ = 기준값 (연속형: 단위당 평균, 비율: Σ분자/Σ분모),  σ = 단위별 표준편차 (비율: 선형화 값의 표준편차, §6.5.2)
+Δ = μ × mde (relative),  Δ = mde (absolute),  μ > 0 이어야 한다 (평균이 0 이하인 지표는 계산하지 않는다)
+μ_t = μ + Δ (increase),  μ_t = μ − Δ (decrease)
+n_c* = (z_{1−α/2} + z_{1−β})² · σ² · (1 + 1/k) / Δ²
+n_c  = ⌈ n_c* ⌉,   n_t = ⌈ k · n_c* ⌉
+```
+
+- 가정: 두 그룹의 표준편차가 같다(처리가 평균만 옮긴다), 독립 관측, 정규 근사, 양측, 고정 표본. 분석은 Welch t-검정(연속형)·z-검정(비율)이라 정규 근사 공식보다 표본이 아주 조금 더 필요할 수 있다(그룹당 30 이상에서 무시할 만하다).
+- 기준값: μ=50, σ=100, 상대 MDE 10%, α=0.05, 검정력 0.80, 50:50 → Δ=5, **n_c = n_t = 6,280** (`statsmodels.NormalIndPower`와 같은 값).
+- 시그니처 (`stats_means.py`): `mean_sample_size(mean, sd, mde, mde_type, direction, alpha, power, treatment_share) -> SampleSize`. `SampleSize`의 `p_control`·`p_treatment`는 지표 유형과 상관없이 기준값과 목표값이다(이름은 이항에서 왔다).
+- 왜도(과거 데이터)가 있으면 계획 표본이 근사 조건(§6.5.3)보다 작은지 검증(D023)이 본다.
+
 ### 6.3 기간
 
 ```text
@@ -974,6 +1018,13 @@ n = min(n_c, n_t / k),  z = z_{1-α/2} + z_{1-β},  k = r / (1 - r)
 - 실현 가능성 표: `feasibility(p_controls, daily_eligible, traffic_fraction, direction, alpha, power, treatment_share) -> Feasibility`. 기간 h일에 모이는 수는 `n_total = ⌊daily_eligible × traffic_fraction × h⌋`, `n_t = ⌊n_total × r⌋`, `n_c = n_total - n_t`다. 기간 선택은 D-44 규칙을 따르고, 칸마다 목표 전환율(없으면 `None`)과 정규 근사 주의 표시(어느 그룹이든 `n·p` 또는 `n·(1-p)`가 `MIN_CELL_COUNT` 미만)를 담는다.
 - 기준 비율 후보는 `BASELINE_GRID`, 기간 후보는 `HORIZON_GRID_DAYS`로 config에 고정한다.
 
+#### 6.4.2 연속형·비율 지표의 MDE 표와 실현 가능성 (D-56)
+
+- MDE 표: 상대 MDE 후보(`MDE_GRID_RELATIVE`)를 μ에 곱해 §6.2.1로 계산한다. μ·σ가 있어야 한다.
+- 최소 감지 효과는 닫힌 식이다: `n = min(n_c, n_t / k)`, `Δ_min = (z_{1−α/2} + z_{1−β}) · σ · √((1 + 1/k) / n)`, 목표값 `μ ± Δ_min`. 단위가 없거나, 감소 목표가 0 이하로 내려가야 하면 `None`(감지할 수 없음)이다. MDE 표의 행은 같은 이유로 감소 100% 이상을 뺀다.
+- 실현 가능성 표는 μ·σ가 기록돼 있을 때 한 행이다(이항의 `BASELINE_GRID` 같은 후보는 없다: 표준편차는 과거 데이터나 사용자에게서 받는다, D-57). 칸마다 최소 감지 목표값과, 왜도를 알면 근사 조건(§6.5.3) 미달 표시.
+- 시그니처: `min_detectable_mean(mean, sd, n_control, n_treatment, direction, alpha, power, treatment_share) -> float`, `mean_feasibility(mean, sd, skewness, daily_eligible, traffic_fraction, direction, alpha, power, treatment_share) -> Feasibility`.
+
 ### 6.5 결과 검정
 
 ```text
@@ -1005,6 +1056,51 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 - `not_testable`이어도 Δ̂와 신뢰구간은 계산해 두고, `z`·`p_value`만 `None`이다. 리포트가 이 값을 어떻게 보일지는 W3-6에서 정한다.
 - 상대 개선: 점추정 `rel_lift`(대조군 전환율이 0이면 `None`)와 W3-2의 신뢰구간 `rel_ci`(한쪽 전환 수가 0이면 `None`, 근사 조건 미충족이어도 계산). `(1−p)/(n·p)`는 `(1−p)/x`로 계산한다.
 - 정규분포 분위수는 `statistics.NormalDist`, p-value는 `math.erfc(|z|/√2)`(= 2·(1−Φ(|z|)))로 계산한다. 꼬리에서도 정확하고, 시뮬레이션에서 수만 번 불러도 빠르다.
+
+#### 6.5.1 연속형 지표의 검정 (Welch, D-56)
+
+```text
+그룹별: n, ȳ (평균), s² (표본분산, 자유도 n−1), G₁ (왜도, 편향 적률 추정 m₃/m₂^{3/2})
+Δ̂  = ȳ_t − ȳ_c
+SE = √( s_c²/n_c + s_t²/n_t )
+ν  = (s_c²/n_c + s_t²/n_t)² / [ (s_c²/n_c)²/(n_c−1) + (s_t²/n_t)²/(n_t−1) ]     (Welch–Satterthwaite)
+t  = Δ̂ / SE,   p = 2 · (1 − F_ν(|t|))
+(1−α) 신뢰구간:  Δ̂ ± t_{1−α/2, ν} · SE
+
+상대 개선:  L̂ = ȳ_t / ȳ_c − 1     (ȳ_c ≠ 0)
+SE_log   = √( s_t²/(n_t·ȳ_t²) + s_c²/(n_c·ȳ_c²) )     (두 평균이 모두 0보다 클 때만)
+신뢰구간:   exp( ln(ȳ_t/ȳ_c) ± z_{1−α/2} · SE_log ) − 1
+```
+
+- 검정과 신뢰구간이 같은 SE와 자유도를 쓰므로 "p < α ⇔ 신뢰구간이 0을 포함하지 않음"이 성립한다.
+- `not_testable`: 어느 그룹이든 n < 2, SE = 0, 또는 근사 조건(§6.5.3) 미충족. 다른 검정으로 대체하지 않는다.
+- outcome과 최대 악화 폭은 §6.5와 같다(값의 단위는 지표 단위).
+- 교차 검증: `scipy.stats.ttest_ind(equal_var=False)`의 t, p, 신뢰구간과 일치. 시뮬레이션: 치우친 분포(로그정규)에서 근사 조건을 채운 표본의 1종 오류율과 신뢰구간 포함률.
+- 시그니처 (`stats_means.py`): `mean_stats(variant, values) -> GroupStats`(배정 단위별 값에서), `mean_stats_from_totals(variant, n, mean, sd, skewness=None) -> GroupStats`(집계형, D-58), `compare_means(metric, role, desired_direction, control, treatment, alpha) -> MetricResult`.
+
+#### 6.5.2 비율 지표의 검정 (delta method, D-56)
+
+```text
+그룹별: 단위 i의 분자 x_i, 분모 y_i,  R̂ = Σx / Σy = x̄ / ȳ  (Σy > 0)
+선형화 값:  l_i = (x_i − R̂ · y_i) / ȳ,   s_l² = l_i의 표본분산 (자유도 n−1)
+          = (s_x² − 2R̂·s_xy + R̂²·s_y²) / ȳ²
+Var(R̂) ≈ s_l² / n
+Δ̂ = R̂_t − R̂_c,   SE = √( s_{l,t}²/n_t + s_{l,c}²/n_c )
+z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} · SE
+상대 개선 신뢰구간: §6.5.1과 같은 로그 척도, s²/ȳ² 대신 s_l²/R̂²
+```
+
+- 배정 단위 = 분석 단위가 유지된다: 한 행이 배정 단위 하나이고 분자·분모는 그 단위 안의 합계다(예: 사용자별 클릭 수와 세션 수).
+- `not_testable`: Σy = 0, n < 2, SE = 0, 또는 선형화 값의 왜도로 본 근사 조건(§6.5.3) 미충족.
+- 비율 Primary의 표본 크기는 §6.2.1에 σ = s_l(과거 데이터, D-57)을 넣는다.
+- 교차 검증: 같은 자료로 손계산한 기준값, 큰 표본에서 R̂의 분산이 몬테카를로 분산과 맞는지, 시뮬레이션 신뢰구간 포함률.
+- 시그니처: `ratio_stats(variant, numerators, denominators) -> GroupStats`, `compare_ratios(...) -> MetricResult`.
+
+#### 6.5.3 평균·비율 검정의 근사 조건 (D-56)
+
+- 그룹마다 `n ≥ max(MIN_UNITS_FOR_MEAN, SKEW_SAMPLE_FACTOR × G₁²)`. G₁은 연속형은 값의 왜도, 비율은 선형화 값의 왜도다(Cochran 1977: 표본평균이 정규에 가까우려면 n > 25·G₁²).
+- 집계형 연속형에서 왜도 열이 없으면 데이터로는 `MIN_UNITS_FOR_MEAN`만 확인하고, 치우침은 사용자 확인 항목 U06으로 묻는다(D-58).
+- 리포트의 근사 조건 미충족 표시는 이항과 같이 "검정 불가"이고, 필요한 단위 수를 함께 적는다.
 
 ### 6.6 SRM 검사
 
@@ -1068,6 +1164,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | U03 | 실험 중에 변형, 배정 비율, 실험 대상 조건을 바꾸지 않았나요? | 무효 | 미완료 |
 | U04 | CSV의 지표 값이 설계서의 지표 정의대로(노출 이후의 행동, 사용자 단위) 집계되었나요? | 무효 | 미완료 |
 | U05 | (집계형 입력만) 집계하기 전 원본에서 빈 값, 같은 그룹에 두 번 나온 단위, 두 그룹에 모두 나온 단위가 없음을 확인했나요? (D-53) | 무효 | 미완료 |
+| U06 | (집계형 입력에 왜도 열이 없는 연속형 지표가 있을 때만) 집계하기 전 원본에서, 그 지표 값이 몇몇 큰 값에 좌우되지 않을 만큼 그룹마다 단위가 충분한지(그룹당 단위 수 ≥ 25 × 왜도²) 확인했나요? (D-58) | 무효 | 미완료 |
 
 - 질문은 고정 템플릿이며 LLM이 만들거나 대신 답하지 않는다.
 - (a)·(b)·(c) 문구의 정본은 `checks.py`(영어, 한국어는 `text_ko.py`, D-41)이며, `design.md`와 `analyze`가 같은 문구를 쓴다. 이 절의 표는 의미를 설명한다.
@@ -1168,6 +1265,8 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `MDE_GRID_RELATIVE` | (0.02, 0.05, 0.10, 0.15, 0.20, 0.30) | MDE 트레이드오프 표 |
 | `SRM_P_THRESHOLD` | 0.001 | SRM 판정 기준 |
 | `MIN_CELL_COUNT` | 10 | 정규 근사 조건 |
+| `MIN_UNITS_FOR_MEAN` | 30 | 평균·비율 검정의 그룹당 최소 단위 수(§6.5.3, D-56) |
+| `SKEW_SAMPLE_FACTOR` | 25 | 평균·비율 검정의 근사 조건: 그룹당 단위 수 ≥ 이 값 × 왜도²(Cochran 1977, §6.5.3, D-56) |
 | `EXAMPLE_VALUES_SHOWN` | 5 | 품질 검사 실패 때 보여 주는 예시 값의 최대 개수(Q04의 잘못된 값, Q06의 교차 배정 ID는 터미널에만) |
 | `GUARDRAIL_WARN_COUNT` | 3 | binary Guardrail이 이보다 많으면 다중 비교 경고(D015) |
 | `AGENT_MAX_TURNS` | 30 | 설계 대화 최대 턴 |
@@ -1203,8 +1302,8 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 |---|---|---|
 | D001 | error | 변형이 control 1개 + treatment 1개가 아님 |
 | D002 | error | Primary 지표가 정확히 1개가 아님 |
-| D003 | error | Primary 지표의 `type`이 `binary`가 아님 |
-| D004 | error | 필수 입력 누락: `baseline_rate`, `mde`, `mde_type` |
+| D003 | error | Primary 지표의 `type`이 `binary`·`continuous`·`ratio`가 아님 (v0.3 전에는 `binary`만, D-56) |
+| D004 | error | 필수 입력 누락: `baseline_rate`(이항 Primary) 또는 `baseline_mean`·`baseline_sd`(연속형·비율 Primary, D-56), `mde`, `mde_type` |
 | D005 | error | 입력값 범위 위반: baseline ∈ (0,1), α ∈ `ALPHA_RANGE`, 검정력 ∈ `POWER_RANGE`, treatment_share ∈ (0,1), traffic_fraction ∈ (0,1], daily·weekly·monthly_eligible_users ≥ 1, p_t ∈ (0,1), mde > 0 |
 | D006 | error | 지표 이름 또는 variant key 중복 |
 | D007 | warning | 신규 대상 수(하루·주·월) 미입력 → 기간을 계산할 수 없음 |
@@ -1222,6 +1321,9 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | D019 | warning | 기준 비율이 사용자 가정값(`assumed`) → 실제 비율이 다르면 감지할 수 있는 효과가 달라짐, 분석 때 대조군 관측 비율과 비교 (D-49) |
 | D020 | warning | 배정 기록이 어디에 남는지(`assignment_source`)가 비어 있음 → 결과 데이터에 단위마다 그룹을 넣을 수 있는지 실험 전에 확인 (D-55) |
 | D021 | warning | binary 지표의 데이터 출처(`data_source`)가 비어 있음 → 해당 지표 이름을 알림 (D-55) |
+| D022 | error | 비율 지표의 분모 열(`denominator_column`)이 없음 (D-56) |
+| D023 | warning | 과거 데이터의 왜도로 본 근사 조건(§6.5.3)이 계획 표본보다 큼 → 계획대로 모아도 Primary를 검정하지 못할 수 있음 (D-57) |
+| D024 | warning | 지표 이름, `column`, `denominator_column`에 공백이나 기호가 있음 → CSV 열 이름으로 쓰기 어려움, 해당 이름을 알림 (D-59) |
 
 ---
 
@@ -1247,6 +1349,8 @@ B,14760,1640,5390,151
 
 - 형식 판별(`--format auto`): `users` 컬럼이 있고 사용자 컬럼이 없으면 집계형, 그 외는 사용자 단위.
 - 지표 컬럼: spec의 `metric.column`(없으면 `metric.name`).
+- 연속형 지표(D-56)는 그 열에 단위별 숫자, 비율 지표는 `metric.column`(분자)과 `denominator_column`(분모)에 단위별 숫자를 둔다. 숫자는 `pd.to_numeric`으로 읽고 무한·NaN·숫자가 아닌 글자는 Q04 실패다. 천 단위 쉼표는 받지 않는다.
+- 집계형의 연속형 지표(D-58)는 `<열>_mean`, `<열>_sd`(필수), `<열>_skew`(선택). 비율 지표가 있는 설계는 집계형을 받지 않는다(Q01).
 - 집계형의 `users`는 그룹의 배정 단위 수이고, 지표 열은 그중 1인 단위 수다. 배정 단위가 사용자가 아니어도(D-38) 열 이름은 `users`다.
 
 ### 8.2 로딩
@@ -1279,6 +1383,20 @@ B,14760,1640,5390,151
 - Q01이 FAIL이면 나머지는 돌리지 않는다(`skipped`). 그 밖의 검사는 서로 독립으로 모두 돌려 문제를 한 번에 보여 준다.
 - 예시 값은 `EXAMPLE_VALUES_SHOWN`(5)개까지다(Q03 variant 값, Q04 잘못된 값, Q06 ID). Q06의 ID는 `Quality.cross_assigned_examples`에만 두고 메시지·`analysis.json`·리포트에는 수만 남긴다.
 - `group_counts(loaded, spec, quality)`는 품질 검사를 통과한 데이터에서만 그룹별 사용자 수와 지표별 전환 수를 센다. `1`·`true`(대소문자 무시)가 전환이다.
+- 연속형·비율(D-56): `metric_groups(loaded, spec, quality)`가 지표 유형마다 그룹 값(`GroupStats`)을 만든다(이항 `stats.group_stats`, 연속형 `stats_means.mean_stats`, 비율 `ratio_stats`, 집계형은 `data_totals.totals_groups`). Q04는 설계에 연속형·비율 지표가 있으면 "0/1 지표는 0/1, 나머지는 숫자, 비율 분모는 음수가 아니고 한 그룹의 합이 0이 아님"을 본다(문구 `checks.NUMERIC_CHECKS`). 집계형에서 왜도 열이 없는 연속형 지표는 `Quality.skew_unknown`에 남아 U06을 묻게 한다.
+
+### 8.4 과거 데이터 (`expcopilot baseline`, D-57)
+
+```csv
+user_id,revenue
+u00001,0
+u00002,12500
+```
+
+- 배정 단위 하나당 한 행. ID 열(`--user-col`, 기본 `user_id`)과 Primary 지표의 열(이항·연속형: `metric.column` 또는 이름, 비율: 분자 열과 `denominator_column`)이 있어야 한다. 다른 열은 무시한다.
+- 검사: 열이 없음, 빈 값, 이항은 0/1이 아닌 값, 연속형·비율은 숫자가 아닌 값(무한·NaN 포함), ID 중복, 행이 `MIN_UNITS_FOR_MEAN`보다 적음(연속형·비율). 하나라도 있으면 아무것도 기록하지 않고 종료 코드 1이다(추측해서 고치지 않는다).
+- 계산: 이항은 전환율, 연속형은 평균·표준편차(자유도 n−1)·왜도, 비율은 비·선형화 표준편차·선형화 값의 왜도(§6.5.2). 결과는 "코드 계산" 표로 보여 준다.
+- 기록: `inputs.baseline_rate`(이항) 또는 `baseline_mean`·`baseline_sd`·`baseline_skewness`(연속형·비율)를 `Source.DATA`로, spec의 `baseline_data`에 파일 기록을 남기고 다시 계산해 `spec.json`·`design.md`를 저장한다. 이미 있던 값을 바꾸면 무엇이 바뀌었는지 보여 준다.
 
 ---
 
@@ -1362,6 +1480,8 @@ B,14760,1640,5390,151
 | S11 | Primary 유의하지 않음, 타당성 충족 | `NO_CLEAR_BENEFIT`. "효과가 없다는 증거가 아님" 또는 MDE 배제 문구 |
 | S12 | Primary 근사 조건 미충족 | `HOLD` |
 | S13 | 중간 관측 + Guardrail 유의한 악화 | `HOLD` + 요약에 악화 신호 경고 |
+| S15 | 연속형 Guardrail(매출)이 유의하게 줄어듦 (D-56) | `DO_NOT_LAUNCH` |
+| S16 | 연속형 Guardrail이 매우 치우쳐 근사 조건 미충족 (D-56) | 그 지표 `not_testable`, 리포트에 필요한 단위 수, 출시 전 확인 목록에 직접 확인 |
 | S14 | 집계형 입력 (D-53) | Q02·Q05·Q06 `skipped`, U05 질문 추가, 같은 수의 사용자 단위 데이터와 통계 결과·판단이 같음 |
 
 **리포트 표현 테스트:**
@@ -1428,6 +1548,7 @@ B,14760,1640,5390,151
 - Python 문자열 템플릿으로 렌더링한다(Jinja 등 템플릿 엔진을 쓰지 않는다).
 - 숫자 서식은 한 곳(`report.py`)에서 정한다. 전환율은 소수 둘째 자리 %, 차이는 %p, p-value는 유효숫자 2자리(0.0001 미만은 `< 0.0001`).
 - W1-5에서 만든 형식 함수: `rate`(0.1 → `10.00%`), `points`(0.01 → `+1.00 pp`), `relative`(0.1 → `+10.0%`), `count`(14749 → `14,749`). 영어 출력(O-2 제안)이라 %p 대신 `pp`를 쓴다.
+- 연속형·비율 지표(D-56): 값은 `number`(절댓값 1 이상은 천 단위 쉼표와 소수 둘째 자리, 1 미만은 유효숫자 4자리, 0은 `0`), 차이는 `signed`(부호 붙인 같은 형식)다. `metric_value`·`metric_change`가 지표 유형으로 고른다. 그룹 칸은 `52,341.20 (n = 4,000)`이다.
 - 한국어 출력(D-41): 차이는 `+1.00%p`, 기간은 `21일`, 수는 배정 단위가 사용자면 `14,749명`, 다른 단위면 `고객사 160`처럼 단위 이름 뒤에 숫자를 쓴다(단위마다 다른 단위 명사를 추측하지 않는다). 역할(Primary·Guardrail·Secondary)은 README.ko와 같이 영어로 쓰고, 상태값은 한국어(초안·확정, 충족·미완료·무효, 오류·경고·참고)로 쓴다.
 
 ### 10.4 표현 규칙
@@ -1758,6 +1879,24 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
     - **실제 모델 시험 (`gpt-6-luna`, `tests/test_design_live.py`의 두 시나리오에 출처를 말하는 답을 더함):** 두 번 모두 통과. 프롬프트를 고친 뒤 2회차에는 자리표시자가 없었고, 사용자가 말하기 전 지표의 `data_source`는 비어 있었다.
     - **확인하지 않은 것:** 실제 파일 선택 창으로 고른 큰 파일, 수백 MB 파일의 분석 메모리(§16), macOS·Linux 브라우저.
 
+### 12.9 v0.3 연속형·비율 지표 (기준 문서 1.4, D-56~D-58)
+
+사용자 결정 (2026-11-11): 범위는 Primary까지, 기준값은 과거 데이터에서 계산, 연속형 집계형 입력은 평균·표준편차 열, 비율 지표도 Primary까지. 순서는 연속형·비율 지표를 먼저 하고, 그다음 큰 CSV 메모리 줄이기, 그다음 여러 DB 연결(§16, 기준 문서 변경과 방식 선택이 따로 필요하다).
+
+- [x] **CM-1 통계 함수 (`stats_means.py`):** Welch 검정, 비율 delta method 검정, 로그 척도 상대 신뢰구간, 근사 조건, 표본 크기, 최소 감지 효과, 실현 가능성, 과거 데이터 요약(평균·표준편차·왜도·선형화). 참조값, SciPy·statsmodels 교차 검증, 시뮬레이션(1종 오류율, 포함률, 검정력), 성질 테스트.
+  - 진행 메모 (2026-11-11): `stats_means.py`(395줄)와 `tests/test_stats_means.py` 34개. 참조값(적률 손계산, Welch t·자유도·p·신뢰구간, delta method 표준편차 = 공분산 식), SciPy `ttest_ind(equal_var=False)`와 t·p·자유도·신뢰구간 일치, statsmodels `NormalIndPower`와 표본 크기 일치(50:50·30:70·70:30), delta method 분산과 몬테카를로 분산(상대 6% 이내), 시뮬레이션(로그정규 1종 오류율 3.5~6.5%, 분산이 다른 정규의 포함률 93.5~96.5%, 계획 표본의 검정력 77~83%, 비율 포함률), 근사 조건 경계, 검정과 신뢰구간의 일치, 성질. `stats.py`의 `_outcome`·`_worst_case_degradation`·`_require_open_unit`을 공개 이름으로 바꾸고 기간 선택을 `feasibility_horizons`로 꺼냈다(동작 그대로). 시뮬레이션에서 알게 된 것: 로그정규(σ=0.75)는 표본 왜도가 크게 흔들려 1,000명이어도 일부 표본이 근사 조건을 못 채운다. 규칙이 의도대로 보수적으로 동작한 것이다. 예제 `analysis.json`은 새 필드가 `null`로 더해졌을 뿐 숫자는 같다.
+- [x] **CM-2 분석:** 모델(`Metric.type`, `denominator_column`, `GroupStats`, `MetricResult.type`), 데이터 검사(숫자 값, 집계형 `_mean`·`_sd`·`_skew`, 비율 집계형 거부), U06, 분석, 리포트 숫자 형식, 해석 payload, 시나리오 S15~S18, 예제.
+  - 진행 메모 (2026-11-11): `data.py`(350줄)에서 집계형을 `data_totals.py`(177줄)로 나눴다. `analysis.analyze`는 지표 유형마다 `compare_proportions`·`compare_means`·`compare_ratios`를 부르고, Primary·Guardrail이 검정 불가일 때의 이유 문장을 유형에 맞게 쓴다("전환 수가 너무 적음" 대신 "값의 치우침에 비해 단위가 너무 적음, n 이상 필요"). 리포트·요약 줄·현재까지의 방향 문장은 `metric_value`·`metric_change`로 숫자를 쓴다. 해석 payload는 `denominator_column`도 뺀다(집계 값은 그대로 간다). `tests/test_analysis_numeric.py` 15개: 유형별 비교(Welch·delta method·이항이 한 분석에), S15·S16, 숫자 검사 4가지, 분모 합 0, Q04 문구, 왜도 있는 집계형이 단위별 데이터와 같은 t·p, 왜도 없는 집계형의 U06(모름은 미완료), 집계형 숫자 검사, 비율 집계형 거부, 리포트 숫자 형식. 예제의 이항 리포트는 바뀌지 않았다. 연속형 Primary 시나리오(S17·S18)는 설계 입력이 있어야 해서 CM-3에서 더한다.
+- [x] **CM-3 설계:** `DesignInputs`의 `baseline_mean`·`baseline_sd`·`baseline_skewness`, `Source.DATA`, `baseline_data`, 재계산과 검증(D003·D004·D005 확장, D022, D023), `design.md`, `expcopilot baseline`, `sample-size --mean --sd`, 에이전트 도구·프롬프트·표, 실제 모델 시험.
+  - 진행 메모 (2026-11-12):
+    - **구현:** `design._plan`이 연속형·비율 Primary면 `stats_means.mean_sample_size`를 쓰고, `missing_inputs`·D004가 Primary 유형에 맞는 기준값을 요구한다(`validation.baseline_fields`). D005는 `baseline_mean`·`baseline_sd` > 0과, 감소 목표가 0 이하가 되는 MDE를 막는다. D022(비율 분모 열 없음), D023(과거 데이터의 왜도로 본 근사 조건 > 계획 표본). 새 모듈 `past_data.py`(과거 데이터 검사·계산·기록), `cli_baseline.py`(`expcopilot baseline`), `design_data.py`(결과 데이터 준비 섹션을 `design_report.py`에서 꺼내 연속형·비율 열과 집계형 `_mean`·`_sd`·`_skew` 머리줄, 비율이 있으면 집계형 불가 안내, U06 줄을 더함). `design.md`의 입력 표는 연속형·비율 Primary면 기준 평균·표준편차(·왜도), 계획 표는 "목표값"이고, 재현 정보에 과거 데이터 파일을 적는다. `sample-size`는 `--mean`·`--sd`(그리고 `--table`)를 받는다(`--baseline`과 함께 주면 사용법 오류). 에이전트: `record_inputs`에 `baseline_mean`·`baseline_sd`, `mde_tradeoff`·`feasibility`·표가 Primary 유형을 따르고(평균·표준편차가 없으면 `expcopilot baseline`을 안내하는 오류), 도구 결과의 계획 키는 `target_value`, 프롬프트 ④·⑤에 연속형·비율 지표와 과거 데이터 안내.
+    - **테스트:** `tests/test_past_data.py` 15개(연속형 Primary는 평균·표준편차가 없으면 D004 두 개, 연속형·비율·이항 과거 데이터 계산과 기록, 이항은 말한 값을 바꾸고 바꾼 입력을 알림, 문제 5가지, 설계서의 기준값·출처·목표값·열·집계형 머리줄·U06, D023, 명령의 저장·확정 spec 거부·잘못된 데이터, S17 연속형 Primary 출시 검토 후보, S18 치우친 Primary 판단 보류). `tests/test_cli_sample_size.py`에 평균 계산기 3개, `tests/test_agent_tools.py`에 연속형 Primary 3개(말한 평균·표준편차로 6,280명, 기준값 없을 때 표 도구 안내, 기준값 있을 때 표).
+    - **실제 모델 시험 (`gpt-6-luna`, `tests/test_design_live.py`에 매출 시나리오를 더함):** 통과. 사용자가 금액을 말하기 전에는 "기간 내 구매 여부"(이항)를 Primary로 잡았다가, 금액을 말하자 연속형으로 바꾸고 말한 평균 5만 원·표준편차 10만 원을 근거와 함께 기록해 6,280명이 나왔다. 관찰: 사용자가 말하기 전 지표의 `data_source`에 "주문 데이터베이스"를 먼저 적었다가 사용자의 말("주문 테이블")로 바꿨다(D-55 프롬프트에도 남는 약점). 지표 이름을 한글과 공백으로 지어 CSV 열 이름이 어색해진다(§3.2는 영문 snake_case, 후속 보완 후보).
+- [x] **CM-4 화면과 마무리:** 화면에서 과거 데이터 넣기, README, 예제, 계획서 정리.
+  - 진행 메모 (2026-11-12): 초안 실험에 "과거 데이터로 기준값" 보기(`web/analysis.js`, 분석 보기와 같은 구역·카드·업로드 방식). 서버는 `cli_ui_analysis.baseline`(받은 바이트를 숨은 임시 파일에 쓰고 `past_data.summarize`가 통과할 때만 사본을 남기는 `_keep_copy`를 데이터 받기와 같이 쓴다). `cli_ui.py`가 446줄이 되어 화면 문구를 `cli_ui_strings.py`로 옮겼다(384줄). 테스트 3개(초안의 기준값 기록·사본·설계서 반영, 확정 설계 거부, 잘못된 데이터는 아무것도 남기지 않음). 브라우저 확인(내장 브라우저, 연속형 Primary 초안 데모, API 키 없음): 5,000행 과거 데이터에서 평균·표준편차·왜도 계산, 설계서의 기준값·출처·목표값·과거 데이터 파일, 휴대폰 폭에서 가로 넘침 없음. README(영어·한국어)에 `sample-size --mean --sd`, `baseline`, 화면 보기, 지표 유형과 근사 조건을 적고 "v0.1의 한계" 제목을 "한계"로 바꿨다(CHANGELOG 0.1.0 항목의 옛 제목은 그대로 둔다). 예제는 이항 시나리오 그대로다(연속형 예제는 실제로 써 본 뒤 정한다).
+- [x] **CM-5 모델 시험 보완 (D-59):** 출처 인용 검사(`update_experiment`, `set_metrics`), 지표 이름 snake_case와 열 이름 형식, D024, 프롬프트·도구 설명, 가짜 LLM 테스트, 실제 모델로 세 시나리오.
+  - 진행 메모 (2026-11-12): `agent/tools.py`에 `METRIC_NAME`·`PLAIN_COLUMN`·`_metric_problems`·`_said`(evidence의 `quotes`와 같은 정규화). `assignment_source`는 그 필드만 거부하고 나머지는 반영, `set_metrics`는 목록 전체를 거부하고 지표마다 이유를 모아 돌려준다. `Metric.name`·`column`에 도구 스키마용 설명을 달고, 프롬프트 ④에 이름 규칙을 더했다. D024(손으로 쓴 spec의 이름·열에 공백·기호). 가짜 LLM 대화들은 첫 수에서 출처 없이 지표를 기록하도록 바꿨다(`fakes.unsourced`: 실제 모델도 사용자가 말하기 전에는 출처를 알 수 없다). E2E는 사용자가 출처를 말한 뒤 기록하고, 화면 테스트는 출처가 없어 D021 경고가 더해진다. 새 테스트 13개(출처 인용 통과·지어낸 출처·자리표시자, 배정 출처 거부와 나머지 반영, 이름·열 형식 7가지, D024). 실제 모델 시험(`gpt-6-luna`, 세 시나리오): 모두 통과. 이름은 모두 snake_case(`signup_completed`, `opened_30d`, `revenue_7d` 등)였다. 모델은 여전히 사용자가 말하지 않은 출처를 네 번 보냈는데("주문 데이터" 두 번, "실험 배정 로그", 자리표시자 "실험 배정 기록 위치는 아직 확인되지 않음"), 코드가 모두 거부했고 모델은 사용자의 말("주문 테이블", "실험 배정 테이블")로 다시 기록했다. 최종 설계의 출처는 모두 사용자 원문이다.
+
 ## 13. 기술적 위험과 대응
 
 | ID | 위험 | 가능성 | 영향 | 대응 | 조기 신호 |
@@ -1827,7 +1966,7 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 
 v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1에 넣지 않는다.
 
-- 연속형 지표 (Welch t-검정), 비율 지표 (delta method)
+- ~~연속형 지표 (Welch t-검정), 비율 지표 (delta method)~~: 2026-11-11 기준 문서 1.4로 v0.3 범위에 넣었다(§12.9, D-56).
 - A/B/n 테스트와 다중 비교 보정
 - 단측·비열등성 검정 (Guardrail용)
 - 순차 검정, CUPED, Bayesian A/B 테스트
@@ -1883,6 +2022,8 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-12 | 모델 시험 보완 D-59(출처 인용, 지표·열 이름 형식). §5.2 도구 검사, §7 D024, §12.9 CM-5 |
+| 2026-11-11 | 기준 문서 1.4(연속형·비율 지표, 소유자 승인). D-56~D-58, §6.2.1·§6.4.2·§6.5.1~§6.5.3, §6.7.2 U06, §6.8 상수 2개, §7 D003·D004 확장·D022·D023, §8.4 과거 데이터, §12.9 신설, §16. 모델·명령·모듈 세부는 각 단계에서 구현과 함께 쓴다 |
 | 2026-11-11 | 데이터 준비와 큰 파일(사용자 결정): 집계형 CSV D-53, 화면 업로드 원본 전송 D-54, 결과 데이터 준비와 데이터 출처 D-55. §2 `design_report.py`, §3.2·§3.3 모델, §4.2 `--format`, §4.5, §5.2·§5.4, §6.7.2 U05, §6.8 `UPLOAD_CHUNK_BYTES`, §7 D020·D021, §8, §9.5 S14, §10.1, §12.8 신설, §16 데이터 소스 직접 연결·큰 CSV 메모리 |
 | 2026-11-11 | UI-2 분석 화면(D-52, 사용자 결정). §2 `cli_ui_design.py`·`cli_ui_analysis.py`, §4.1·§4.5 분석 API와 화면, §9.1, §12.7 진행 메모, P4 제목을 완료로 |
 | 2026-11-10 | 400줄을 넘은 모듈 나누기(동작 변화 없음): `checks.py`, `report_results.py`, `validation.py`, `agent/tool_types.py`, `agent/compute_tools.py`. §2.1 구조, §2.2 모듈 책임과 Core import 방향(표 중간에 끼어 표를 끊던 다음 행동 문단은 표 뒤로), §2.3 Core 목록, §5.2·§5.3·§6.7·§7·§8.3·§10.2의 모듈 경로(§5.3의 P4 뒤 낡은 `tools.` 경로 포함), §12.6 진행 메모 |

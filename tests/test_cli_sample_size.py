@@ -134,3 +134,40 @@ def test_an_impossible_target_rate_is_an_input_error():
 
     assert result.exit_code == 1
     assert "target rate" in out
+
+
+def test_a_mean_and_its_sd_give_the_continuous_sample_size():
+    """§6.2.1: mean 50, SD 100, relative 10% -> 6,280 per group (D-56)."""
+    result, out = run("--mean", "50", "--sd", "100", "--mde-rel", "0.1", "--daily-users", "500")
+
+    assert result.exit_code == 0, out
+    assert "6,280 users" in out and "12,560 users" in out
+    assert "Target value" in out and "55.00 (+5.00, +10.0%)" in out
+    assert "26 days" in out
+    assert "two-sided normal approximation for a difference in means" in out
+    data = run_json("--mean", "50", "--sd", "100", "--mde-abs", "5")
+    assert data["sample_size"]["n_control"] == 6280
+    assert data["inputs"]["baseline_mean"]["evidence"] == "CLI --mean"
+
+
+def test_the_mean_table_uses_the_same_grid():
+    result, out = run("--mean", "50", "--sd", "100", "--table")
+
+    assert result.exit_code == 0, out
+    assert "baseline mean 50.00 (standard deviation 100.00)" in out
+    assert "6,280" in out
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--baseline", "0.1", "--mean", "50", "--sd", "100", "--mde-rel", "0.1"],
+        ["--mean", "50", "--mde-rel", "0.1"],
+        ["--mde-rel", "0.1"],
+    ],
+)
+def test_a_rate_or_a_mean_but_not_both(args):
+    result, out = run(*args)
+
+    assert result.exit_code == 2
+    assert "Give --baseline for a conversion rate, or both --mean and --sd" in out

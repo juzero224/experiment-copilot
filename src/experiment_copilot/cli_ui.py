@@ -30,6 +30,7 @@ from experiment_copilot import (
 )
 from experiment_copilot.agent.client import MissingApiKeyError
 from experiment_copilot.cli_ui_design import ApiError, Conversation
+from experiment_copilot.cli_ui_strings import STRINGS
 from experiment_copilot.models import ExperimentSpec
 
 HELP = cli.HELP
@@ -41,69 +42,6 @@ STATIC = {
     "style.css": "text/css; charset=utf-8",
 }
 FOLDER = re.compile(r"[A-Za-z0-9][\w.-]*")
-
-# The screen's own wording, in the EXPCOPILOT_LANG language (D-41); app.js asks for it.
-STRINGS = (
-    "Experiments",
-    "New experiment",
-    "Open on 127.0.0.1 only",
-    "Today",
-    "Yesterday",
-    "Previous 7 days",
-    "Older",
-    "No experiments yet.",
-    "Could not read this spec.",
-    "What would you like to test?",
-    "Describe the change and the effect you expect",
-    "You can start without knowing the numbers",
-    "Will calling studios that have not opened a class ten days after joining the platform raise "
-    "openings?",
-    "Will a new signup button design raise signups?",
-    "Numbers are computed by code. Only the conversation and design text go to OpenAI, "
-    "never your result data.",
-    "Reply to Copilot",
-    "Send",
-    "Stop",
-    "Thinking...",
-    "Conversation",
-    "Design document",
-    "Conversation record",
-    "Continue this design",
-    "On this page",
-    "Nothing recorded yet.",
-    "Confirm this design?",
-    "Show the full confirmation screen",
-    "Confirm",
-    "Suggest changes",
-    "What should change? (optional)",
-    "yes",
-    "no",
-    "don't know",
-    "Analyze results",
-    "Report",
-    "Results data",
-    "Choose the results CSV: one row per randomized unit, or one row per group with totals. "
-    "The design document lists the columns under Results data to collect.",
-    "Choose file",
-    "Column names and encoding",
-    "Id column",
-    "Variant column",
-    "Encoding (blank: UTF-8, then CP949)",
-    "A copy is saved in this experiment's data folder and stays on this computer. Only "
-    "aggregates go to OpenAI, for the AI interpretation.",
-    "Check the data",
-    "Checking the data...",
-    "Data checks passed.",
-    "How the experiment ran",
-    "Your answers are recorded as your statements; the data cannot check them.",
-    "Add the AI interpretation (it cannot change the decision)",
-    "Analyze",
-    "Answer every question to analyze.",
-    "Analyzing... The AI interpretation can take a little while.",
-    "Make the report",
-    "Analysis saved",
-    "Analyze other data",
-)
 
 
 @cli.app.command(
@@ -224,6 +162,9 @@ class LocalServer(ThreadingHTTPServer):
             "status": spec.status,
             "status_label": text.tr(self.lang, spec.status),
             "analyzable": spec.status == "designed" and spec.plan is not None,
+            # A draft can take its baseline from past data (D-57).
+            "baseline": spec.status == "draft"
+            and any(m.role == "primary" and m.type != "unsupported" for m in spec.metrics),
             "design_html": markdown_html.render(written),
             "conversation_html": markdown_html.render(record) if record else "",
             "report_html": markdown_html.render(results) if results else "",
@@ -233,6 +174,19 @@ class LocalServer(ThreadingHTTPServer):
         """The analysis screen's results CSV, streamed to disk and checked (D-52, D-54)."""
         path = self._spec_path(name)
         return cli_ui_analysis.receive(path, self._load(path), options, body)
+
+    def baseline(self, name: str, options: dict, body: "cli_ui_analysis.Body") -> dict:
+        """A draft's baseline from past data (D-57); not while its conversation runs."""
+        path = self._spec_path(name)
+        if any(item["spec_id"] == name for item in self.active()):
+            raise ApiError(
+                HTTPStatus.CONFLICT,
+                text.tr(
+                    self.lang,
+                    "A design conversation is running for this experiment; stop it first.",
+                ),
+            )
+        return cli_ui_analysis.baseline(path, self._load(path), options, body)
 
     def analyze(self, name: str, body: dict) -> dict:
         """Analyze a saved copy with the user's answers (D-52)."""
@@ -339,8 +293,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         url = urlparse(self.path)
-        if match := re.fullmatch(r"/api/experiments/([^/]+)/data", url.path):
-            self._receive(match.group(1), url.query)
+        if match := re.fullmatch(r"/api/experiments/([^/]+)/(data|baseline)", url.path):
+            self._receive(match.group(1), match.group(2), url.query)
             return
         # Read the body before any answer: closing with unread data can reset the connection
         # before the browser reads the reply (seen as a rare failure of the 415 test).
@@ -380,7 +334,7 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             self._json({"error": "Bad request."}, HTTPStatus.BAD_REQUEST)
 
-    def _receive(self, name: str, query: str) -> None:
+    def _receive(self, name: str, step: str, query: str) -> None:
         """A results CSV as raw bytes (D-54), written to disk as it arrives. Whatever is not
         read is drained before the answer, refusals included."""
         length = self.headers.get("Content-Length") or ""
@@ -395,7 +349,10 @@ class _Handler(BaseHTTPRequestHandler):
             if not length.isdigit():
                 raise ApiError(HTTPStatus.BAD_REQUEST, "Bad request.")
             options = {key: values[-1] for key, values in parse_qs(query).items()}
-            payload = self.server.receive(name, options, body)
+            if step == "data":
+                payload = self.server.receive(name, options, body)
+            else:
+                payload = self.server.baseline(name, options, body)
         except ApiError as error:
             status, payload = error.status, {"error": str(error)}
         body.drain()

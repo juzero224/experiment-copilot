@@ -118,7 +118,8 @@ def test_a_design_from_request_to_confirmed_files(screen, monkeypatch, spec_data
         "배정 단위: 사용자",
         "계획: 대조군 14,749명, 처리군 14,749명, 권장 기간 21일",
     ]
-    assert [w.split()[0] for w in proposed["warnings"]] == ["D016", "D017", "D020"]
+    # The scripted model records no data sources, so they are warned about (D-55, D-59).
+    assert [w.split()[0] for w in proposed["warnings"]] == ["D016", "D017", "D020", "D021"]
     assert "<h1>실험 설계서: Signup button redesign</h1>" in proposed["design_html"]
 
     assert request(f"{base}/api/conversations/{cid}/confirm", {"confirmed": True})[0] == 200

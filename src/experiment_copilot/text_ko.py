@@ -14,6 +14,8 @@ KO: dict[str, str] = {
     "secondary": "Secondary",
     "guardrail": "Guardrail",
     "binary": "이항",
+    "continuous": "연속형",
+    "ratio": "비율",
     "unsupported": "분석 미지원",
     "increase": "증가",
     "decrease": "감소",
@@ -184,8 +186,25 @@ KO: dict[str, str] = {
     "Define exactly one primary metric (found {n}).": (
         "Primary 지표를 정확히 하나 정의하세요 (현재 {n}개)."
     ),
-    "Primary metric '{name}' must be binary (0/1 per user) in v0.1.": (
-        "Primary 지표 '{name}': v0.1에서는 이항(배정 단위별 0/1)이어야 합니다."
+    "Primary metric '{name}' must be binary, continuous or ratio; a metric checked by hand "
+    "cannot be the primary.": (
+        "Primary 지표 '{name}': 이항·연속형·비율 지표여야 합니다. 직접 확인하는 지표는 "
+        "Primary가 될 수 없습니다."
+    ),
+    "Ratio metrics need a denominator column: {names}.": "분모 열이 없는 비율 지표: {names}.",
+    "Names with spaces or symbols are hard to use as CSV columns: {names}. Use letters, "
+    "digits and _.": (
+        "공백이나 기호가 있어 CSV 열 이름으로 쓰기 어려운 이름: {names}. 글자·숫자·_만 쓰세요."
+    ),
+    "The target value would be {value}, at or below 0. Use a smaller MDE.": (
+        "목표값이 {value}로 0 이하가 됩니다. 더 작은 MDE를 쓰세요."
+    ),
+    "The past data is skewed (skewness {skewness}): each group needs at least {n} units "
+    "for the test, more than planned. Plan for more units, or expect the primary metric to "
+    "be not testable.": (
+        "과거 데이터의 값이 치우쳐 있습니다(왜도 {skewness}). 검정하려면 그룹마다 단위가 "
+        "{n} 이상 필요해 계획보다 많습니다. 단위를 더 모으도록 계획하거나, Primary 지표를 "
+        "검정하지 못할 수 있음을 감안하세요."
     ),
     "Metric names must be unique.": "지표 이름은 서로 달라야 합니다.",
     "No guardrail metric. Add a metric that must not get worse.": (
@@ -245,6 +264,21 @@ KO: dict[str, str] = {
     "two-sided two-proportion z-test, unpooled variance, Wald interval": (
         "양측 두 비율 z-검정, 비합동 분산, Wald 신뢰구간"
     ),
+    # Continuous and ratio metrics (stats_means.py, D-56)
+    "two-sided Welch t-test, Welch-Satterthwaite interval": (
+        "양측 Welch t-검정, Welch-Satterthwaite 신뢰구간"
+    ),
+    "two-sided z-test, delta-method variance of a ratio of sums": (
+        "양측 z-검정, 합계의 비에 대한 delta method 분산"
+    ),
+    "two-sided normal approximation for a difference in means": "양측 평균 차이의 정규 근사",
+    "Units are independent and randomly assigned.": "배정 단위는 서로 독립이고 무작위로 배정된다.",
+    "Both groups have the baseline's standard deviation; the change moves the mean.": (
+        "두 그룹의 표준편차는 기준값과 같고, 변경은 평균만 옮긴다."
+    ),
+    "The group means are close to normal: enough units for how skewed the values are.": (
+        "그룹 평균이 정규분포에 가깝다: 값의 치우침에 비해 단위 수가 충분하다."
+    ),
     "Users are independent and randomly assigned.": (
         "배정 단위는 서로 독립이고 무작위로 배정된다."
     ),
@@ -280,6 +314,23 @@ KO: dict[str, str] = {
         "users와 지표 값이 0 이상의 정수이고, 어떤 지표 수도 그 그룹의 users보다 크지 않다."
     ),
     "Every group has a row with more than 0 users.": "모든 그룹에 users가 0보다 큰 행이 있다.",
+    "Metric values are 0/1 (or true/false) for 0/1 metrics and numbers for the others; ratio "
+    "denominators are not negative and do not add up to 0 in a group.": (
+        "0/1 지표의 값은 0/1(또는 true/false)이고 나머지 지표의 값은 숫자다. 비율 지표의 "
+        "분모는 음수가 아니고 한 그룹의 합이 0이 아니다."
+    ),
+    "Users and 0/1 metric counts are whole numbers of 0 or more with no count above its "
+    "group's users, and means, standard deviations and skewness are numbers (a standard "
+    "deviation is not negative).": (
+        "users와 0/1 지표의 수는 0 이상의 정수이고 그 그룹의 users보다 크지 않으며, 평균·"
+        "표준편차·왜도는 숫자다(표준편차는 음수가 아니다)."
+    ),
+    "For {metrics}: before totaling, did you check in the source data that each group has "
+    "at least {factor} × the values' skewness squared units (and at least {minimum}), so a "
+    "few extreme values do not decide the mean?": (
+        "{metrics}: 집계하기 전 원본에서, 그룹마다 단위 수가 값의 왜도² × {factor} 이상"
+        "(그리고 {minimum} 이상)이라 몇몇 큰 값이 평균을 좌우하지 않음을 확인했나요?"
+    ),
     "The group sizes fit the planned split (sample ratio mismatch if the chi-square "
     "p-value is below {threshold}).": (
         "그룹 크기가 계획한 배정 비율에 맞는다 (카이제곱 p-value가 {threshold} 미만이면 "
@@ -637,6 +688,29 @@ KO: dict[str, str] = {
     "Values that are not whole numbers of 0 or more: {bad}.": "0 이상의 정수가 아닌 값: {bad}.",
     "More converted than users in the group: {over}.": "users보다 큰 지표 수: {over}.",
     "No row, or 0 users, for group {groups}.": "행이 없거나 users가 0인 그룹: {groups}.",
+    "Values that are not numbers: {bad}.": "숫자가 아닌 값: {bad}.",
+    "Negative denominators in {column}.": "{column}에 음수인 분모가 있습니다.",
+    "Denominators that add up to 0 in a group: {groups}.": "분모의 합이 0인 그룹: {groups}.",
+    "Ratio metrics need one row per unit, not totals: {names}.": (
+        "비율 지표는 합계가 아니라 배정 단위 하나당 한 행이 필요합니다: {names}."
+    ),
+    "Means, standard deviations and skewness that are not usable numbers (a standard "
+    "deviation cannot be negative): {bad}.": (
+        "쓸 수 없는 평균·표준편차·왜도(표준편차는 음수일 수 없음): {bad}."
+    ),
+    "Guardrail `{name}` could not be tested (too few units for how skewed its values are); "
+    "check it by hand.": (
+        "Guardrail `{name}`: 검정할 수 없었습니다 (값의 치우침에 비해 단위가 너무 적음). "
+        "직접 확인하세요."
+    ),
+    "The primary metric could not be tested (too few units in a group for how skewed its "
+    "values are: at least {n} needed).": (
+        "Primary 지표를 검정할 수 없었습니다 (값의 치우침에 비해 한 그룹의 단위가 너무 적음: "
+        "{n} 이상 필요)."
+    ),
+    "not tested (these values need at least {n} units per group)": (
+        "검정하지 않음 (이 값들은 그룹마다 단위가 {n} 이상 필요)"
+    ),
     "Could not read the file as {encoding}: {error}": (
         "{encoding} 인코딩으로 파일을 읽을 수 없습니다: {error}"
     ),
@@ -662,9 +736,18 @@ KO: dict[str, str] = {
         "{option}: ({low}, {high}{bracket} 범위여야 하는데 {value}입니다."
     ),
     # --- sample-size ------------------------------------------------------------------
-    "Calculate the sample size and duration of an A/B test on a conversion rate.": (
-        "전환율 A/B 테스트의 표본 크기와 기간을 계산합니다."
+    "Calculate the sample size and duration of an A/B test on a conversion rate, or on a "
+    "mean or ratio (--mean and --sd).": (
+        "전환율, 또는 평균·비율(--mean과 --sd) A/B 테스트의 표본 크기와 기간을 계산합니다."
     ),
+    "Baseline mean (or ratio) of a continuous or ratio metric.": (
+        "연속형·비율 지표의 기준 평균(또는 비)."
+    ),
+    "Standard deviation per unit of that metric.": "그 지표의 단위별 표준편차.",
+    "Give --baseline for a conversion rate, or both --mean and --sd for a mean.": (
+        "전환율은 --baseline을, 평균은 --mean과 --sd를 함께 주세요."
+    ),
+    "mean {mean} (standard deviation {sd})": "평균 {mean}(표준편차 {sd})",
     "Control conversion rate, e.g. 0.10.": "대조군 전환율. 예: 0.10",
     "Relative MDE, e.g. 0.10 for 10%.": "상대 MDE. 예: 10%면 0.10",
     "Absolute MDE, e.g. 0.01 for 1 point.": "절대 MDE. 예: 1%p면 0.01",
@@ -914,6 +997,73 @@ KO: dict[str, str] = {
     "The same inputs always give the same result": "같은 입력이면 늘 같은 결과",
     # Results data to collect (design_report.results_data, D-55)
     "Results data to collect": "결과 데이터 준비",
+    "A number: the {unit}'s value within the measurement window ({window}). Metric: "
+    "{definition}": "숫자: 측정 기간({window}) 안의 {unit} 값. 지표: {definition}",
+    "A number: the {unit}'s numerator within the measurement window ({window}). Metric: "
+    "{definition}": "숫자: 측정 기간({window}) 안의 {unit} 분자 값. 지표: {definition}",
+    "A number: the {unit}'s denominator for `{name}` within the same window.": (
+        "숫자: 같은 기간 안의 `{name}`에 대한 {unit} 분모 값."
+    ),
+    "This design has ratio metrics ({names}), so the data must be one row per unit: their "
+    "variance needs each unit's numerator and denominator.": (
+        "이 설계에는 비율 지표({names})가 있어 배정 단위 하나당 한 행인 데이터가 필요합니다. "
+        "분산을 구하려면 단위마다 분자와 분모가 있어야 합니다."
+    ),
+    "For a continuous metric give its mean and standard deviation per group, and its "
+    "skewness if you can; without the skewness, question U06 is asked (at least {minimum} "
+    "units per group are needed either way).": (
+        "연속형 지표는 그룹마다 평균과 표준편차를, 할 수 있으면 왜도도 주세요. 왜도가 없으면 "
+        "질문 U06을 묻습니다(어느 쪽이든 그룹마다 단위가 {minimum} 이상 필요합니다)."
+    ),
+    "(Only with an aggregated CSV that has no skewness column)": (
+        "(왜도 열이 없는 집계형 CSV로 분석할 때만)"
+    ),
+    "- Past data for the baseline: {path} (SHA-256 {sha256}, {rows} rows, {encoding})": (
+        "- 기준값을 계산한 과거 데이터: {path} (SHA-256 {sha256}, {rows}행, {encoding})"
+    ),
+    "Baseline mean (or ratio)": "기준 평균(또는 비)",
+    "Standard deviation per unit": "단위별 표준편차",
+    "Skewness of the values": "값의 왜도",
+    "Target value": "목표값",
+    "data": "과거 데이터",
+    # --- baseline (cli_baseline.py, past_data.py, D-57) -----------------------------
+    "CSV from before the experiment: one row per unit with the id and the primary metric's "
+    "columns.": "실험 전 기간의 CSV: 배정 단위 하나당 한 행, id 열과 Primary 지표의 열.",
+    "Compute a draft design's baseline (rate, or mean and standard deviation) from past "
+    "data, one row per unit; saves spec.json and design.md.": (
+        "과거 데이터(배정 단위 하나당 한 행)에서 초안 설계의 기준값(전환율, 또는 평균과 "
+        "표준편차)을 계산하고 spec.json과 design.md를 저장합니다."
+    ),
+    "The draft design (spec.json).": "초안 설계 (spec.json).",
+    "Computed by code: baseline from past data": "코드 계산: 과거 데이터의 기준값",
+    "From {rows} units of {file}, for the primary metric `{metric}`.": (
+        "{file}의 단위 {rows}개에서, Primary 지표 `{metric}`에 대해 계산했습니다."
+    ),
+    "Nothing was recorded. {problem}": "아무것도 기록하지 않았습니다. {problem}",
+    "Only {n} rows; a mean or ratio needs at least {minimum}.": (
+        "행이 {n}개뿐입니다. 평균이나 비율에는 {minimum}개 이상이 필요합니다."
+    ),
+    "Replaced the earlier values of: {names}.": "이전 값을 바꾼 입력: {names}.",
+    "Saved {spec} and design.md. Continue the design with: expcopilot design --spec {spec}": (
+        "{spec}와 design.md를 저장했습니다. 설계를 이어 가려면: expcopilot design --spec {spec}"
+    ),
+    "The design needs one binary, continuous or ratio primary metric first.": (
+        "먼저 설계에 이항·연속형·비율 Primary 지표가 하나 있어야 합니다."
+    ),
+    "The past mean is {mean} and the standard deviation {sd}: both must be above 0 for a "
+    "sample size.": (
+        "과거 평균이 {mean}, 표준편차가 {sd}입니다. 표본 크기를 구하려면 둘 다 0보다 커야 합니다."
+    ),
+    "The past rate is {rate}: a baseline must be above 0% and below 100%.": (
+        "과거 전환율이 {rate}입니다. 기준 비율은 0%보다 크고 100%보다 작아야 합니다."
+    ),
+    "{file} (SHA-256 {sha256}), {n} units": "{file} (SHA-256 {sha256}), 단위 {n}개",
+    "{n} ids appear more than once; give one row per unit.": (
+        "두 번 이상 나온 id가 {n}개 있습니다. 배정 단위 하나당 한 행으로 주세요."
+    ),
+    "{path} is confirmed; its inputs are not changed. Start a new design to use other numbers.": (
+        "{path}: 확정된 설계라 입력값을 바꾸지 않습니다. 다른 숫자를 쓰려면 새 설계를 시작하세요."
+    ),
     "Set up these records before the experiment starts. Export the data once, after the "
     "stopping rule is met: looking at results earlier is peeking.": (
         "아래 기록은 실험을 시작하기 전에 준비하세요. 데이터는 종료 기준을 채운 뒤 한 번 "
@@ -1081,6 +1231,21 @@ KO: dict[str, str] = {
     "Make the report": "리포트 만들기",
     "Analysis saved": "분석을 저장했습니다",
     "Analyze other data": "다른 데이터로 분석",
+    "Baseline from past data": "과거 데이터로 기준값",
+    "Past data": "과거 데이터",
+    "Choose a CSV from before the experiment: one row per randomized unit with its id and "
+    "the primary metric's columns. The code computes the baseline and its standard "
+    "deviation; the file stays on this computer and the AI never sees it.": (
+        "실험 전 기간의 CSV를 고르세요. 배정 단위 하나당 한 행이고 id 열과 Primary 지표의 열이 "
+        "있어야 합니다. 기준값과 표준편차는 코드가 계산하고, 파일은 이 컴퓨터 밖으로 나가지 "
+        "않으며 AI는 보지 않습니다."
+    ),
+    "Compute the baseline": "기준값 계산",
+    "Computing the baseline...": "기준값을 계산하는 중...",
+    "Recorded in the design": "설계에 기록했습니다",
+    "A design conversation is running for this experiment; stop it first.": (
+        "이 실험의 설계 대화가 진행 중입니다. 먼저 멈추세요."
+    ),
     # Assumed baseline rate (D-49) and how it compares with the data (D-50)
     "**Baseline rate assumed in the design:** {assumed} (the user's assumption). The "
     "control group's observed rate is {observed}.": (

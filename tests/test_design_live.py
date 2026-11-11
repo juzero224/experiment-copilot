@@ -162,3 +162,33 @@ def assert_sources_recorded(design):
     assert design.assignment_source
     assert all(m.data_source for m in design.metrics if m.type == "binary")
     assert not {"D020", "D021"} & {issue.code for issue in design.validation}
+
+
+REVENUE_REQUEST = "상품 상세 페이지의 추천 위젯을 바꾸면 방문자당 매출이 오를까?"
+REVENUE_ANSWERS = [
+    "추천 위젯 알고리즘을 새 것으로 바꿀지 정하려고 해. 대조군은 지금 위젯 그대로야.",
+    "상품 상세 페이지에 처음 들어올 때 방문자별로 반반 무작위로 나눠. 배정 결과는 실험 "
+    "배정 테이블에 남아.",
+    "방문자별로 배정 후 7일 동안의 구매 금액 합계를 보면 돼. 주문 테이블에 남고 방문자별로 "
+    "숫자로 뽑을 수 있어. 반품 요청은 늘면 안 돼. 반품 요청은 CS 시스템에 방문자별 0/1로 남아.",
+    "방문자당 7일 매출은 평균 5만 원이고 표준편차는 10만 원 정도야. 상세 페이지에 새로 "
+    "들어오는 방문자는 하루 3,000명쯤이고, 상대 10% 개선을 감지하고 싶어.",
+    "실험하는 동안 상세 페이지의 다른 변경은 배포하지 않을게.",
+    *["응, 좋아. 그대로 진행해줘."] * 6,
+]
+
+
+def test_a_revenue_primary_is_continuous_with_the_stated_mean_and_sd():
+    """D-56: a number per unit becomes a continuous primary with its sample size."""
+    result, said = converse(REVENUE_REQUEST, REVENUE_ANSWERS)
+
+    assert result.ended == "confirmed"
+    design = result.spec
+    primary = next(m for m in design.metrics if m.role == "primary")
+    print({m.name: m.type for m in design.metrics})
+    assert primary.type == "continuous"
+    inputs = design.inputs
+    assert (inputs.baseline_mean.value, inputs.baseline_sd.value) == (50000, 100000)
+    assert inputs.baseline_mean.source == "user"
+    assert design.plan.n_control == 6280
+    assert any(m.role == "guardrail" for m in design.metrics)

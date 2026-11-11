@@ -13,6 +13,12 @@ from experiment_copilot.agent.client import Reply, ToolCall
 _ids = count(1)
 
 
+def unsourced(metrics: list[dict]) -> list[dict]:
+    """Metrics as a model writes them before the user has said where the data is
+    recorded: without data_source (the tools refuse an unsaid one, D-59)."""
+    return [{k: v for k, v in m.items() if k != "data_source"} for m in metrics]
+
+
 def text(content: str) -> Reply:
     """A reply that only says something to the user."""
     return Reply(text=content)

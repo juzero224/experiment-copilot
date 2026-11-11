@@ -320,3 +320,66 @@ def test_copy_names_keep_only_safe_characters(name, stem):
     sha256 = storage.sha256(b"a")
     assert cli_ui_analysis.copy_name(name, sha256) == f"{stem}-{sha256[:8]}.csv"
     assert cli_ui_analysis.COPY.fullmatch(cli_ui_analysis.copy_name(name, sha256))
+
+
+# --- baseline from past data (D-57) ----------------------------------------------------
+
+
+def send_past(base, raw, name="past.csv", **options):
+    query = urllib.parse.urlencode({"name": name} | options)
+    headers = {"Content-Type": "application/octet-stream"}
+    return request(f"{base}/api/experiments/{NAME}/baseline?{query}", raw=raw, headers=headers)
+
+
+def test_a_draft_takes_its_baseline_from_past_data(tmp_path, spec_data):
+    from test_past_data import numeric_draft, past_csv
+
+    server, base, folder = start_server(tmp_path, numeric_draft(spec_data))
+    raw = past_csv(tmp_path / "past.csv").read_bytes()
+    try:
+        shown = request(f"{base}/api/experiments/{NAME}")[1]
+        status, data = send_past(base, raw)
+        after = request(f"{base}/api/experiments/{NAME}")[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert shown["baseline"] is True and shown["analyzable"] is False
+    assert status == 200, data
+    assert [item["label"] for item in data["values"]] == [
+        "Baseline mean (or ratio)",
+        "Standard deviation per unit",
+        "Skewness of the values",
+    ]
+    assert data["lines"][0] == "From 2,000 units of past-" + data["lines"][0].split("past-")[1]
+    saved = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    assert saved["inputs"]["baseline_mean"]["source"] == "data"
+    copy = folder / "data" / f"past-{storage.sha256(raw)[:8]}.csv"
+    assert copy.read_bytes() == raw and saved["baseline_data"]["path"] == str(copy)
+    assert "Baseline mean (or ratio)" in after["design_html"]
+
+
+def test_baseline_is_refused_for_confirmed_designs_and_bad_data(tmp_path, spec_data, screen):
+    base, folder, _ = screen  # a confirmed design
+    from test_past_data import past_csv
+
+    confirmed = send_past(base, past_csv(tmp_path / "past.csv").read_bytes())
+    bad = send_past(base, b"user_id,signup\nu1,1\n")
+
+    assert confirmed[0] == 409 and "is confirmed" in confirmed[1]["error"]
+    assert bad[0] == 409  # still the confirmed design: nothing is read
+    assert not (folder / "data").exists()
+
+
+def test_bad_past_data_keeps_nothing(tmp_path, spec_data):
+    from test_past_data import numeric_draft
+
+    server, base, folder = start_server(tmp_path, numeric_draft(spec_data))
+    try:
+        status, data = send_past(base, b"user_id,revenue\nu1,1\n")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert status == 422 and "Only 1 rows" in data["error"]
+    assert sorted(p.name for p in folder.iterdir()) == ["spec.json"]

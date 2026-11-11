@@ -15,7 +15,18 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import BinaryIO
 
-from experiment_copilot import analysis, cli, cli_analyze, config, markdown_html, storage, text
+from experiment_copilot import (
+    analysis,
+    cli,
+    cli_analyze,
+    cli_baseline,
+    config,
+    design_report,
+    markdown_html,
+    report,
+    storage,
+    text,
+)
 from experiment_copilot.cli_ui_design import ApiError
 from experiment_copilot.models import ExperimentSpec
 
@@ -61,27 +72,12 @@ def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], b
     lang = _require_confirmed(spec_path, spec)
     t = text.translator(lang)
     user_col, variant_col, encoding = _columns(options)
-    try:
-        partial, sha256 = storage.save_chunks(spec_path.parent, body.chunks())
-    except OSError as error:
-        raise _save_failed(spec_path.parent, error, lang) from None
-    try:
-        if body.left:
-            raise ApiError(HTTPStatus.BAD_REQUEST, "The file did not arrive in full.")
-        path = spec_path.parent / DATA_FOLDER / copy_name(options.get("name", ""), sha256)
-        try:
-            loaded = data.parse_csv(partial.read_bytes(), path, encoding, user_col, lang)
-        except data.DataError as error:
-            raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
-        try:
-            path.parent.mkdir(exist_ok=True)
-            partial.replace(path)
-        except OSError as error:
-            raise _save_failed(path.parent, error, lang) from None
-    finally:
-        partial.unlink(missing_ok=True)
+
+    def read(raw: bytes, path: Path):
+        return data.parse_csv(raw, path, encoding, user_col, lang)
+
+    path, loaded = _keep_copy(spec_path, options, body, lang, read)
     quality = data.check_quality(loaded, spec, user_col, variant_col)
-    aggregated = loaded.info.format == "aggregated"
     return {
         "file": path.name,
         "format": loaded.info.format,
@@ -91,11 +87,62 @@ def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], b
         "questions": (
             [
                 {"code": code, "text": question}
-                for code, question in cli_analyze.questions(spec, lang, aggregated)
+                for code, question in cli_analyze.questions(spec, lang, quality)
             ]
             if quality.passed
             else []
         ),
+    }
+
+
+def baseline(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], body: Body) -> dict:
+    """A draft's baseline from past data sent by the screen (D-57), as `expcopilot
+    baseline` computes it. The file's copy is kept in data/ so the recorded path exists;
+    nothing is kept or recorded when the data has problems."""
+    from experiment_copilot import data, past_data  # pandas loads only when data arrives
+
+    lang = text.language(spec.request)
+    t = text.translator(lang)
+    if spec.status == "designed":
+        raise ApiError(
+            HTTPStatus.CONFLICT,
+            t(
+                "{path} is confirmed; its inputs are not changed. Start a new design to use "
+                "other numbers.",
+                path=spec_path,
+            ),
+        )
+    user_col, _, encoding = _columns(options)
+
+    def read(raw: bytes, path: Path):
+        loaded = data.parse_csv(raw, path, encoding, user_col, lang, "user")
+        return loaded, past_data.summarize(loaded, spec, user_col)
+
+    _, (loaded, summary) = _keep_copy(spec_path, options, body, lang, read)
+    updated, replaced = past_data.record(spec, summary, loaded.info, datetime.now(UTC))
+    try:
+        storage.save_spec(updated, spec_path)
+        storage.save_text(spec_path.with_name("design.md"), design_report.render_design(updated))
+    except OSError as error:
+        raise _save_failed(spec_path.parent, error, lang) from None
+    lines = [
+        t(
+            "From {rows} units of {file}, for the primary metric `{metric}`.",
+            rows=report.count(summary.rows),
+            file=Path(loaded.info.path).name,
+            metric=summary.metric.name,
+        )
+    ]
+    if replaced:
+        names = ", ".join(t(cli_baseline.LABELS[name]) for name in replaced)
+        lines.append(t("Replaced the earlier values of: {names}.", names=names))
+    lines += [f"{i.code} {i.message}" for i in updated.validation if i.code == "D023"]
+    return {
+        "values": [
+            {"label": t(cli_baseline.LABELS[name]), "value": cli_baseline.shown(name, value)}
+            for name, value in summary.values.items()
+        ],
+        "lines": [t("Warning: {warning}", warning=w) for w in loaded.warnings] + lines,
     }
 
 
@@ -153,6 +200,34 @@ def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) ->
         "notes": notes,
         "report_html": markdown_html.render(report_md),
     }
+
+
+def _keep_copy(spec_path: Path, options: Mapping[str, str], body: Body, lang: str, read):
+    """Write the sent bytes to a hidden file, read them with `read(raw, final_path)`, and
+    keep them as data/<name>-<sha256[:8]>.csv only if that works (D-52, D-54). Returns the
+    copy's path and what `read` gave; a data.DataError becomes a 422 with nothing kept."""
+    from experiment_copilot import data
+
+    try:
+        partial, sha256 = storage.save_chunks(spec_path.parent, body.chunks())
+    except OSError as error:
+        raise _save_failed(spec_path.parent, error, lang) from None
+    try:
+        if body.left:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "The file did not arrive in full.")
+        path = spec_path.parent / DATA_FOLDER / copy_name(options.get("name", ""), sha256)
+        try:
+            result = read(partial.read_bytes(), path)
+        except data.DataError as error:
+            raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
+        try:
+            path.parent.mkdir(exist_ok=True)
+            partial.replace(path)
+        except OSError as error:
+            raise _save_failed(path.parent, error, lang) from None
+    finally:
+        partial.unlink(missing_ok=True)
+    return path, result
 
 
 def _require_confirmed(spec_path: Path, spec: ExperimentSpec) -> str:

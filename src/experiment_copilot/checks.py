@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 from experiment_copilot import config, text
-from experiment_copilot.models import Check
+from experiment_copilot.models import Check, ExperimentSpec
 
 if TYPE_CHECKING:  # data loads pandas, which every CLI command would otherwise pay for
     from experiment_copilot import data
@@ -59,13 +59,48 @@ TOTALS_CHECKS = {
     "above its group's users.",
     "Q07": "Every group has a row with more than 0 users.",
 }
+# Q04 when the design has continuous or ratio metrics (D-56, D-58).
+NUMERIC_CHECKS = {
+    False: "Metric values are 0/1 (or true/false) for 0/1 metrics and numbers for the others; "
+    "ratio denominators are not negative and do not add up to 0 in a group.",
+    True: "Users and 0/1 metric counts are whole numbers of 0 or more with no count above its "
+    "group's users, and means, standard deviations and skewness are numbers (a standard "
+    "deviation is not negative).",
+}
 
 
-def data_checks(lang: str = "en", aggregated: bool = False) -> list[tuple[str, str]]:
-    """(a) The data checks as shown to the user, for one row per unit or for totals."""
+def has_numeric_metrics(spec: ExperimentSpec) -> bool:
+    """Whether the design has continuous or ratio metrics, whose checks read differently."""
+    return any(m.type in ("continuous", "ratio") for m in spec.metrics)
+
+
+def data_checks(
+    lang: str = "en", aggregated: bool = False, numeric: bool = False
+) -> list[tuple[str, str]]:
+    """(a) The data checks as shown to the user, for one row per unit or for totals, and
+    for 0/1 metrics only or with continuous and ratio metrics too."""
     threshold = f"{config.SRM_P_THRESHOLD:g}"
     wording = {**dict(DATA_CHECKS), **(TOTALS_CHECKS if aggregated else {})}
+    if numeric:
+        wording["Q04"] = NUMERIC_CHECKS[aggregated]
     return [(code, text.tr(lang, wording[code], threshold=threshold)) for code, _ in DATA_CHECKS]
+
+
+def skew_question(metrics: list[str], lang: str = "en") -> tuple[str, str]:
+    """(b) U06, asked when totals came without a skewness column for a continuous metric:
+    whether a few extreme values could decide the mean (§6.5.3, D-58)."""
+    return (
+        "U06",
+        text.tr(
+            lang,
+            "For {metrics}: before totaling, did you check in the source data that each group "
+            "has at least {factor} × the values' skewness squared units (and at least "
+            "{minimum}), so a few extreme values do not decide the mean?",
+            metrics=", ".join(metrics),
+            factor=config.SKEW_SAMPLE_FACTOR,
+            minimum=config.MIN_UNITS_FOR_MEAN,
+        ),
+    )
 
 
 def totals_question(unit: str = "user", lang: str = "en") -> tuple[str, str]:
@@ -82,10 +117,14 @@ def totals_question(unit: str = "user", lang: str = "en") -> tuple[str, str]:
 
 
 def user_questions(
-    recommended_days: int | None, unit: str = "user", lang: str = "en", aggregated: bool = False
+    recommended_days: int | None,
+    unit: str = "user",
+    lang: str = "en",
+    aggregated: bool = False,
+    skew_unknown: tuple[str, ...] = (),
 ) -> list[tuple[str, str]]:
     """(b) Questions asked at analysis time; "yes" means the condition was kept. U05 is
-    added for an aggregated CSV.
+    added for an aggregated CSV, and U06 for its continuous metrics without skewness.
 
     unit is the randomization unit as written in text (text.unit_name).
     """
@@ -119,6 +158,7 @@ def user_questions(
             ),
         ),
         *([totals_question(unit, lang)] if aggregated else []),
+        *([skew_question(list(skew_unknown), lang)] if skew_unknown else []),
     ]
 
 

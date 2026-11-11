@@ -6,7 +6,7 @@ so a hand-edited spec with a stale plan is still judged correctly. The rules are
 validation.py. Messages are written in the request's language (D-41).
 """
 
-from experiment_copilot import __version__, report, stats, text, validation
+from experiment_copilot import __version__, report, stats, stats_means, text, validation
 from experiment_copilot.models import (
     VOLUME_FIELDS,
     DesignInputs,
@@ -17,11 +17,11 @@ from experiment_copilot.models import (
 )
 
 
-def missing_inputs(inputs: DesignInputs) -> list[str]:
-    """Inputs the plan still needs; any one of the volume fields will do (D-43)."""
-    missing = [
-        name for name in ("baseline_rate", "mde", "mde_type") if getattr(inputs, name) is None
-    ]
+def missing_inputs(inputs: DesignInputs, primary: Metric | None = None) -> list[str]:
+    """Inputs the plan still needs; any one of the volume fields will do (D-43). A
+    continuous or ratio primary needs a baseline mean and standard deviation (D-56)."""
+    needed = (*validation.baseline_fields(primary), "mde", "mde_type")
+    missing = [name for name in needed if getattr(inputs, name) is None]
     if all(getattr(inputs, name) is None for name in VOLUME_FIELDS):
         missing.append("daily_eligible_users")
     return missing
@@ -33,7 +33,7 @@ def recompute(spec: ExperimentSpec) -> ExperimentSpec:
 
 
 def validate_design(spec: ExperimentSpec) -> list[ValidationIssue]:
-    """Deterministic design checks D001-D019 (§7)."""
+    """Deterministic design checks D001-D023 (§7)."""
     lang = text.language(spec.request)
     t = text.translator(lang)
     issues = [
@@ -41,7 +41,9 @@ def validate_design(spec: ExperimentSpec) -> list[ValidationIssue]:
         *validation.metric_issues(spec, t),
         *validation.input_issues(spec, primary_metric(spec), t),
     ]
-    issues += validation.plan_issues(_plan(spec), t)
+    plan = _plan(spec)
+    issues += validation.plan_issues(plan, t)
+    issues += validation.approximation_issues(spec, plan, t)
     return issues + validation.context_issues(spec, lang)
 
 
@@ -54,12 +56,11 @@ def primary_metric(spec: ExperimentSpec) -> Metric | None:
 def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
     """Sample size plan, or None while inputs are missing or invalid (D002-D005)."""
     primary = primary_metric(spec)
-    if primary is None or primary.type != "binary" or _input_issues_block_plan(spec):
+    if primary is None or primary.type == "unsupported" or _input_issues_block_plan(spec):
         return None
 
     inputs = spec.inputs
-    size = stats.sample_size(
-        inputs.baseline_rate.value,
+    common = (
         inputs.mde.value,
         inputs.mde_type.value,
         primary.desired_direction,
@@ -67,6 +68,13 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
         inputs.power.value,
         inputs.treatment_share.value,
     )
+    binary = primary.type == "binary"
+    if binary:
+        size = stats.sample_size(inputs.baseline_rate.value, *common)
+    else:  # continuous or ratio (§6.2.1, D-56)
+        size = stats_means.mean_sample_size(
+            inputs.baseline_mean.value, inputs.baseline_sd.value, *common
+        )
     days = None
     daily = inputs.daily_eligible()
     if daily is not None:
@@ -101,7 +109,12 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
             days=days.recommended_days,
             wait=wait,
         )
-    assumptions = [t(a) for a in stats.SAMPLE_SIZE_ASSUMPTIONS]
+    assumptions = [
+        t(a)
+        for a in (
+            stats.SAMPLE_SIZE_ASSUMPTIONS if binary else stats_means.MEAN_SAMPLE_SIZE_ASSUMPTIONS
+        )
+    ]
     if days is not None:
         assumptions.append(t(stats.DURATION_ASSUMPTION))
 

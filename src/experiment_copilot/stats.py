@@ -69,14 +69,14 @@ def sample_size(
     Assumes independent users, the normal approximation, a fixed sample, and unpooled
     variance (the same variance the analysis test uses, §6.5).
     """
-    _require_open_unit("p_control", p_control)
+    require_open_unit("p_control", p_control)
     if mde <= 0:
         raise ValueError(f"mde must be positive, got {mde}")
-    _require_open_unit("alpha", alpha)
-    _require_open_unit("power", power)
-    _require_open_unit("treatment_share", treatment_share)
+    require_open_unit("alpha", alpha)
+    require_open_unit("power", power)
+    require_open_unit("treatment_share", treatment_share)
     p_treatment = target_rate(p_control, mde, mde_type, direction)
-    _require_open_unit("target rate p_treatment", p_treatment)
+    require_open_unit("target rate p_treatment", p_treatment)
 
     k = treatment_share / (1 - treatment_share)
     z = norm.ppf(1 - alpha / 2) + norm.ppf(power)
@@ -132,10 +132,10 @@ def mde_tradeoff(
     outside (0, 1) are left out.
     """
     # Checked up front so a bad input raises instead of silently filtering every row.
-    _require_open_unit("p_control", p_control)
-    _require_open_unit("alpha", alpha)
-    _require_open_unit("power", power)
-    _require_open_unit("treatment_share", treatment_share)
+    require_open_unit("p_control", p_control)
+    require_open_unit("alpha", alpha)
+    require_open_unit("power", power)
+    require_open_unit("treatment_share", treatment_share)
 
     options = []
     for relative_mde in config.MDE_GRID_RELATIVE:
@@ -178,10 +178,10 @@ def min_detectable_rate(
     p_c always lies between the two roots: the larger is the increase, the smaller the
     decrease. None when that root is outside (0, 1): no effect is detectable.
     """
-    _require_open_unit("p_control", p_control)
-    _require_open_unit("alpha", alpha)
-    _require_open_unit("power", power)
-    _require_open_unit("treatment_share", treatment_share)
+    require_open_unit("p_control", p_control)
+    require_open_unit("alpha", alpha)
+    require_open_unit("power", power)
+    require_open_unit("treatment_share", treatment_share)
     if n_control < 0 or n_treatment < 0:
         raise ValueError(f"group sizes must not be negative, got {n_control}, {n_treatment}")
 
@@ -216,20 +216,7 @@ def feasibility(
     if not 0 < traffic_fraction <= 1:
         raise ValueError(f"traffic_fraction must be in (0, 1], got {traffic_fraction}")
 
-    horizons = []
-    for days in config.HORIZON_GRID_DAYS:
-        n_total = math.floor(round(daily_eligible * traffic_fraction * days, 9))
-        n_treatment = math.floor(round(n_total * treatment_share, 9))
-        horizons.append(
-            FeasibilityHorizon(days=days, n_control=n_total - n_treatment, n_treatment=n_treatment)
-        )
-    minimum = config.FEASIBILITY_MIN_UNITS_PER_GROUP
-    start = next(
-        (i for i, h in enumerate(horizons) if min(h.n_control, h.n_treatment) >= minimum),
-        len(horizons),
-    )
-    horizons = horizons[min(start, len(horizons) - 3) :][:3]
-
+    horizons = feasibility_horizons(daily_eligible, traffic_fraction, treatment_share)
     rows = []
     for p_control in p_controls:
         rates = [
@@ -244,6 +231,27 @@ def feasibility(
         ]
         rows.append(FeasibilityRow(p_control=p_control, p_treatment=rates, rough=rough))
     return Feasibility(horizons=horizons, rows=rows)
+
+
+def feasibility_horizons(
+    daily_eligible: float, traffic_fraction: float, treatment_share: float
+) -> list[FeasibilityHorizon]:
+    """The three horizons a feasibility table shows (D-44): the shortest one in
+    HORIZON_GRID_DAYS that gives each group FEASIBILITY_MIN_UNITS_PER_GROUP units and the
+    next two, or the last three when fewer remain or none gets there."""
+    horizons = []
+    for days in config.HORIZON_GRID_DAYS:
+        n_total = math.floor(round(daily_eligible * traffic_fraction * days, 9))
+        n_treatment = math.floor(round(n_total * treatment_share, 9))
+        horizons.append(
+            FeasibilityHorizon(days=days, n_control=n_total - n_treatment, n_treatment=n_treatment)
+        )
+    minimum = config.FEASIBILITY_MIN_UNITS_PER_GROUP
+    start = next(
+        (i for i, h in enumerate(horizons) if min(h.n_control, h.n_treatment) >= minimum),
+        len(horizons),
+    )
+    return horizons[min(start, len(horizons) - 3) :][:3]
 
 
 def _below_cell_count(p_control: float, p_treatment: float, h: FeasibilityHorizon) -> bool:
@@ -291,7 +299,7 @@ def compare_proportions(
     not_testable; no other test is substituted (D-27). Assumes independent users and a
     fixed sample analyzed once.
     """
-    _require_open_unit("alpha", alpha)
+    require_open_unit("alpha", alpha)
     for group in (control, treatment):
         _require_counts(group.users, group.conversions)
     p_c = control.conversions / control.users
@@ -317,9 +325,9 @@ def compare_proportions(
         z=z,
         p_value=p_value,
         alpha=alpha,
-        outcome=_outcome(p_value, alpha, diff, desired_direction),
+        outcome=outcome(p_value, alpha, diff, desired_direction),
         worst_case_degradation=(
-            _worst_case_degradation(ci, desired_direction)
+            worst_case_degradation(ci, desired_direction)
             if role == "guardrail" and p_value is not None
             else None
         ),
@@ -337,7 +345,7 @@ def srm_check(observed: dict[str, int], expected_share: dict[str, float]) -> SRM
     if any(users < 0 for users in observed.values()) or sum(observed.values()) == 0:
         raise ValueError(f"user counts must be non-negative and not all 0, got {observed}")
     for key, share in expected_share.items():
-        _require_open_unit(f"expected share of {key}", share)
+        require_open_unit(f"expected share of {key}", share)
     if not math.isclose(sum(expected_share.values()), 1):
         raise ValueError(f"expected shares must add up to 1, got {expected_share}")
 
@@ -357,12 +365,13 @@ def srm_check(observed: dict[str, int], expected_share: dict[str, float]) -> SRM
     )
 
 
-def _outcome(
+def outcome(
     p_value: float | None,
     alpha: float,
     diff: float,
     direction: Literal["increase", "decrease"],
 ) -> Literal["improvement", "degradation", "not_significant", "not_testable"]:
+    """§6.7.1: not testable without a p-value, else significance and the desired direction."""
     if p_value is None:
         return "not_testable"
     if p_value >= alpha:
@@ -388,7 +397,7 @@ def _relative_ci(
     return (math.exp(log_ratio - z_crit * se_log) - 1, math.exp(log_ratio + z_crit * se_log) - 1)
 
 
-def _worst_case_degradation(
+def worst_case_degradation(
     ci: tuple[float, float], direction: Literal["increase", "decrease"]
 ) -> float | None:
     """The interval end on the harmful side, if the interval reaches past 0 (§6.5)."""
@@ -398,7 +407,8 @@ def _worst_case_degradation(
     return high if high > 0 else None
 
 
-def _require_open_unit(name: str, value: float) -> None:
+def require_open_unit(name: str, value: float) -> None:
+    """ValueError unless 0 < value < 1 (probabilities, α, power, the treatment share)."""
     if not 0 < value < 1:
         raise ValueError(f"{name} must be in (0, 1), got {value}")
 

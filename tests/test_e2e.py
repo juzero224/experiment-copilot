@@ -10,7 +10,7 @@ import json
 import re
 
 from csvdata import SCENARIO_B, results_csv
-from fakes import FakeLLMClient, call, calls, text
+from fakes import FakeLLMClient, call, calls, text, unsourced
 from typer.testing import CliRunner
 
 from experiment_copilot import cli
@@ -21,7 +21,11 @@ from experiment_copilot.text import tr
 runner = CliRunner()
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 REQUEST = "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?"
-NUMBERS = "지금 가입 전환율은 10% 정도고, 하루 2,000명쯤이야. 상대 10% 개선을 보고 싶어."
+NUMBERS = (
+    "지금 가입 전환율은 10% 정도고, 하루 2,000명쯤이야. 상대 10% 개선을 보고 싶어. "
+    "배정은 제품 DB의 실험 배정 테이블에 남고, 가입은 signup_completed 이벤트, 오류는 "
+    "signup_error 이벤트로 기록돼."
+)
 
 
 def invoke(*args, input=None):
@@ -41,20 +45,33 @@ def design_replies(spec_data):
                     "hypothesis": spec_data["hypothesis"],
                     "variants": spec_data["variants"],
                     "measurement_window": spec_data["measurement_window"],
-                    "assignment_source": spec_data["assignment_source"],
                 },
             ),
-            ("set_metrics", {"metrics": spec_data["metrics"]}),
+            ("set_metrics", {"metrics": unsourced(spec_data["metrics"])}),
         ),
-        text("현재 전환율, 하루 신규 방문자 수, 개선 폭을 알려 주세요."),
-        call(
-            "record_inputs",
-            items=[
-                {"field": "baseline_rate", "value": 0.10, "evidence": "가입 전환율은 10% 정도고"},
-                {"field": "daily_eligible_users", "value": 2000, "evidence": "하루 2,000명쯤이야"},
-                {"field": "mde", "value": 0.10, "evidence": "상대 10% 개선"},
-                {"field": "mde_type", "value": "relative", "evidence": "상대 10% 개선"},
-            ],
+        text("현재 전환율, 하루 신규 방문자 수, 개선 폭과 데이터가 기록되는 곳을 알려 주세요."),
+        calls(
+            (
+                "record_inputs",
+                {
+                    "items": [
+                        {
+                            "field": "baseline_rate",
+                            "value": 0.10,
+                            "evidence": "가입 전환율은 10% 정도고",
+                        },
+                        {
+                            "field": "daily_eligible_users",
+                            "value": 2000,
+                            "evidence": "하루 2,000명쯤이야",
+                        },
+                        {"field": "mde", "value": 0.10, "evidence": "상대 10% 개선"},
+                        {"field": "mde_type", "value": "relative", "evidence": "상대 10% 개선"},
+                    ]
+                },
+            ),
+            ("update_experiment", {"assignment_source": spec_data["assignment_source"]}),
+            ("set_metrics", {"metrics": spec_data["metrics"]}),
         ),
         call("finalize_design"),
     ]

@@ -33,17 +33,24 @@ def plan_numbers(spec: ExperimentSpec) -> tuple | None:
     )
 
 
+def kind(spec: ExperimentSpec) -> str:
+    """The primary metric's type, which decides how values are written (D-56)."""
+    primary = next((m for m in spec.metrics if m.role == "primary"), None)
+    return primary.type if primary is not None and primary.type != "unsupported" else "binary"
+
+
 def plan_table(spec: ExperimentSpec) -> Shown:
     lang = text.language(spec.request)
     t = text.translator(lang)
-    plan, unit = spec.plan, spec.randomization_unit
+    plan, unit, metric = spec.plan, spec.randomization_unit, kind(spec)
     missing = t("not estimated (new eligible units missing)")
     target = (
-        f"{report.rate(plan.p_treatment)} ({report.points(plan.absolute_effect, lang)}, "
+        f"{report.metric_value(plan.p_treatment, metric)} "
+        f"({report.metric_change(plan.absolute_effect, metric, lang)}, "
         f"{report.relative(plan.relative_effect)})"
     )
     rows = (
-        (t("Target rate"), target),
+        (t("Target rate") if metric == "binary" else t("Target value"), target),
         (t("Control group"), report.amount(plan.n_control, unit, lang)),
         (t("Treatment group"), report.amount(plan.n_treatment, unit, lang)),
         (t("Total"), report.amount(plan.n_total, unit, lang)),
@@ -69,9 +76,10 @@ def plan_table(spec: ExperimentSpec) -> Shown:
 def tradeoff_table(spec: ExperimentSpec, options: list[MdeOption]) -> Shown:
     lang = text.language(spec.request)
     t = text.translator(lang)
+    metric = kind(spec)
     columns = (
         t("Relative MDE"),
-        t("Target rate"),
+        t("Target rate") if metric == "binary" else t("Target value"),
         t("Control"),
         t("Treatment"),
         t("Required days"),
@@ -81,7 +89,7 @@ def tradeoff_table(spec: ExperimentSpec, options: list[MdeOption]) -> Shown:
     rows = tuple(
         (
             report.relative(o.sample_size.relative_effect),
-            report.rate(o.sample_size.p_treatment),
+            report.metric_value(o.sample_size.p_treatment, metric),
             report.count(o.sample_size.n_control),
             report.count(o.sample_size.n_treatment),
             report.count(o.duration.required_days) if o.duration else "-",
@@ -98,8 +106,9 @@ def tradeoff_table(spec: ExperimentSpec, options: list[MdeOption]) -> Shown:
 def feasibility_table(spec: ExperimentSpec, result: Feasibility) -> Shown:
     lang = text.language(spec.request)
     t = text.translator(lang)
-    inputs = spec.inputs
-    columns = (t("Baseline rate"), *(period_name(h.days, lang) for h in result.horizons))
+    inputs, metric = spec.inputs, kind(spec)
+    first = t("Baseline rate") if metric == "binary" else t("Baseline mean (or ratio)")
+    columns = (first, *(period_name(h.days, lang) for h in result.horizons))
     sizes = (
         t("Control / treatment"),
         *(f"{report.count(h.n_control)} / {report.count(h.n_treatment)}" for h in result.horizons),
@@ -111,9 +120,10 @@ def feasibility_table(spec: ExperimentSpec, result: Feasibility) -> Shown:
             if rate is None:
                 cells.append(t("not detectable"))
             else:
-                change = report.points(rate - row.p_control, lang)
-                cells.append(f"{report.rate(rate)} ({change}){' *' if rough else ''}")
-        rows.append((report.rate(row.p_control), *cells))
+                change = report.metric_change(rate - row.p_control, metric, lang)
+                value = report.metric_value(rate, metric)
+                cells.append(f"{value} ({change}){' *' if rough else ''}")
+        rows.append((report.metric_value(row.p_control, metric), *cells))
     notes = [
         t(
             "Each cell is the closest rate the groups gathered in that period could tell apart "
@@ -123,7 +133,7 @@ def feasibility_table(spec: ExperimentSpec, result: Feasibility) -> Shown:
             power=report.rate(inputs.power.value),
         )
     ]
-    if inputs.baseline_rate is None:
+    if metric == "binary" and inputs.baseline_rate is None:
         notes.append(t("The baseline rate is not known yet, so several are shown."))
     if any(rough for row in result.rows for rough in row.rough):
         notes.append(t("* So few units that the normal approximation may not hold: rough."))

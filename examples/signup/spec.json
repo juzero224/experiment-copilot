@@ -40,6 +40,7 @@
       "definition": "Share of visitors who complete signup",
       "desired_direction": "increase",
       "column": null,
+      "denominator_column": null,
       "data_source": "The signup_completed event in the product analytics log",
       "note": null
     },
@@ -50,6 +51,7 @@
       "definition": "Share of visitors who hit an error during signup",
       "desired_direction": "decrease",
       "column": null,
+      "denominator_column": null,
       "data_source": "The signup_error event in the product analytics log",
       "note": null
     }
@@ -62,6 +64,9 @@
       "source": "user",
       "evidence": "about 10% sign up now"
     },
+    "baseline_mean": null,
+    "baseline_sd": null,
+    "baseline_skewness": null,
     "mde": {
       "value": 0.2,
       "source": "user",
@@ -100,6 +105,7 @@
       "evidence": null
     }
   },
+  "baseline_data": null,
   "plan": {
     "method": "two-sided two-proportion z-test, unpooled variance",
     "p_control": 0.1,

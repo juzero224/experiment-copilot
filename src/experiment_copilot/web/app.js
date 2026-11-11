@@ -52,20 +52,22 @@ function showView(view) {
   $("start").hidden = view !== "start";
   $("chat").hidden = view !== "chat";
   $("document").hidden = !DOCUMENTS.includes(view);
-  $("analysis").hidden = view !== "analysis";
+  $("analysis").hidden = view !== "analysis" && view !== "baseline";
   $("topbar").hidden = view === "start";
   $("composer-wrap").hidden = !(view === "chat" && state.waiting === "message");
   $("show-chat").hidden = state.conversation === null;
   $("show-design").hidden = state.experimentId === null;
   $("show-record").hidden = state.experimentId === null;
   $("show-analysis").hidden = !state.experiment?.analyzable || running();
+  $("show-baseline").hidden = !state.experiment?.baseline || running();
   $("show-report").hidden = !state.experiment?.report_html;
   $("continue").hidden = state.experimentId === null || running();
-  for (const name of ["chat", "design", "record", "analysis", "report"]) {
+  for (const name of ["chat", "design", "record", "analysis", "baseline", "report"]) {
     $(`show-${name}`).classList.toggle("active", view === name);
   }
   if (DOCUMENTS.includes(view)) showDocument(view);
   if (view === "analysis") showAnalysis(); // analysis.js
+  if (view === "baseline") showBaseline(); // analysis.js
   if (view === "chat" && state.waiting === "message") $("input").focus();
 }
 
@@ -379,6 +381,7 @@ async function init() {
   $("show-design").addEventListener("click", () => showView("design"));
   $("show-record").addEventListener("click", () => showView("record"));
   $("show-analysis").addEventListener("click", () => showView("analysis"));
+  $("show-baseline").addEventListener("click", () => showView("baseline"));
   $("show-report").addEventListener("click", () => showView("report"));
   $("continue").addEventListener("click", async () => {
     try {

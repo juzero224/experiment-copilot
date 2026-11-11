@@ -37,6 +37,8 @@ FOREIGN_NOTE = (
 # What /show and a paused design list as still missing (design.missing_inputs).
 MISSING_LABELS = {
     "baseline_rate": "Baseline rate",
+    "baseline_mean": "Baseline mean (or ratio)",
+    "baseline_sd": "Standard deviation per unit",
     "mde": "MDE",
     "mde_type": "MDE type (relative or absolute)",
     "daily_eligible_users": "New eligible units (per day, week or month)",
@@ -237,7 +239,7 @@ def summary(spec: ExperimentSpec) -> str:
     lines = [
         t("{title} ({id}), status: {status}", title=spec.title, id=spec.id, status=t(spec.status))
     ]
-    missing = design.missing_inputs(spec.inputs)
+    missing = design.missing_inputs(spec.inputs, design.primary_metric(spec))
     if missing:
         names = ", ".join(t(MISSING_LABELS[name]) for name in missing)
         lines.append(t("Missing inputs: {names}", names=names))

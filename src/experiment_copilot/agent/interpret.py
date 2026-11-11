@@ -54,7 +54,7 @@ def payload(result: AnalysisResult, spec: ExperimentSpec) -> dict:
         "hypothesis": spec.hypothesis.model_dump() if spec.hypothesis else None,
         "variants": [v.model_dump() for v in spec.variants],
         "randomization_unit": spec.randomization_unit,
-        "metrics": [m.model_dump(exclude={"column"}) for m in spec.metrics],
+        "metrics": [m.model_dump(exclude={"column", "denominator_column"}) for m in spec.metrics],
         "measurement_window": spec.measurement_window,
         "risks": spec.risks,
         "planned": result.planned,

@@ -41,8 +41,13 @@ at least one guardrail that must not get worse: a harm the change could cause th
 primary metric would not show, such as errors, complaints or cancellations; never the \
 opposite of the primary metric. Most guardrails are 0/1 per unit as well (did the unit \
 hit an error, did it ask to cancel): make them binary and ask where that is recorded and \
-whether it can be exported. Only an average or a count per unit (revenue, time, number \
-of tickets) gets type "unsupported" and a note saying it is checked by hand. If the \
+whether it can be exported. A number per unit such as revenue or time is "continuous" \
+(its mean is compared), and something counted over another count per unit such as clicks \
+per session is "ratio" (its numerator column and denominator_column). These can be the \
+primary metric too. Use "unsupported" only for what none of these fits, with a note \
+saying it is checked by hand. Name each metric with a short English snake_case \
+identifier such as revenue_7d (the user's wording goes in definition), and set column \
+only to a column name the user gave for their data. If the \
 assignment or a metric is not recorded anywhere yet, say that the recording must be set \
 up before the experiment starts; if the user does not know, add it to the open \
 questions. assignment_source and data_source hold only what the user said about where \
@@ -53,8 +58,13 @@ measurement_window with update_experiment, and the null and alternative hypothes
 5. Feasibility: how many new units become eligible (enter the experiment) per day, \
 week or month, in plain words such as "how many new accounts become eligible in a \
 month", the current rate of the primary metric, and the smallest effect worth detecting \
-(MDE). Record each with record_inputs, quoting the user's exact words; if an item is \
-rejected, ask again for the number in digits. If the baseline rate is unknown, call \
+(MDE). For a continuous or ratio primary the current level is its mean (or ratio) and its \
+standard deviation per unit: record them only if the user states them; most users do not \
+know the standard deviation, so explain that the program computes both from past data \
+with `expcopilot baseline PAST.csv --spec <spec.json>` (one row per unit from before the \
+experiment; you never see the file), and offer to pause until they have run it. Record \
+each with record_inputs, quoting the user's exact words; if an item is rejected, ask \
+again for the number in digits. If the baseline rate is unknown, call \
 feasibility once the number of new units is recorded and explain what change this volume \
 could detect in each period; if only a large change is detectable even in the longest \
 period, say so plainly and discuss the options (a wider population, looking only for a \

@@ -39,6 +39,14 @@ from experiment_copilot.models import (
 )
 
 SLUG = re.compile(r"^[a-z0-9-]{3,40}$")
+# D-59: metric names are short English snake_case; a CSV column the user did not name has
+# no spaces or symbols.
+METRIC_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+PLAIN_COLUMN = re.compile(r"^\w+$")
+UNSAID_SOURCE = (
+    "Write where the data is recorded only in the user's own words, copied from their "
+    "message. If they have not said it, leave it out and ask them."
+)
 
 
 @dataclass(frozen=True)
@@ -88,12 +96,15 @@ def execute(
 def _state(spec: ExperimentSpec) -> dict:
     """What the LLM needs to know about the recomputed spec."""
     inputs, plan = spec.inputs, spec.plan
+    primary = design.primary_metric(spec)
+    # A 0/1 primary has a target rate; a continuous or ratio one a target value (D-56).
+    target = "target_rate" if primary is None or primary.type == "binary" else "target_value"
     return {
-        "missing_inputs": design.missing_inputs(inputs),
+        "missing_inputs": design.missing_inputs(inputs, primary),
         "plan": None
         if plan is None
         else {
-            "target_rate": plan.p_treatment,
+            target: plan.p_treatment,
             "n_control": plan.n_control,
             "n_treatment": plan.n_treatment,
             "n_total": plan.n_total,
@@ -166,6 +177,11 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
         "assignment_source": [args.assignment_source],
         "risks": args.risks,
     }
+    skip = set()
+    source = args.assignment_source
+    if source is not None and source.strip() and not _said(source, messages):  # D-59
+        rejected.append({"field": "assignment_source", "reason": UNSAID_SOURCE})
+        skip.add("assignment_source")
     for name in (
         "variants",
         "measurement_window",
@@ -175,6 +191,8 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
         "assumptions",
     ):
         value = getattr(args, name)
+        if name in skip:
+            continue
         if value is not None and (name not in checked or numbers_said(name, checked[name])):
             updates[name] = value
             applied.append(name)
@@ -182,13 +200,43 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
 
 
 def _set_metrics(spec: ExperimentSpec, args: SetMetricsArgs, messages) -> ToolOutcome:
+    problems = [problem for m in args.metrics for problem in _metric_problems(m, messages)]
     texts = [
         text for m in args.metrics for text in (m.definition, m.data_source or "", m.note or "")
     ]
     reason = unsaid_reason(texts, messages)
     if reason is not None:
-        return _changed(spec, {}, [], [{"field": "metrics", "reason": reason}])
+        problems.append(reason)
+    if problems:
+        return _changed(spec, {}, [], [{"field": "metrics", "reason": " ".join(problems)}])
     return _changed(spec, {"metrics": args.metrics}, ["metrics"], [])
+
+
+def _metric_problems(metric, messages) -> list[str]:
+    """D-59: an English snake_case name, a data source in the user's words, and CSV columns
+    the user named or plain names without spaces or symbols."""
+    problems = []
+    if not METRIC_NAME.fullmatch(metric.name):
+        problems.append(
+            f"Metric name '{metric.name}': use a short English snake_case name such as "
+            "revenue_7d, and keep the user's wording in definition."
+        )
+    if metric.data_source and not _said(metric.data_source, messages):
+        problems.append(f"Metric '{metric.name}' data_source: {UNSAID_SOURCE}")
+    for field in ("column", "denominator_column"):
+        value = getattr(metric, field)
+        if value and not (PLAIN_COLUMN.fullmatch(value) or _said(value, messages)):
+            problems.append(
+                f"Metric '{metric.name}' {field} '{value}': use the column name the user "
+                "gave, or a name of letters, digits and _ only; leave column out to use "
+                "the metric name."
+            )
+    return problems
+
+
+def _said(text: str, messages) -> bool:
+    """The text is in one of the user's messages, after the evidence normalization."""
+    return any(quotes(message, text) for message in messages)
 
 
 def _record_inputs(spec: ExperimentSpec, args: RecordInputsArgs, messages) -> ToolOutcome:
@@ -270,8 +318,11 @@ _TOOLS = {
     ),
     "set_metrics": _Tool(
         SetMetricsArgs,
-        "Replace the metric list. Exactly one primary metric, binary (0/1 per eligible user). "
-        "Metrics v0.1 cannot analyze get type 'unsupported' and a note.",
+        "Replace the metric list. Exactly one primary metric. Types: binary (0/1 per unit), "
+        "continuous (one number per unit such as revenue; means are compared) or ratio (a "
+        "numerator and a denominator per unit such as clicks and sessions; set "
+        "denominator_column). Metrics that are checked by hand get type 'unsupported' and a "
+        "note.",
         _set_metrics,
     ),
     "record_inputs": _Tool(
@@ -280,6 +331,8 @@ _TOOLS = {
         "item needs the user's exact words as evidence; items without matching evidence are "
         "rejected. Never estimate, and never record an answer to a question you are asking now. "
         "Set assumed=true on baseline_rate when the user chose the value as an assumption. "
+        "A continuous or ratio primary needs baseline_mean and baseline_sd instead of "
+        "baseline_rate. "
         "Record new eligible units in the period the user used (daily_eligible_users, "
         "weekly_eligible_users or monthly_eligible_users); recording one clears the others.",
         _record_inputs,
@@ -287,7 +340,8 @@ _TOOLS = {
     "mde_tradeoff": _Tool(
         NoArgs,
         "Sample size and duration for fixed MDE candidates, for a user who does not know "
-        "the MDE. Needs baseline_rate and a primary metric.",
+        "the MDE. Needs a primary metric and its baseline (baseline_rate, or baseline_mean "
+        "and baseline_sd for a continuous or ratio primary).",
         compute_tools.mde_tradeoff,
     ),
     "feasibility": _Tool(

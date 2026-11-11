@@ -46,3 +46,8 @@ def test_core_modules_do_not_import_the_agent_layer():
 
 def test_stats_uses_only_models_and_config_from_the_project():
     assert project_modules(PACKAGE / "stats.py") <= {"config", "models"}
+
+
+def test_stats_means_uses_only_models_config_and_stats():
+    """Continuous and ratio statistics (D-56) stay as pure as stats.py."""
+    assert project_modules(PACKAGE / "stats_means.py") <= {"config", "models", "stats"}

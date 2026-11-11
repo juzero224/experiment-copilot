@@ -1,0 +1,75 @@
+"""The local screen's own wording (docs/IMPLEMENTATION_PLAN.md §4.5, D-41, D-51), in the
+EXPCOPILOT_LANG language; app.js asks for it. Split from cli_ui.py when it passed 400
+lines (§2.3).
+"""
+
+STRINGS = (
+    "Experiments",
+    "New experiment",
+    "Open on 127.0.0.1 only",
+    "Today",
+    "Yesterday",
+    "Previous 7 days",
+    "Older",
+    "No experiments yet.",
+    "Could not read this spec.",
+    "What would you like to test?",
+    "Describe the change and the effect you expect",
+    "You can start without knowing the numbers",
+    "Will calling studios that have not opened a class ten days after joining the platform raise "
+    "openings?",
+    "Will a new signup button design raise signups?",
+    "Numbers are computed by code. Only the conversation and design text go to OpenAI, "
+    "never your result data.",
+    "Reply to Copilot",
+    "Send",
+    "Stop",
+    "Thinking...",
+    "Conversation",
+    "Design document",
+    "Conversation record",
+    "Continue this design",
+    "On this page",
+    "Nothing recorded yet.",
+    "Confirm this design?",
+    "Show the full confirmation screen",
+    "Confirm",
+    "Suggest changes",
+    "What should change? (optional)",
+    "yes",
+    "no",
+    "don't know",
+    "Analyze results",
+    "Report",
+    "Results data",
+    "Choose the results CSV: one row per randomized unit, or one row per group with totals. "
+    "The design document lists the columns under Results data to collect.",
+    "Choose file",
+    "Column names and encoding",
+    "Id column",
+    "Variant column",
+    "Encoding (blank: UTF-8, then CP949)",
+    "A copy is saved in this experiment's data folder and stays on this computer. Only "
+    "aggregates go to OpenAI, for the AI interpretation.",
+    "Check the data",
+    "Checking the data...",
+    "Data checks passed.",
+    "How the experiment ran",
+    "Your answers are recorded as your statements; the data cannot check them.",
+    "Add the AI interpretation (it cannot change the decision)",
+    "Analyze",
+    "Answer every question to analyze.",
+    "Analyzing... The AI interpretation can take a little while.",
+    "Make the report",
+    "Analysis saved",
+    "Analyze other data",
+    # Baseline from past data, for a draft (D-57)
+    "Baseline from past data",
+    "Past data",
+    "Choose a CSV from before the experiment: one row per randomized unit with its id and "
+    "the primary metric's columns. The code computes the baseline and its standard "
+    "deviation; the file stays on this computer and the AI never sees it.",
+    "Compute the baseline",
+    "Computing the baseline...",
+    "Recorded in the design",
+)

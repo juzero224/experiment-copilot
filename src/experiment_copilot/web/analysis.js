@@ -228,3 +228,105 @@ function runAnalysis() {
     await refreshExperiment(); // the report button appears
   });
 }
+
+// --- baseline from past data, for a draft (D-57) -----------------------------------
+// The server computes the rate, or the mean and standard deviation, and records them in
+// the design; this view only sends the file and shows what was recorded.
+
+let baseline = freshBaseline(null);
+
+function freshBaseline(id) {
+  return { id, file: null, columns: { user_col: "", encoding: "" }, busy: "", error: "", result: null };
+}
+
+function showBaseline() {
+  if (baseline.id !== state.experimentId) baseline = freshBaseline(state.experimentId);
+  const body = $("analysis-body");
+  body.replaceChildren(baselineCard());
+  if (baseline.busy) body.append(element("p", "thinking", baseline.busy));
+  if (baseline.error) body.append(element("p", "error", baseline.error));
+  if (baseline.result) body.append(baselineResult());
+}
+
+function baselineCard() {
+  const card = element("section", "card");
+  card.append(element("p", "card-title", t("Past data")));
+  card.append(element("p", "hint", t("Choose a CSV from before the experiment: one row per randomized unit with its id and the primary metric's columns. The code computes the baseline and its standard deviation; the file stays on this computer and the AI never sees it.")));
+
+  const row = element("div", "file-row");
+  const input = element("input");
+  input.type = "file";
+  input.accept = ".csv,text/csv";
+  input.id = "past-file";
+  input.className = "sr";
+  const choose = element("label", "pill", t("Choose file"));
+  choose.htmlFor = "past-file";
+  const name = element("span", "file-name", baseline.file ? baseline.file.name : "");
+  input.addEventListener("change", () => {
+    baseline = { ...freshBaseline(state.experimentId), file: input.files[0] || null, columns: baseline.columns };
+    showBaseline();
+  });
+  row.append(input, choose, name);
+  card.append(row);
+
+  const details = element("details", "columns");
+  details.append(element("summary", "", t("Column names and encoding")));
+  for (const [key, label, placeholder] of [
+    ["user_col", t("Id column"), "user_id"],
+    ["encoding", t("Encoding (blank: UTF-8, then CP949)"), ""],
+  ]) {
+    const field = element("label", "field");
+    const box = element("input");
+    box.value = baseline.columns[key];
+    box.placeholder = placeholder;
+    box.addEventListener("input", () => {
+      baseline.columns[key] = box.value;
+    });
+    field.append(element("span", "", label), box);
+    details.append(field);
+  }
+  details.open = Object.values(baseline.columns).some(Boolean);
+  card.append(details);
+
+  const compute = element("button", "pill dark", t("Compute the baseline"));
+  compute.type = "button";
+  compute.disabled = !baseline.file || Boolean(baseline.busy);
+  compute.addEventListener("click", computeBaseline);
+  const actions = element("div", "actions");
+  actions.append(compute);
+  card.append(actions);
+  return card;
+}
+
+async function computeBaseline() {
+  baseline.busy = t("Computing the baseline...");
+  baseline.error = "";
+  showBaseline();
+  try {
+    const id = encodeURIComponent(state.experimentId);
+    const query = new URLSearchParams({ name: baseline.file.name, ...baseline.columns });
+    baseline.result = await sendFile(`/api/experiments/${id}/baseline?${query}`, baseline.file);
+    await refreshExperiment(); // the design document now shows the recorded inputs
+  } catch (error) {
+    baseline.error = error.message;
+  } finally {
+    baseline.busy = "";
+    showBaseline();
+  }
+}
+
+function baselineResult() {
+  const card = element("section", "card result");
+  card.append(element("p", "card-title", t("Recorded in the design")));
+  const values = element("ul", "facts");
+  for (const item of baseline.result.values) values.append(element("li", "", `${item.label}: ${item.value}`));
+  card.append(values);
+  for (const line of baseline.result.lines) card.append(element("p", "summary-line", line));
+  const open = element("button", "pill", t("Design document"));
+  open.type = "button";
+  open.addEventListener("click", () => showView("design"));
+  const actions = element("div", "actions");
+  actions.append(open);
+  card.append(actions);
+  return card;
+}

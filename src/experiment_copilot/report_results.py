@@ -17,6 +17,8 @@ from experiment_copilot.models import (
 from experiment_copilot.report import (
     cell,
     count,
+    metric_change,
+    metric_value,
     p_phrase,
     p_value,
     points,
@@ -172,19 +174,24 @@ def _metric_table(metrics: list[MetricResult], lang: str, *, worst_case: bool) -
         relative_cell = "-" if m.rel_lift is None else relative(m.rel_lift)
         if m.rel_ci is not None:
             relative_cell += " (" + _span(relative(m.rel_ci[0]), relative(m.rel_ci[1]), t) + ")"
-        difference = _span(points(m.abs_ci[0], lang), points(m.abs_ci[1], lang), t)
+        low, high = (metric_change(end, m.type, lang) for end in m.abs_ci)
+        difference = _span(low, high, t)
         row = (
-            f"| `{cell(m.metric)}` | {_group(m.control)} | {_group(m.treatment)} "
-            f"| {points(m.abs_diff, lang)} ({difference}) "
+            f"| `{cell(m.metric)}` | {_group(m.control, m.type)} | {_group(m.treatment, m.type)} "
+            f"| {metric_change(m.abs_diff, m.type, lang)} ({difference}) "
             f"| {relative_cell} | {'-' if m.p_value is None else p_value(m.p_value)} "
-            f"| {t(OUTCOME_TEXT[m.outcome])} |"
+            f"| {outcome_text(m, t)} |"
         )
         if worst_case:
             worst = m.worst_case_degradation
             if m.outcome == "not_testable":
                 row += " - |"
             else:
-                shown = t("none within the interval") if worst is None else points(worst, lang)
+                shown = (
+                    t("none within the interval")
+                    if worst is None
+                    else metric_change(worst, m.type, lang)
+                )
                 row += f" {shown} |"
         rows.append(row)
     return rows
@@ -195,5 +202,18 @@ def _span(low: str, high: str, t) -> str:
     return t("{low} to {high}", low=low, high=high)
 
 
-def _group(group: GroupStats) -> str:
-    return f"{rate(group.rate)} ({count(group.conversions)} / {count(group.users)})"
+def outcome_text(m: MetricResult, t) -> str:
+    """The result cell; a mean or ratio that could not be tested says what it needs."""
+    if m.outcome == "not_testable" and m.type != "binary":
+        return t(
+            "not tested (these values need at least {n} units per group)",
+            n=count(m.units_needed or 0),
+        )
+    return t(OUTCOME_TEXT[m.outcome])
+
+
+def _group(group: GroupStats, kind: str) -> str:
+    """'9.80% (392 / 4,000)' for a 0/1 metric, '52,341.20 (n = 4,000)' otherwise."""
+    if kind == "binary":
+        return f"{rate(group.rate)} ({count(group.conversions)} / {count(group.users)})"
+    return f"{metric_value(group.rate, kind)} (n = {count(group.users)})"

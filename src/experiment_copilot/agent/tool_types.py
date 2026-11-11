@@ -15,6 +15,8 @@ from experiment_copilot.models import ExperimentSpec, Metric, Variant
 
 InputField = Literal[
     "baseline_rate",
+    "baseline_mean",
+    "baseline_sd",
     "mde",
     "mde_type",
     "alpha",

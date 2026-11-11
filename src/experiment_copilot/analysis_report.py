@@ -12,10 +12,10 @@ from experiment_copilot.report import (
     bullets,
     cell,
     count,
+    metric_change,
+    metric_value,
     p_phrase,
     planned_groups,
-    points,
-    rate,
     timestamp,
     units,
 )
@@ -269,20 +269,22 @@ def _primary_line(primary: MetricResult | None, lang: str) -> str:
     t = text.translator(lang)
     if primary is None:
         return t("not computed (a data quality check failed).")
+    kind = primary.type
     line = (
-        f"`{cell(primary.metric)}` {rate(primary.control.rate)} → {rate(primary.treatment.rate)}"
-        f" ({points(primary.abs_diff, lang)}"
+        f"`{cell(primary.metric)}` {metric_value(primary.control.rate, kind)} → "
+        f"{metric_value(primary.treatment.rate, kind)} "
+        f"({metric_change(primary.abs_diff, kind, lang)}"
     )
     if primary.p_value is not None:
         low, high = primary.abs_ci
         interval = t(
             "{level} CI {low} to {high}",
             level=f"{1 - primary.alpha:.0%}",
-            low=points(low, lang),
-            high=points(high, lang),
+            low=metric_change(low, kind, lang),
+            high=metric_change(high, kind, lang),
         )
         line += f", {interval}, {p_phrase(primary.p_value)}"
-    return f"{line}): {t(report_results.OUTCOME_TEXT[primary.outcome])}."
+    return f"{line}): {report_results.outcome_text(primary, t)}."
 
 
 def _validity_text(validity, t) -> str:

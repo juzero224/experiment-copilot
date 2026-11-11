@@ -11,12 +11,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from experiment_copilot import __version__, stats, text
+from experiment_copilot import __version__, stats, stats_means, text
 from experiment_copilot.checks import (
     UNVERIFIABLE,
     Answer,
     data_check,
     data_checks,
+    has_numeric_metrics,
     quality_check,
     user_check,
     user_questions,
@@ -83,19 +84,20 @@ def analyze(
         raise ValueError("analysis needs a confirmed design (status: designed)")
     lang = text.language(spec.request)
     t = text.translator(lang)
-    aggregated = loaded.info.format == "aggregated"  # adds U05 (D-53)
+    aggregated = loaded.info.format == "aggregated"  # adds U05 (D-53), and U06 (D-58)
     unit = text.unit_name(spec.randomization_unit, lang)
-    questions = user_questions(plan.recommended_days, unit, lang, aggregated)
+    questions = user_questions(plan.recommended_days, unit, lang, aggregated, quality.skew_unknown)
     unexpected = set(answers) - {code for code, _ in questions}
     if unexpected or not set(answers.values()) <= {"yes", "no", "unknown"}:
         raise ValueError(f"unexpected answers: {answers}")
 
-    descriptions = dict(data_checks(lang, aggregated))
+    numeric = has_numeric_metrics(spec)
+    descriptions = dict(data_checks(lang, aggregated, numeric))
     checks = [quality_check(code, descriptions[code], quality, t) for code in data.QUALITY_CODES]
     srm, metrics = None, []
     if quality.passed:
         control, treatment = _roles(spec)
-        users, conversions = data.group_counts(loaded, spec, quality)
+        users, groups = data.metric_groups(loaded, spec, quality)
         share = spec.inputs.treatment_share.value
         srm = stats.srm_check(
             {control: users[control], treatment: users[treatment]},
@@ -106,16 +108,21 @@ def analyze(
             data_check("V01", descriptions["V01"], not srm.detected, "invalid"),
             data_check("V02", descriptions["V02"], reached, "incomplete"),
         ]
+        compare = {
+            "binary": stats.compare_proportions,
+            "continuous": stats_means.compare_means,
+            "ratio": stats_means.compare_ratios,
+        }
         for metric in spec.metrics:
-            if metric.type != "binary":
+            if metric.type not in compare:
                 continue
-            counts = conversions[metric.name]
-            result = stats.compare_proportions(
+            by_variant = groups[metric.name]
+            result = compare[metric.type](
                 metric.name,
                 metric.role,
                 metric.desired_direction,
-                stats.group_stats(control, users[control], counts[control]),
-                stats.group_stats(treatment, users[treatment], counts[treatment]),
+                by_variant[control],
+                by_variant[treatment],
                 spec.inputs.alpha.value,
             )
             metrics.append(result.model_copy(update={"method": t(result.method)}))
@@ -131,7 +138,9 @@ def analyze(
                 effect="none",
                 message=f"{description} {not_run}",
             )
-            for code, description in data_checks(lang, aggregated)[len(data.QUALITY_CODES) :]
+            for code, description in data_checks(lang, aggregated, numeric)[
+                len(data.QUALITY_CODES) :
+            ]
         ]
         checks += [
             Check(
@@ -276,6 +285,12 @@ def _hold(validity: Validity, primary: MetricResult | None, worse: list[str], t)
                 "The primary metric could not be tested (too few conversions or "
                 "non-conversions in a group)."
             )
+            if primary.type == "binary"
+            else t(
+                "The primary metric could not be tested (too few units in a group for how "
+                "skewed its values are: at least {n} needed).",
+                n=f"{primary.units_needed or 0:,}",
+            )
         )
         actions.append(t(NEXT_ACTIONS["not_testable"]))
     if worse:
@@ -314,11 +329,19 @@ def _decision(code: str, reasons: list[str], t, before_launch: list[str] | None 
 def _before_launch(spec: ExperimentSpec, guardrails: list[MetricResult], t) -> list[str]:
     items = []
     for result in guardrails:
-        if result.outcome == "not_testable":
+        if result.outcome == "not_testable" and result.type == "binary":
             items.append(
                 t(
                     "Guardrail `{name}` could not be tested (too few conversions or "
                     "non-conversions); check it by hand.",
+                    name=result.metric,
+                )
+            )
+        elif result.outcome == "not_testable":  # a mean or a ratio (§6.5.3, D-56)
+            items.append(
+                t(
+                    "Guardrail `{name}` could not be tested (too few units for how skewed its "
+                    "values are); check it by hand.",
                     name=result.metric,
                 )
             )

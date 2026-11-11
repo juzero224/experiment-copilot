@@ -8,7 +8,7 @@ past 400 lines (§2.3).
 
 from collections.abc import Callable
 
-from experiment_copilot import checks, config, report, text
+from experiment_copilot import checks, config, design_data, report, text
 from experiment_copilot.models import ExperimentSpec, Sourced
 
 
@@ -102,8 +102,13 @@ def render_design(spec: ExperimentSpec) -> str:
             f"| {report.cell(m.definition)} | `{report.cell(m.column or m.name)}` | {analyzed} |"
         )
 
+    primary = next((m for m in spec.metrics if m.role == "primary"), None)
+    numeric = primary is not None and primary.type in ("continuous", "ratio")  # D-56
     relative_mde = inputs.mde_type and inputs.mde_type.value == "relative"
-    mde_format = report.relative if relative_mde else lambda v: report.points(v, lang)
+    if relative_mde:
+        mde_format = report.relative
+    else:
+        mde_format = report.number if numeric else lambda v: report.points(v, lang)
     mde_type = t(inputs.mde_type.value) if inputs.mde_type else t("type not given")
     lines += [
         "",
@@ -111,7 +116,12 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         f"| {t('Input')} | {t('Value')} | {t('Source')} |",
         "|---|---|---|",
-        _input_row(t("Baseline rate"), inputs.baseline_rate, report.rate, lang),
+        *(_baseline_rows(inputs, lang) if numeric else []),
+        *(
+            []
+            if numeric
+            else [_input_row(t("Baseline rate"), inputs.baseline_rate, report.rate, lang)]
+        ),
         _input_row(t("MDE ({type})", type=mde_type), inputs.mde, mde_format, lang),
         _input_row(t("Significance level (two-sided)"), inputs.alpha, lambda v: f"{v:g}", lang),
         _input_row(t("Power"), inputs.power, report.rate, lang),
@@ -149,8 +159,9 @@ def render_design(spec: ExperimentSpec) -> str:
             "",
             "| | |",
             "|---|---|",
-            f"| {t('Target rate')} | {report.rate(plan.p_treatment)} "
-            f"({report.points(plan.absolute_effect, lang)}, "
+            f"| {t('Target value') if numeric else t('Target rate')} "
+            f"| {report.metric_value(plan.p_treatment, primary.type)} "
+            f"({report.metric_change(plan.absolute_effect, primary.type, lang)}, "
             f"{report.relative(plan.relative_effect)}) |",
             f"| {t('Control group')} | {report.amount(plan.n_control, unit, lang)} |",
             f"| {t('Treatment group')} | {report.amount(plan.n_treatment, unit, lang)} |",
@@ -169,7 +180,7 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         plan.stopping_rule if plan else t("Not set until the sample size is computed."),
         "",
-        *results_data(spec, lang),
+        *design_data.results_data(spec, lang),
         f"## {t('Checks at analysis time')}",
         "",
         t(
@@ -179,7 +190,10 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         f"### {t('Checked from the data')}",
         "",
-        *[f"- **{code}** {text_}" for code, text_ in checks.data_checks(lang)],
+        *[
+            f"- **{code}** {text_}"
+            for code, text_ in checks.data_checks(lang, numeric=checks.has_numeric_metrics(spec))
+        ],
         "",
         f"### {t('Questions you will be asked')}",
         "",
@@ -196,7 +210,7 @@ def render_design(spec: ExperimentSpec) -> str:
                 lang,
             )
         ],
-        _totals_question(spec, lang),
+        *design_data.totals_questions(spec, lang),
         "",
         f"### {t('Not checked in v0.1')}",
         "",
@@ -234,6 +248,20 @@ def render_design(spec: ExperimentSpec) -> str:
         t(
             "- Computed with: {tool}",
             tool=plan.computed_with if plan else t("not computed"),
+        ),
+        *(
+            [
+                t(
+                    "- Past data for the baseline: {path} (SHA-256 {sha256}, {rows} rows, "
+                    "{encoding})",
+                    path=spec.baseline_data.path,
+                    sha256=spec.baseline_data.sha256,
+                    rows=report.count(spec.baseline_data.rows),
+                    encoding=spec.baseline_data.encoding,
+                )
+            ]
+            if spec.baseline_data
+            else []
         ),
         "",
     ]
@@ -289,110 +317,18 @@ def _input_row(label: str, value: Sourced | None, fmt: Callable, lang: str) -> s
     return f"| {label} | {fmt(value.value)} | {source} |"
 
 
-def results_data(spec: ExperimentSpec, lang: str) -> list[str]:
-    """What to record while the experiment runs and the CSV to export afterwards (D-55),
-    from the spec alone: the columns, the variant values and the metric definitions."""
+def _baseline_rows(inputs, lang: str) -> list[str]:
+    """A continuous or ratio primary's baseline: mean, standard deviation and, from past
+    data, skewness (D-56, D-57)."""
     t = text.translator(lang)
-    unit = text.unit_name(spec.randomization_unit, lang)
-    missing = t("not written yet")
-    keys = ", ".join(f"`{report.cell(v.key)}`" for v in spec.variants) or missing
-    trigger = (spec.hypothesis.exposure_trigger if spec.hypothesis else "") or missing
-    window = spec.measurement_window or missing
-    binary = [m for m in spec.metrics if m.type == "binary"]
-    columns = list(dict.fromkeys(m.column or m.name for m in binary))
-    lines = [
-        f"## {t('Results data to collect')}",
-        "",
-        t(
-            "Set up these records before the experiment starts. Export the data once, after "
-            "the stopping rule is met: looking at results earlier is peeking."
-        ),
-        "",
-        f"### {t('Records to keep')}",
-        "",
-        f"| {t('Record')} | {t('What')} | {t('Where it is recorded')} |",
-        "|---|---|---|",
-        f"| {t('Assignment')} | "
-        + t(
-            "Each {unit} that enters the experiment (when: {trigger}): its id and the variant "
-            "it got ({keys})",
-            unit=unit,
-            trigger=report.cell(trigger),
-            keys=keys,
-        )
-        + f" | {report.cell(spec.assignment_source or missing)} |",
+    rows = [
+        _input_row(t("Baseline mean (or ratio)"), inputs.baseline_mean, report.number, lang),
+        _input_row(t("Standard deviation per unit"), inputs.baseline_sd, report.number, lang),
     ]
-    for m in spec.metrics:
-        what = report.cell(m.definition)
-        if m.type != "binary":
-            what += " " + t("(not analyzed in v0.1: check by hand)")
-        lines.append(
-            f"| `{report.cell(m.name)}` ({t(m.role)}) | {what} "
-            f"| {report.cell(m.data_source or missing)} |"
-        )
-    lines += [
-        "",
-        f"### {t('Results CSV')}",
-        "",
-        t(
-            "One row per {unit}, for every {unit} assigned, including those that did nothing. "
-            "A value you do not know is left empty, not 0: the analysis reports it.",
-            unit=unit,
-        ),
-        "",
-        f"| {t('Column')} | {t('What goes in it')} |",
-        "|---|---|",
-        "| `user_id` | "
-        + t("The {unit}'s id. Each {unit} appears in one row and one group.", unit=unit)
-        + " |",
-        "| `variant` | " + t("The variant it was assigned: {keys}.", keys=keys) + " |",
-    ]
-    for column in columns:
-        definitions = "; ".join(m.definition for m in binary if (m.column or m.name) == column)
-        lines.append(
-            f"| `{report.cell(column)}` | "
-            + t(
-                "1 if the {unit} counts toward this metric within the measurement window "
-                "({window}), else 0. Metric: {definition}",
-                unit=unit,
-                window=report.cell(window),
-                definition=report.cell(definitions),
+    if inputs.baseline_skewness is not None:
+        rows.append(
+            _input_row(
+                t("Skewness of the values"), inputs.baseline_skewness, lambda v: f"{v:.2f}", lang
             )
-            + " |"
         )
-    lines += [
-        "",
-        t("Other id or variant column names work with `--user-col` and `--variant-col`."),
-        "",
-        t("The first line of the file:"),
-        "",
-        "```csv",
-        ",".join(["user_id", "variant", *columns]),
-        "```",
-        "",
-        f"### {t('If you can only export totals')}",
-        "",
-        t(
-            "One row per variant works too: `users` is how many were assigned to the group, "
-            "and each metric column is how many of them have 1."
-        ),
-        "",
-        "```csv",
-        ",".join(["variant", "users", *columns]),
-        "```",
-        "",
-        t(
-            "Totals cannot show missing values, or a {unit} that appears twice or in both "
-            "groups, so Q02, Q05 and Q06 are not checked and question U05 is asked instead.",
-            unit=unit,
-        ),
-        "",
-    ]
-    return lines
-
-
-def _totals_question(spec: ExperimentSpec, lang: str) -> str:
-    """U05 as design.md lists it: asked only when the results come as totals (D-53)."""
-    unit = text.unit_name(spec.randomization_unit, lang)
-    code, question = checks.totals_question(unit, lang)
-    return f"- **{code}** {text.tr(lang, '(Only with an aggregated CSV)')} {question}"
+    return rows

@@ -8,7 +8,7 @@ called a conclusion (§10.4).
 
 from experiment_copilot import text
 from experiment_copilot.models import AnalysisResult
-from experiment_copilot.report import points
+from experiment_copilot.report import metric_change
 
 INVALID_WARNING = (
     "This result is invalid (see Experiment validity): the data may be biased, so this "
@@ -60,8 +60,8 @@ def sentence(result: AnalysisResult, lang: str) -> str:
     interval = t(
         "{level} CI {low} to {high}",
         level=f"{1 - primary.alpha:.0%}",
-        low=points(low, lang),
-        high=points(high, lang),
+        low=metric_change(low, primary.type, lang),
+        high=metric_change(high, primary.type, lang),
     )
     progress = f"{provisional.sample_progress:.0%}"
     if provisional.direction == "improvement":

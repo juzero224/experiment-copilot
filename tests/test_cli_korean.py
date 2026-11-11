@@ -176,7 +176,7 @@ def test_help_is_korean_when_expcopilot_lang_is_ko():
 
     assert shown.returncode == 0, shown.stderr
     out = ANSI_ESCAPE.sub("", shown.stdout)
-    assert "전환율 A/B 테스트의 표본 크기와 기간을 계산합니다." in out
+    assert "기간을 계산합니다." in out  # the command description, which may wrap
     assert "하루에 새로 들어오는 중복 없는 대상 수" in out
 
 

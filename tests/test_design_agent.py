@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
-from fakes import FakeLLMClient, call, calls, text
+from fakes import FakeLLMClient, call, calls, text, unsourced
 
 from experiment_copilot import config
 from experiment_copilot.agent.client import LLMError
@@ -80,7 +80,7 @@ def structure(spec_data, slug="signup-cta"):
                 "variants": spec_data["variants"],
             },
         ),
-        ("set_metrics", {"metrics": spec_data["metrics"]}),
+        ("set_metrics", {"metrics": unsourced(spec_data["metrics"])}),
     )
 
 

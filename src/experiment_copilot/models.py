@@ -24,6 +24,7 @@ class Source(StrEnum):
     USER = "user"  # the user's words, a CLI option, or a hand-written spec
     DEFAULT = "default"  # system default from config.py
     ASSUMED = "assumed"  # a baseline rate the user said is their assumption (D-49)
+    DATA = "data"  # computed by code from past data (`expcopilot baseline`, D-57)
 
 
 class Sourced(_Model, Generic[T]):
@@ -41,12 +42,24 @@ class Variant(_Model):
 
 
 class Metric(_Model):
-    name: str
+    name: str = Field(  # D-59: the design tools take English snake_case only
+        description="Short English snake_case identifier such as revenue_7d; the user's "
+        "wording goes in definition."
+    )
     role: Literal["primary", "secondary", "guardrail"]
-    type: Literal["binary", "unsupported"]  # binary: 0/1 per eligible user
+    # binary: 0/1 per unit; continuous: a number per unit, means compared; ratio: a numerator
+    # and a denominator per unit, sums compared (D-56); unsupported: checked by hand.
+    type: Literal["binary", "continuous", "ratio", "unsupported"]
     definition: str
     desired_direction: Literal["increase", "decrease"]
-    column: str | None = None  # CSV column; None means the same as name
+    column: str | None = Field(  # CSV column (a ratio's numerator); None: the same as name
+        None,
+        description="Only a column name the user gave for their data; leave it out to use "
+        "the metric name.",
+    )
+    denominator_column: str | None = Field(  # D-56
+        None, description="Ratio metrics only: the CSV column with each unit's denominator."
+    )
     data_source: str | None = Field(  # D-55
         None,
         description="Where this metric's value is recorded, in the user's words (a table, an "
@@ -84,7 +97,12 @@ VOLUME_FIELDS = {
 
 
 class DesignInputs(_Model):
-    baseline_rate: Sourced[float] | None = None
+    baseline_rate: Sourced[float] | None = None  # binary primary
+    # Continuous or ratio primary (D-56): the baseline mean (or ratio), the standard deviation
+    # per unit (for a ratio, of the linearized values) and, from past data, the skewness.
+    baseline_mean: Sourced[float] | None = None
+    baseline_sd: Sourced[float] | None = None
+    baseline_skewness: Sourced[float] | None = None
     mde: Sourced[float] | None = None
     mde_type: Sourced[Literal["relative", "absolute"]] | None = None
     alpha: Sourced[float] = Field(default_factory=lambda: _default(config.DEFAULT_ALPHA))
@@ -192,6 +210,15 @@ class ValidationIssue(_Model):
     field: str | None = None
 
 
+class BaselineData(_Model):
+    """The past-data file the baseline inputs were computed from (D-57)."""
+
+    path: str
+    sha256: str
+    rows: int
+    encoding: str
+
+
 class ExperimentSpec(_Model):
     schema_version: Literal["0.1"] = "0.1"
     id: str
@@ -210,6 +237,7 @@ class ExperimentSpec(_Model):
     measurement_window: str | None = None  # how long each unit's outcome is counted (D-40)
     assignment_source: str | None = None  # where each unit's variant is recorded (D-55)
     inputs: DesignInputs = Field(default_factory=DesignInputs)
+    baseline_data: BaselineData | None = None  # past data behind Source.DATA inputs (D-57)
     plan: SampleSizePlan | None = None  # derived
     validation: list[ValidationIssue] = []  # derived
     risks: list[str] = []  # risks to the experiment and how each is handled (D-40)
@@ -218,12 +246,17 @@ class ExperimentSpec(_Model):
 
 
 class GroupStats(_Model):
-    """Users and conversions of one variant for one metric (§3.3)."""
+    """One variant's numbers for one metric (§3.3). `rate` is the metric's value: the
+    conversion rate (binary), the mean per unit (continuous) or the ratio of sums (ratio)."""
 
     variant: str
     users: int
-    conversions: int
+    conversions: int | None  # binary only
     rate: float
+    # Continuous: SD and skewness of the values; ratio: of the linearized values (§6.5.2).
+    # Skewness is None when totals came without it (D-58).
+    sd: float | None = None
+    skewness: float | None = None
 
 
 class MetricResult(_Model):
@@ -237,12 +270,16 @@ class MetricResult(_Model):
     abs_ci: tuple[float, float]
     rel_lift: float | None  # None when the control rate is 0
     rel_ci: tuple[float, float] | None  # None when a group has 0 conversions
-    z: float | None  # None when not testable
+    z: float | None  # z statistic (binary, ratio); None when not testable
     p_value: float | None
     alpha: float
     outcome: Literal["improvement", "degradation", "not_significant", "not_testable"]
     worst_case_degradation: float | None  # guardrails: worst change the interval allows
     method: str
+    type: Literal["binary", "continuous", "ratio"] = "binary"  # D-56
+    t: float | None = None  # Welch t statistic (continuous)
+    df: float | None = None  # Welch–Satterthwaite degrees of freedom (continuous)
+    units_needed: int | None = None  # per group, for the approximation of §6.5.3
 
 
 class SRMResult(_Model):

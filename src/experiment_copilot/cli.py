@@ -136,6 +136,7 @@ def _design_inputs_table(spec: ExperimentSpec) -> Table:
         text.tr(lang, "primary metric '{name}'", name=primary.name),
         spec.plan,
         lang,
+        primary.type,
     )
 
 
@@ -191,20 +192,35 @@ def _inputs_table(
     direction_source: str,
     target: SampleSize | SampleSizePlan | None,
     lang: str,
+    kind: str = "binary",
 ) -> Table:
+    """Inputs with their sources; a continuous or ratio primary (`kind`, D-56) shows its
+    baseline mean and standard deviation instead of a rate."""
     t = text.translator(lang)
     mde, mde_type = inputs.mde, inputs.mde_type
     relative_mde = mde_type and mde_type.value == "relative"
-    mde_format = report.relative if relative_mde else lambda v: report.points(v, lang)
+    if relative_mde:
+        mde_format = report.relative
+    else:
+        mde_format = (lambda v: report.points(v, lang)) if kind == "binary" else report.number
     table = Table(title=title, title_justify="left")
     table.add_column(t("Input"))
     table.add_column(t("Value"), justify="right")
     table.add_column(t("Source"), overflow="fold")
-    table.add_row(
-        t("Baseline rate"),
-        _shown(inputs.baseline_rate, report.rate),
-        _source(inputs.baseline_rate, lang),
-    )
+    if kind == "binary":
+        table.add_row(
+            t("Baseline rate"),
+            _shown(inputs.baseline_rate, report.rate),
+            _source(inputs.baseline_rate, lang),
+        )
+    else:
+        for label, value, fmt in (
+            ("Baseline mean (or ratio)", inputs.baseline_mean, report.number),
+            ("Standard deviation per unit", inputs.baseline_sd, report.number),
+            ("Skewness of the values", inputs.baseline_skewness, lambda v: f"{v:.2f}"),
+        ):
+            if value is not None or label != "Skewness of the values":
+                table.add_row(t(label), _shown(value, fmt), _source(value, lang))
     table.add_row(
         t("MDE ({type})", type=t(mde_type.value) if mde_type else "?"),
         _shown(mde, mde_format),
@@ -213,8 +229,9 @@ def _inputs_table(
     table.add_row(t("Direction"), t(direction), direction_source)
     if target is not None:
         table.add_row(
-            t("Target rate"),
-            f"{report.rate(target.p_treatment)} ({report.points(target.absolute_effect, lang)}, "
+            t("Target rate") if kind == "binary" else t("Target value"),
+            f"{report.metric_value(target.p_treatment, kind)} "
+            f"({report.metric_change(target.absolute_effect, kind, lang)}, "
             f"{report.relative(target.relative_effect)})",
             t("derived"),
         )
@@ -321,4 +338,4 @@ def _print_design(console: Console, spec: ExperimentSpec) -> None:
 
 # The design, analyze and ui commands live in their own modules (§2.2); importing them
 # registers them on the app.
-from experiment_copilot import cli_analyze, cli_design, cli_ui  # noqa: E402, F401
+from experiment_copilot import cli_analyze, cli_baseline, cli_design, cli_ui  # noqa: E402, F401
