@@ -41,6 +41,7 @@ def design_replies(spec_data):
                     "hypothesis": spec_data["hypothesis"],
                     "variants": spec_data["variants"],
                     "measurement_window": spec_data["measurement_window"],
+                    "assignment_source": spec_data["assignment_source"],
                 },
             ),
             ("set_metrics", {"metrics": spec_data["metrics"]}),

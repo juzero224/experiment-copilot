@@ -1,11 +1,12 @@
-"""Build the signup example: a confirmed design, six results CSVs and their reports.
+"""Build the signup example: a confirmed design, seven results CSVs and their reports.
 
 Run from anywhere with `uv run python examples/generate.py`. The data comes from a fixed
 seed, so every run writes the same files. Each scenario must land on its intended
 decision, or the script stops with an error.
 
 The outputs are what `expcopilot analyze <csv> --spec examples/signup/spec.json --no-llm`
-gives when every question is answered yes.
+gives when every question is answered yes. `improvement_totals.csv` is the improvement
+scenario as an aggregated CSV (D-53): it must give the same statistics and decision.
 """
 
 import sys
@@ -14,8 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
-from experiment_copilot import analysis, analysis_report, checks, report, storage
-from experiment_copilot.data import check_quality, load_csv
+from experiment_copilot import analysis, analysis_report, checks, design_report, storage
+from experiment_copilot.data import check_quality, group_counts, load_csv
 from experiment_copilot.design import recompute
 from experiment_copilot.models import ExperimentSpec
 
@@ -24,6 +25,7 @@ SHOWN_ROOT = Path("examples/signup")  # paths as they appear in the outputs
 CONFIRMED_AT = datetime(2026, 11, 7, 0, 0, tzinfo=UTC)
 SEED = 20261107
 YES = {code: "yes" for code, _ in checks.user_questions(None)}
+YES_TOTALS = {code: "yes" for code, _ in checks.user_questions(None, aggregated=True)}
 
 SPEC = {
     "id": "20261107-signup-button",
@@ -38,6 +40,7 @@ SPEC = {
         "decision": "Whether to replace the signup button with the new design",
     },
     "measurement_window": "Signup within 7 days of the first view of the signup page",
+    "assignment_source": "The experiment assignment table: visitor id, button, first view time",
     "risks": [
         "Returning visitors could see both buttons; assignment is stored per visitor",
         "A release during the test could change the page; no other signup changes ship",
@@ -61,6 +64,7 @@ SPEC = {
             "type": "binary",
             "definition": "Share of visitors who complete signup",
             "desired_direction": "increase",
+            "data_source": "The signup_completed event in the product analytics log",
         },
         {
             "name": "had_error",
@@ -68,6 +72,7 @@ SPEC = {
             "type": "binary",
             "definition": "Share of visitors who hit an error during signup",
             "desired_direction": "decrease",
+            "data_source": "The signup_error event in the product analytics log",
         },
     ],
     "inputs": {
@@ -112,32 +117,50 @@ def results_csv(rng, users_a, users_b, signup_a, signup_b, error_a, error_b, cro
 def main(root: Path = HERE / "signup") -> None:
     spec = recompute(ExperimentSpec.model_validate(SPEC))
     storage.save_spec(spec, root / "spec.json")
-    storage.save_text(root / "design.md", report.render_design(spec))
+    storage.save_text(root / "design.md", design_report.render_design(spec))
 
     rng = np.random.default_rng(SEED)
+    results = {}
     for name, (*shape, cross, expected) in SCENARIOS.items():
         csv_path = root / "data" / f"{name}.csv"
         storage.save_text(csv_path, results_csv(rng, *shape, cross))
-        shown_csv = SHOWN_ROOT / "data" / f"{name}.csv"
+        results[name] = analyze(root, spec, name, YES, expected)
 
-        loaded = load_csv(csv_path)
-        result = analysis.analyze(spec, loaded, check_quality(loaded, spec), YES, CONFIRMED_AT)
-        result = result.model_copy(
-            # "/" on every OS, so the outputs do not depend on where they were generated.
-            update={"input": result.input.model_copy(update={"path": shown_csv.as_posix()})}
-        )
-        if result.decision.code != expected:
-            sys.exit(f"{name}: expected {expected}, got {result.decision.code}")
+    # The improvement scenario again, as one row per variant with totals (D-53).
+    loaded = load_csv(root / "data" / "improvement.csv")
+    users, conversions = group_counts(loaded, spec, check_quality(loaded, spec))
+    totals = ["variant,users,signup,had_error"] + [
+        f"{key},{n},{conversions['signup'][key]},{conversions['had_error'][key]}"
+        for key, n in users.items()
+    ]
+    storage.save_text(root / "data" / "improvement_totals.csv", "\n".join(totals) + "\n")
+    same = analyze(root, spec, "improvement_totals", YES_TOTALS, "LAUNCH_CANDIDATE")
+    if same.metrics != results["improvement"].metrics:
+        sys.exit("improvement_totals: the statistics differ from the rows per user")
 
-        spec_shown = (SHOWN_ROOT / "spec.json").as_posix()
-        command = f"expcopilot analyze {shown_csv.as_posix()} --spec {spec_shown} --no-llm"
-        out = root / "output" / name
-        storage.save_text(out / "analysis.json", result.model_dump_json(indent=2) + "\n")
-        storage.save_text(
-            out / "report.md",
-            analysis_report.render_report(result, spec, spec_path=spec_shown, command=command),
-        )
-        print(f"{name}: {result.decision.code}")
+
+def analyze(root: Path, spec: ExperimentSpec, name: str, answers: dict, expected: str):
+    """Analyze data/<name>.csv and save output/<name>/; stop if the decision is not expected."""
+    shown_csv = SHOWN_ROOT / "data" / f"{name}.csv"
+    loaded = load_csv(root / "data" / f"{name}.csv")
+    result = analysis.analyze(spec, loaded, check_quality(loaded, spec), answers, CONFIRMED_AT)
+    result = result.model_copy(
+        # "/" on every OS, so the outputs do not depend on where they were generated.
+        update={"input": result.input.model_copy(update={"path": shown_csv.as_posix()})}
+    )
+    if result.decision.code != expected:
+        sys.exit(f"{name}: expected {expected}, got {result.decision.code}")
+
+    spec_shown = (SHOWN_ROOT / "spec.json").as_posix()
+    command = f"expcopilot analyze {shown_csv.as_posix()} --spec {spec_shown} --no-llm"
+    out = root / "output" / name
+    storage.save_text(out / "analysis.json", result.model_dump_json(indent=2) + "\n")
+    storage.save_text(
+        out / "report.md",
+        analysis_report.render_report(result, spec, spec_path=spec_shown, command=command),
+    )
+    print(f"{name}: {result.decision.code}")
+    return result
 
 
 if __name__ == "__main__":

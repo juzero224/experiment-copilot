@@ -57,6 +57,8 @@ TRANSCRIPT_WIDTH = 100
 # The local screen (D-51): its default port, and how long it waits for new events.
 UI_PORT = 8765
 UI_POLL_SECONDS = 25
+# A results CSV sent to the screen is written to disk this many bytes at a time (D-54).
+UPLOAD_CHUNK_BYTES = 1048576
 
 
 def model_name(override: str | None = None) -> str:

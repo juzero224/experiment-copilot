@@ -4,11 +4,16 @@ Every value is read as text and converted explicitly; pandas never guesses types
 quality problem is reported, never guessed at or silently dropped (CLAUDE.md rule 15).
 The wording of each check lives in checks.DATA_CHECKS; this module only finds problems
 and describes them in the request's language (D-41).
+
+Two formats (§8.1): one row per unit, or one row per variant with totals (aggregated,
+D-53). Totals cannot show missing values, duplicates or cross-assignment, so those checks
+are not run on them and question U05 asks instead.
 """
 
 import io
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import pandas as pd
 
@@ -18,6 +23,9 @@ from experiment_copilot.models import ExperimentSpec, InputInfo
 TRUE_VALUES = frozenset({"1", "true"})
 BINARY_VALUES = TRUE_VALUES | {"0", "false"}
 QUALITY_CODES = ("Q01", "Q02", "Q03", "Q04", "Q05", "Q06", "Q07")
+DataFormat = Literal["auto", "user", "aggregated"]
+USERS_COLUMN = "users"  # an aggregated CSV's units per variant, whatever the unit (D-38)
+NOT_CHECKABLE_FROM_TOTALS = ("Q02", "Q05", "Q06")  # U05 asks instead (D-53)
 
 
 class DataError(Exception):
@@ -40,6 +48,7 @@ class Quality:
     failures: dict[str, str]  # code -> what is wrong
     skipped: tuple[str, ...]  # codes that could not run because an earlier check failed
     cross_assigned_examples: tuple[str, ...]  # Q06 user ids, for the terminal only
+    not_checkable: tuple[str, ...] = ()  # codes totals cannot show (aggregated CSV, D-53)
 
     @property
     def passed(self) -> bool:
@@ -47,17 +56,29 @@ class Quality:
 
 
 def load_csv(
-    path: Path, encoding: str | None = None, user_col: str = "user_id", lang: str = "en"
+    path: Path,
+    encoding: str | None = None,
+    user_col: str = "user_id",
+    lang: str = "en",
+    data_format: DataFormat = "auto",
 ) -> LoadedCsv:
-    """Read a one-row-per-user results CSV (§8.1, §8.2). Raises OSError or DataError."""
-    return parse_csv(path.read_bytes(), path, encoding, user_col, lang)
+    """Read a results CSV (§8.1, §8.2). Raises OSError or DataError."""
+    return parse_csv(path.read_bytes(), path, encoding, user_col, lang, data_format)
 
 
 def parse_csv(
-    raw: bytes, path: Path, encoding: str | None = None, user_col: str = "user_id", lang: str = "en"
+    raw: bytes,
+    path: Path,
+    encoding: str | None = None,
+    user_col: str = "user_id",
+    lang: str = "en",
+    data_format: DataFormat = "auto",
 ) -> LoadedCsv:
     """load_csv for bytes already in hand (the local screen's upload, D-52); `path` is
-    where the file is or will be saved, for messages and the input record."""
+    where the file is or will be saved, for messages and the input record.
+
+    "auto" reads an aggregated CSV when there is a users column and no id column (D-53).
+    """
     t = text.translator(lang)
     content, used, warnings = _decode(raw, encoding, t)
     try:
@@ -68,17 +89,15 @@ def parse_csv(
         ) from error
     frame.columns = [str(column).strip() for column in frame.columns]
     frame = frame.apply(lambda column: column.str.strip())
-    if "users" in frame.columns and user_col not in frame.columns:
-        raise DataError(
-            t(
-                "{path} looks like an aggregated CSV (a 'users' column and no '{column}' "
-                "column). v0.1 reads one row per user; aggregated input is not supported yet.",
-                path=path,
-                column=user_col,
-            )
-        )
+    aggregated = data_format == "aggregated" or (
+        data_format == "auto" and USERS_COLUMN in frame.columns and user_col not in frame.columns
+    )
     info = InputInfo(
-        path=str(path), sha256=storage.sha256(raw), format="user", encoding=used, rows=len(frame)
+        path=str(path),
+        sha256=storage.sha256(raw),
+        format="aggregated" if aggregated else "user",
+        encoding=used,
+        rows=len(frame),
     )
     return LoadedCsv(frame=frame, info=info, warnings=warnings)
 
@@ -93,6 +112,8 @@ def check_quality(
 ) -> Quality:
     """Data quality checks Q01–Q07 (§8.3). Each one passes or fails; none is a warning."""
     t = text.translator(text.language(spec.request))
+    if data.info.format == "aggregated":
+        return _check_totals(data.frame, spec, user_col, variant_col, t)
     frame = data.frame
     columns = [user_col, variant_col, *dict.fromkeys(metric_columns(spec).values())]
     absent = [column for column in columns if column not in frame.columns]
@@ -167,6 +188,14 @@ def group_counts(
     if not quality.passed:
         raise ValueError("group counts need data that passed the quality checks")
     frame = data.frame
+    if data.info.format == "aggregated":  # one row per variant, checked by _check_totals
+        rows = frame.set_index(quality.variant_col)
+        users = {v.key: int(rows.at[v.key, USERS_COLUMN]) for v in spec.variants}
+        conversions = {
+            name: {v.key: int(rows.at[v.key, column]) for v in spec.variants}
+            for name, column in metric_columns(spec).items()
+        }
+        return users, conversions
     by_variant = frame.groupby(quality.variant_col)
     users = {v.key: int(by_variant.size().get(v.key, 0)) for v in spec.variants}
     conversions = {}
@@ -175,6 +204,73 @@ def group_counts(
         totals = converted.groupby(frame[quality.variant_col]).sum()
         conversions[name] = {v.key: int(totals.get(v.key, 0)) for v in spec.variants}
     return users, conversions
+
+
+def _check_totals(
+    frame: pd.DataFrame, spec: ExperimentSpec, user_col: str, variant_col: str, t
+) -> Quality:
+    """The checks an aggregated CSV allows (§8.3, D-53): Q01 columns, Q03 one row per
+    design variant, Q04 whole counts no larger than the group's users, Q07 no empty group.
+    Rows of the same group are never added up (CLAUDE.md rule 15)."""
+    counts = [USERS_COLUMN, *dict.fromkeys(metric_columns(spec).values())]
+    absent = [column for column in (variant_col, *counts) if column not in frame.columns]
+    if absent:
+        failures = {"Q01": t("Missing columns: {columns}.", columns=", ".join(absent))}
+        skipped = tuple(c for c in QUALITY_CODES[1:] if c not in NOT_CHECKABLE_FROM_TOTALS)
+        return Quality(user_col, variant_col, failures, skipped, (), NOT_CHECKABLE_FROM_TOTALS)
+
+    failures: dict[str, str] = {}
+    keys = [variant.key for variant in spec.variants]
+    variants = frame[variant_col]
+    groups = []
+    unknown = sorted(set(variants) - set(keys))
+    if unknown:
+        groups.append(
+            t(
+                "Values not in this design: {values}. Expected one of: {keys}.",
+                values=_examples(unknown, t),
+                keys=", ".join(keys),
+            )
+        )
+    repeated = [key for key in keys if (variants == key).sum() > 1]
+    if repeated:
+        groups.append(
+            t(
+                "More than one row for group {groups}; rows are not added up.",
+                groups=", ".join(repeated),
+            )
+        )
+    if groups:
+        failures["Q03"] = " ".join(groups)
+
+    whole = {column: frame[column].str.fullmatch(r"\d+") for column in counts}
+    users = frame[USERS_COLUMN].where(whole[USERS_COLUMN], "-1").astype("int64")  # -1: not whole
+    bad = []
+    for column in counts:
+        invalid = sorted(set(frame.loc[~whole[column], column]))
+        if invalid:
+            bad.append(f"{column}: {_examples(invalid, t)}")
+    over = []
+    for column in counts[1:]:
+        valid = whole[USERS_COLUMN] & whole[column]
+        above = valid & (frame[column].where(valid, "0").astype("int64") > users)
+        if above.any():
+            over.append(f"{column}: {', '.join(sorted(set(variants[above])))}")
+    problems = []
+    if bad:
+        problems.append(
+            t("Values that are not whole numbers of 0 or more: {bad}.", bad="; ".join(bad))
+        )
+    if over:
+        problems.append(t("More converted than users in the group: {over}.", over="; ".join(over)))
+    if problems:
+        failures["Q04"] = " ".join(problems)
+
+    empty = [key for key in keys if not ((variants == key) & (users != 0)).any()]
+    if empty:
+        failures["Q07"] = t("No row, or 0 users, for group {groups}.", groups=", ".join(empty))
+
+    return Quality(user_col, variant_col, failures, (), (), NOT_CHECKABLE_FROM_TOTALS)
 
 
 def _decode(raw: bytes, encoding: str | None, t) -> tuple[str, str, tuple[str, ...]]:

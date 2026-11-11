@@ -39,7 +39,7 @@ function showAnalysis() {
 function dataCard() {
   const card = element("section", "card");
   card.append(element("p", "card-title", t("Results data")));
-  card.append(element("p", "hint", t("Choose the results CSV: one row per randomized unit, with its group and 0/1 metric columns.")));
+  card.append(element("p", "hint", t("Choose the results CSV: one row per randomized unit, or one row per group with totals. The design document lists the columns under Results data to collect.")));
 
   const row = element("div", "file-row");
   const input = element("input");
@@ -180,13 +180,17 @@ function resultParts() {
   return [card, report];
 }
 
-function fileAsBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
+// The file goes as it is (D-54): the browser streams it from disk and the server writes it
+// as it arrives, so a large CSV is never held whole in memory on either side.
+async function sendFile(path, file) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: file,
   });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
 }
 
 async function during(label, work) {
@@ -205,13 +209,9 @@ async function during(label, work) {
 
 function checkData() {
   return during(t("Checking the data..."), async () => {
-    const content = await fileAsBase64(analysis.file);
     const id = encodeURIComponent(state.experimentId);
-    analysis.checked = await api(`/api/experiments/${id}/data`, {
-      name: analysis.file.name,
-      content,
-      ...analysis.columns,
-    });
+    const query = new URLSearchParams({ name: analysis.file.name, ...analysis.columns });
+    analysis.checked = await sendFile(`/api/experiments/${id}/data?${query}`, analysis.file);
     analysis.answers = {};
   });
 }

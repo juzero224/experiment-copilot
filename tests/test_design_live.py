@@ -26,8 +26,10 @@ REQUEST = "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를
 ANSWERS = [
     "버튼 색을 회색에서 파란색으로, 문구를 '무료로 시작하기'로 바꿔. 새 버튼으로 교체할지 "
     "정하려고 해. 대조군은 지금 버튼 그대로야.",
-    "가입 페이지에 처음 들어올 때 사용자별로 반반 무작위로 나눠. 가입은 그 방문 안에 "
-    "완료했는지로 보고, 사용자별 0/1로 뽑을 수 있어. 가입 과정 오류는 늘면 안 돼.",
+    "가입 페이지에 처음 들어올 때 사용자별로 반반 무작위로 나눠. 배정 결과는 실험 배정 "
+    "테이블에 남아. 가입은 그 방문 안에 완료했는지로 보고, signup_completed 이벤트로 "
+    "기록돼서 사용자별 0/1로 뽑을 수 있어. 가입 과정 오류는 늘면 안 돼. 오류는 "
+    "signup_error 이벤트로 기록돼.",
     "가입 페이지에 들어온 사람 중 가입을 완료하는 비율은 지금 10% 정도야. "
     "가입 페이지에 새로 들어오는 사람은 하루 2,000명쯤이고, 상대 10% 개선을 감지하고 싶어.",
     "맞아, 하루 2,000명은 가입 페이지에 처음 들어오는 중복 없는 사용자 수야.",
@@ -46,9 +48,11 @@ STUDIO_ANSWERS = [
     "입점 담당자가 입점 11일째에 한 번 전화해서 첫 수업 등록을 도와줘. "
     "대조군은 지금처럼 안내 메일만 받아.",
     "입점 후 10일 시점에 첫 수업이 없는 공방이 대상이야. "
-    "공방 단위로 나누고, 그날 시스템이 무작위로 반반 나눠.",
+    "공방 단위로 나누고, 그날 시스템이 무작위로 반반 나눠. 배정 결과는 운영 도구의 공방 "
+    "실험 그룹 필드에 기록돼.",
     "성공은 배정 후 30일 안에 첫 수업을 올리고 예약을 1건 이상 받은 것으로 "
-    "보면 돼. 공방별로 0/1로 뽑을 수 있어. 입점 취소 요청은 늘면 안 돼.",
+    "보면 돼. 예약 시스템의 수업·예약 기록에서 공방별로 0/1로 뽑을 수 있어. "
+    "입점 취소 요청은 늘면 안 돼. 취소 요청은 고객 문의 게시판에 남아.",
     "지금 그런 공방 중 30일 안에 성공하는 비율은 30% 정도야. 대상 공방은 하루 2곳 정도 "
     "생기고, 절대 15%p 개선이면 의미 있다고 봐.",
     "기간이 길어도 괜찮아. 그대로 가자.",
@@ -128,6 +132,7 @@ def test_signup_scenario_reaches_a_confirmed_design():
     assert any(m.role == "guardrail" for m in design.metrics)
     assert len(design.variants) == 2
     assert not design.id.endswith("-experiment")  # the model proposed a slug
+    assert_sources_recorded(design)
 
 
 def test_studio_call_experiment_is_designed_through_an_interview():
@@ -147,3 +152,13 @@ def test_studio_call_experiment_is_designed_through_an_interview():
     assert design.plan.n_control == 160
     assert any(m.role == "guardrail" for m in design.metrics)
     assert not {"D016", "D017"} & {issue.code for issue in design.validation}
+    assert_sources_recorded(design)
+
+
+def assert_sources_recorded(design):
+    """D-55: where the assignment and each 0/1 metric are recorded, in the user's words."""
+    print(f"assignment_source: {design.assignment_source}")
+    print({m.name: m.data_source for m in design.metrics})
+    assert design.assignment_source
+    assert all(m.data_source for m in design.metrics if m.type == "binary")
+    assert not {"D020", "D021"} & {issue.code for issue in design.validation}

@@ -1,7 +1,7 @@
-"""Scenario tests S01–S13 (docs/IMPLEMENTATION_PLAN.md §9.5): CSV + answers -> decision."""
+"""Scenario tests S01–S14 (docs/IMPLEMENTATION_PLAN.md §9.5): CSV + answers -> decision."""
 
 import pytest
-from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
+from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv, totals_csv
 
 from experiment_copilot.analysis import analyze
 from experiment_copilot.data import check_quality, load_csv
@@ -155,3 +155,45 @@ def test_the_same_input_gives_the_same_result(tmp_path, spec_data):
     second = run(tmp_path, spec_data, SCENARIO_B)
 
     assert first == second
+
+
+def run_totals(tmp_path, spec_data, groups, answers):
+    spec = designed_spec(spec_data)
+    loaded = load_csv(totals_csv(tmp_path / "totals.csv", groups))
+    return analyze(spec, loaded, check_quality(loaded, spec), answers, ANALYZED_AT)
+
+
+def test_s14_totals_skip_what_they_cannot_show_and_ask_u05(tmp_path, spec_data):
+    per_user = run(tmp_path, spec_data, SCENARIO_B)
+
+    result = run_totals(tmp_path, spec_data, SCENARIO_B, YES | {"U05": "yes"})
+
+    assert [status(result, code) for code in ("Q02", "Q05", "Q06")] == ["skipped"] * 3
+    assert "question U05 asks instead" in next(
+        c.message for c in result.validity.checks if c.code == "Q05"
+    )
+    assert status(result, "U05") == "pass"
+    assert result.input.format == "aggregated"
+    # The same numbers give the same statistics and the same decision.
+    assert result.metrics == per_user.metrics and result.srm == per_user.srm
+    assert result.decision.code == per_user.decision.code == "LAUNCH_CANDIDATE"
+    assert result.decision.before_launch == per_user.decision.before_launch
+    assert result.validity.status == "valid"
+    # Checks totals cannot show are never called passed (CLAUDE.md rule 6).
+    assert "Every data check passed" not in " ".join(result.decision.reasons)
+    assert "Every data check that totals allow passed" in result.decision.reasons[1]
+
+
+@pytest.mark.parametrize(("answer", "validity"), [("no", "invalid"), (None, "incomplete")])
+def test_s14_u05_counts_like_the_other_questions(tmp_path, spec_data, answer, validity):
+    answers = YES | ({"U05": answer} if answer else {})
+
+    result = run_totals(tmp_path, spec_data, SCENARIO_B, answers)
+
+    assert result.validity.status == validity
+    assert result.decision.code == "HOLD"
+
+
+def test_u05_is_only_asked_for_totals(tmp_path, spec_data):
+    with pytest.raises(ValueError, match="unexpected answers"):
+        run(tmp_path, spec_data, SCENARIO_B, YES | {"U05": "yes"})

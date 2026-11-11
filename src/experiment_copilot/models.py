@@ -47,6 +47,11 @@ class Metric(_Model):
     definition: str
     desired_direction: Literal["increase", "decrease"]
     column: str | None = None  # CSV column; None means the same as name
+    data_source: str | None = Field(  # D-55
+        None,
+        description="Where this metric's value is recorded, in the user's words (a table, an "
+        "event log, a report).",
+    )
     note: str | None = None
 
 
@@ -203,6 +208,7 @@ class ExperimentSpec(_Model):
     randomization_unit: str = Field("user", min_length=1)
     metrics: list[Metric] = []
     measurement_window: str | None = None  # how long each unit's outcome is counted (D-40)
+    assignment_source: str | None = None  # where each unit's variant is recorded (D-55)
     inputs: DesignInputs = Field(default_factory=DesignInputs)
     plan: SampleSizePlan | None = None  # derived
     validation: list[ValidationIssue] = []  # derived
@@ -255,7 +261,7 @@ class InputInfo(_Model):
 
     path: str
     sha256: str
-    format: Literal["user"]  # one row per user; the aggregated format is not supported yet
+    format: Literal["user", "aggregated"]  # one row per unit, or per variant with totals (D-53)
     encoding: str
     rows: int
 

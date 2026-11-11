@@ -7,7 +7,7 @@ planned sample of 3,839 users per group and a recommended 14 days.
 | File | What it is |
 |---|---|
 | `signup/spec.json`, `signup/design.md` | The confirmed design |
-| `signup/data/<scenario>.csv` | Results, one row per user |
+| `signup/data/<scenario>.csv` | Results, one row per user (`improvement_totals.csv`: the same improvement data as totals per variant) |
 | `signup/output/<scenario>/` | `analysis.json` and `report.md` for that CSV, with every question answered yes and no AI interpretation |
 
 | Scenario | What happened | Decision guidance |
@@ -18,6 +18,7 @@ planned sample of 3,839 users per group and a recommended 14 days.
 | `srm` | Users split 55:45 instead of 50:50 | On hold |
 | `cross_assigned` | Three users appear in both groups | On hold (data check fails) |
 | `guardrail_worse` | Signups up, but the error rate more than doubled | Launch not recommended |
+| `improvement_totals` | `improvement` exported as totals (`variant,users,...`): the same statistics, plus question U05 | Candidate for launch review |
 
 Try one yourself (no API key needed):
 

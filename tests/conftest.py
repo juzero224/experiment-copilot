@@ -26,6 +26,7 @@ def spec_data() -> dict:
             "decision": "Whether to replace the signup button with the new design",
         },
         "measurement_window": "Signup within the same visit",
+        "assignment_source": "The experiment table in the product database",
         "hypothesis": {
             "change": "New signup button design",
             "population": "Users who visit the signup page",
@@ -44,6 +45,7 @@ def spec_data() -> dict:
                 "role": "primary",
                 "type": "binary",
                 "definition": "Share of visitors who complete signup",
+                "data_source": "signup_completed event",
                 "desired_direction": "increase",
             },
             {
@@ -51,6 +53,7 @@ def spec_data() -> dict:
                 "role": "guardrail",
                 "type": "binary",
                 "definition": "Share of visitors who hit an error during signup",
+                "data_source": "signup_error event",
                 "desired_direction": "decrease",
             },
         ],
@@ -78,6 +81,7 @@ def spec_data_ko() -> dict:
             "decision": "회원가입 버튼을 새 디자인으로 바꿀지",
         },
         "measurement_window": "같은 방문 안에서 가입 완료",
+        "assignment_source": "제품 DB의 실험 배정 테이블",
         "hypothesis": {
             "change": "새 회원가입 버튼 디자인",
             "population": "가입 페이지를 방문한 사용자",
@@ -96,6 +100,7 @@ def spec_data_ko() -> dict:
                 "role": "primary",
                 "type": "binary",
                 "definition": "가입을 완료한 방문자 비율",
+                "data_source": "signup_completed 이벤트",
                 "desired_direction": "increase",
             },
             {
@@ -103,6 +108,7 @@ def spec_data_ko() -> dict:
                 "role": "guardrail",
                 "type": "binary",
                 "definition": "가입 중 오류를 겪은 방문자 비율",
+                "data_source": "signup_error 이벤트",
                 "desired_direction": "decrease",
             },
         ],

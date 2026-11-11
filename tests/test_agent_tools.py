@@ -250,6 +250,37 @@ def test_metric_definitions_cannot_carry_unsaid_numbers(spec_data):
     assert outcome.spec.metrics == spec.metrics
 
 
+def test_where_the_data_is_recorded_is_saved_in_the_users_words(spec_data):
+    """D-55: where the assignment and each metric are recorded; D020 and D021 go away."""
+    spec_data.pop("assignment_source")
+    metrics = [{k: v for k, v in m.items() if k != "data_source"} for m in spec_data["metrics"]]
+    spec = ExperimentSpec.model_validate(spec_data | {"metrics": metrics})
+    assert {"D020", "D021"} <= {issue.code for issue in validate_design(spec)}
+
+    updated = run(spec, "update_experiment", assignment_source="CRM의 실험 그룹 필드")
+    sourced = [m | {"data_source": "CRM 통화 기록"} for m in metrics]
+    outcome = run(updated.spec, "set_metrics", metrics=sourced)
+
+    assert updated.result["applied"] == ["assignment_source"]
+    assert outcome.spec.assignment_source == "CRM의 실험 그룹 필드"
+    assert {m.data_source for m in outcome.spec.metrics} == {"CRM 통화 기록"}
+    assert not {"D020", "D021"} & {issue["code"] for issue in outcome.result["issues"]}
+
+
+def test_data_sources_cannot_carry_unsaid_numbers(spec_data):
+    spec = ExperimentSpec.model_validate(spec_data)
+    metrics = [dict(m) for m in spec_data["metrics"]]
+    metrics[0]["data_source"] = "events 테이블, 최근 90일"
+
+    by_metric = run(spec, "set_metrics", metrics=metrics)
+    by_assignment = run(spec, "update_experiment", assignment_source="배정 표, 매일 3시 갱신")
+
+    assert by_metric.result["rejected"][0]["field"] == "metrics"
+    assert by_assignment.result["rejected"][0]["field"] == "assignment_source"
+    assert by_metric.spec.metrics == spec.metrics
+    assert by_assignment.spec.assignment_source == spec.assignment_source
+
+
 def test_a_partial_context_keeps_the_other_field(spec_data):
     spec = ExperimentSpec.model_validate(spec_data)
 

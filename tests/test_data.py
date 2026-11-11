@@ -3,7 +3,7 @@
 import hashlib
 
 import pytest
-from csvdata import SCENARIO_B, designed_spec, results_csv
+from csvdata import SCENARIO_B, designed_spec, results_csv, totals_csv
 
 from experiment_copilot import config
 from experiment_copilot.data import DataError, check_quality, group_counts, load_csv
@@ -82,12 +82,68 @@ def test_an_empty_file_is_an_error(tmp_path):
         load_csv(path)
 
 
-def test_aggregated_input_is_not_supported_yet(tmp_path):
+@pytest.mark.parametrize(
+    ("header", "data_format", "expected"),
+    [
+        ("variant,users,signup", "auto", "aggregated"),  # a users column and no id column
+        ("user_id,variant,users,signup", "auto", "user"),
+        ("variant,users,signup", "user", "user"),
+        ("user_id,variant,signup", "aggregated", "aggregated"),
+    ],
+)
+def test_the_format_comes_from_the_columns_unless_given(tmp_path, header, data_format, expected):
     path = tmp_path / "results.csv"
-    path.write_text("variant,users,signup\nA,14800,1480\nB,14760,1640\n", encoding="utf-8")
+    path.write_text(f"{header}\n", encoding="utf-8")
 
-    with pytest.raises(DataError, match="aggregated"):
-        load_csv(path)
+    assert load_csv(path, data_format=data_format).info.format == expected
+
+
+def test_totals_pass_and_count_like_the_same_rows_per_user(tmp_path, spec_data):
+    spec = designed_spec(spec_data)
+    totals = load_csv(totals_csv(tmp_path / "totals.csv", SMALL))
+    per_user = load_csv(results_csv(tmp_path / "results.csv", SMALL))
+
+    quality = check_quality(totals, spec)
+
+    assert quality.passed and quality.skipped == ()
+    assert quality.not_checkable == ("Q02", "Q05", "Q06")
+    assert totals.info.rows == 2
+    assert group_counts(totals, spec, quality) == group_counts(
+        per_user, spec, check_quality(per_user, spec)
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "code", "words"),
+    [
+        (["A,30,12,3", "B,30,15,2", "C,5,1,0"], "Q03", "'C'"),
+        (["A,30,12,3", "B,10,5,1", "B,20,10,1"], "Q03", "More than one row for group B"),
+        (["A,30,12,3", ",30,15,2", "B,30,15,2"], "Q03", "''"),
+        (["A,30,1.5,3", "B,30,15,2"], "Q04", "signup: '1.5'"),
+        (["A,30,12,", "B,-30,15,2"], "Q04", "users: '-30'; had_error: ''"),
+        (["A,30,31,3", "B,30,15,2"], "Q04", "More converted than users in the group: signup: A"),
+        (["A,30,12,3"], "Q07", "group B"),
+        (["A,30,12,3", "B,0,0,0"], "Q07", "group B"),
+    ],
+)
+def test_each_totals_problem_fails_its_check(tmp_path, spec_data, rows, code, words):
+    path = tmp_path / "totals.csv"
+    path.write_text("\n".join(["variant,users,signup,had_error", *rows]) + "\n", encoding="utf-8")
+
+    quality = check_quality(load_csv(path), designed_spec(spec_data))
+
+    assert list(quality.failures) == [code]
+    assert words in quality.failures[code]
+
+
+def test_totals_without_a_needed_column_stop_after_q01(tmp_path, spec_data):
+    path = totals_csv(tmp_path / "totals.csv", SMALL, header="variant,users,signup,errors")
+
+    quality = check_quality(load_csv(path), designed_spec(spec_data))
+
+    assert quality.failures == {"Q01": "Missing columns: had_error."}
+    assert quality.skipped == ("Q03", "Q04", "Q07")
+    assert quality.not_checkable == ("Q02", "Q05", "Q06")
 
 
 def test_clean_data_passes_every_check(tmp_path, spec_data):

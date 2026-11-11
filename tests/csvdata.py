@@ -26,6 +26,16 @@ def results_csv(path: Path, groups: dict, extra_rows=(), header: str = HEADER) -
     return path
 
 
+TOTALS_HEADER = "variant,users,signup,had_error"
+
+
+def totals_csv(path: Path, groups: dict, extra_rows=(), header: str = TOTALS_HEADER) -> Path:
+    """An aggregated CSV (D-53): one row per variant with the same numbers as results_csv."""
+    lines = [header, *(f"{v},{u},{s},{e}" for v, (u, s, e) in groups.items()), *extra_rows]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
 def designed_spec(spec_data: dict, **changes) -> ExperimentSpec:
     """The signup design from conftest, confirmed: 14,749 users per group, 21 days."""
     data = copy.deepcopy(spec_data) | changes

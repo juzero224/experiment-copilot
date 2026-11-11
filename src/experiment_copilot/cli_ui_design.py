@@ -11,7 +11,7 @@ import traceback
 from http import HTTPStatus
 from pathlib import Path
 
-from experiment_copilot import cli, cli_design, markdown_html, report, text
+from experiment_copilot import cli, cli_design, design_report, markdown_html, report, text
 from experiment_copilot.agent import design_agent, tables
 from experiment_copilot.agent.client import LLMError
 from experiment_copilot.models import ExperimentSpec
@@ -135,7 +135,7 @@ class Conversation:
                     f"{i.code} {i.message}" for i in proposed.validation if i.severity == "warning"
                 ],
                 "screen": cli_design.confirmation_screen(proposed),
-                "design_html": markdown_html.render(report.render_design(proposed)),
+                "design_html": markdown_html.render(design_report.render_design(proposed)),
             }
         )
         self._wait_for("confirm")

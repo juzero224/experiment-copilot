@@ -1,6 +1,8 @@
 """Reading and writing experiment files (docs/IMPLEMENTATION_PLAN.md §3.5)."""
 
 import hashlib
+import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from experiment_copilot.models import ExperimentSpec
@@ -22,10 +24,24 @@ def save_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def save_bytes(path: Path, data: bytes) -> None:
-    """Write a file's bytes unchanged (the local screen's copy of a results CSV, D-52)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+def save_chunks(folder: Path, chunks: Iterable[bytes]) -> tuple[Path, str]:
+    """Write bytes as they arrive to a new hidden file in folder, unchanged (the local
+    screen's results CSV, D-54). Returns the file and its SHA-256; the caller renames or
+    removes it. A partly written file is removed if writing fails."""
+    digest = hashlib.sha256()
+    with tempfile.NamedTemporaryFile(
+        dir=folder, prefix=".upload-", suffix=".part", delete=False
+    ) as file:
+        path = Path(file.name)
+        try:
+            for chunk in chunks:
+                file.write(chunk)
+                digest.update(chunk)
+        except BaseException:
+            file.close()
+            path.unlink(missing_ok=True)
+            raise
+    return path, digest.hexdigest()
 
 
 def sha256(data: bytes) -> str:

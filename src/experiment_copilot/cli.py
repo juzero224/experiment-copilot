@@ -15,7 +15,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from experiment_copilot import __version__, config, design, report, storage, text
+from experiment_copilot import __version__, config, design, design_report, report, storage, text
 from experiment_copilot.agent.client import OpenAIClient
 from experiment_copilot.models import (
     DesignInputs,
@@ -115,7 +115,7 @@ def validate_command(
     design_path = spec_path.with_name("design.md")
     try:
         storage.save_spec(confirmed, spec_path)
-        storage.save_text(design_path, report.render_design(confirmed))
+        storage.save_text(design_path, design_report.render_design(confirmed))
     except OSError as error:
         _save_failed(spec_path.parent, error, lang)
     console.print(t("Confirmed. Saved {spec} and {design}.", spec=spec_path, design=design_path))

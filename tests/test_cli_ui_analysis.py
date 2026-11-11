@@ -1,22 +1,23 @@
-"""The local screen's analysis (docs/IMPLEMENTATION_PLAN.md §4.5, D-52).
+"""The local screen's analysis (docs/IMPLEMENTATION_PLAN.md §4.5, D-52, D-54).
 
 The server runs on port 0 in a thread and is called through urllib, as in test_cli_ui.py.
 The analysis must be the CLI's: the same copy and answers give the same analysis.json and
 report.md as `expcopilot analyze`.
 """
 
-import base64
 import json
+import socket
 import threading
+import urllib.parse
 
 import pytest
-from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
+from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv, totals_csv
 from fakes import FakeLLMClient
 from test_cli_analyze import YES, interpretation
 from test_cli_ui import request
 from typer.testing import CliRunner
 
-from experiment_copilot import cli, cli_analyze, cli_ui_analysis, storage
+from experiment_copilot import cli, cli_analyze, cli_ui_analysis, config, storage
 from experiment_copilot.agent.client import MissingApiKeyError
 from experiment_copilot.analysis import DECISION_LABELS
 from experiment_copilot.cli import app
@@ -53,11 +54,11 @@ def screen(tmp_path, spec_data):
     server.server_close()
 
 
-def send(base, raw, name="results.csv", **options):
-    content = base64.b64encode(raw).decode()
-    return request(
-        f"{base}/api/experiments/{NAME}/data", {"name": name, "content": content} | options
-    )
+def send(base, raw, name="results.csv", headers=None, **options):
+    """The file's bytes as the screen sends them (D-54): the body is the file itself."""
+    query = urllib.parse.urlencode({"name": name} | options)
+    sent = {"Content-Type": "application/octet-stream"} | (headers or {})
+    return request(f"{base}/api/experiments/{NAME}/data?{query}", raw=raw, headers=sent)
 
 
 def analyze(base, file, **body):
@@ -141,19 +142,62 @@ def test_a_quality_failure_asks_nothing_and_its_ids_stay_on_the_screen(screen):
     assert "A000001" not in json.dumps(analysis) and "A000001" not in report_md
 
 
-def test_a_file_that_is_not_a_readable_csv_is_refused_without_a_copy(screen):
-    base, folder, _ = screen
+def test_refused_files_leave_no_copy_and_no_partial_file(screen):
+    base, folder, raw = screen
+    port = base.rsplit(":", 1)[1]
 
     empty = send(base, b"")
-    aggregated = send(base, b"variant,users,signup\nA,14800,1480\nB,14760,1640\n")
-    not_base64 = request(
-        f"{base}/api/experiments/{NAME}/data", {"name": "x.csv", "content": "not base64!"}
-    )
+    not_text = send(base, bytes(range(256)) * 4)
+    as_json = send(base, raw, headers={"Content-Type": "application/json"})
+    other_host = send(base, raw, headers={"Host": f"evil.example:{port}"})
 
-    assert empty[0] == aggregated[0] == 422
-    assert "aggregated input is not supported yet" in aggregated[1]["error"]
-    assert not_base64[0] == 400
+    assert empty[0] == not_text[0] == 422
+    assert as_json[0] == 415 and other_host[0] == 403
     assert not (folder / "data").exists()
+    assert sorted(p.name for p in folder.iterdir()) == ["spec.json"]
+
+
+def test_a_file_cut_off_before_its_length_is_refused(screen):
+    base, folder, _ = screen
+    host = base.removeprefix("http://")
+    head = (
+        f"POST /api/experiments/{NAME}/data?name=cut.csv HTTP/1.1\r\nHost: {host}\r\n"
+        "Content-Type: application/octet-stream\r\nContent-Length: 1000\r\n\r\n"
+    )
+    address, port = host.split(":")
+    with socket.create_connection((address, int(port)), timeout=10) as connection:
+        connection.sendall(head.encode() + b"variant,users\n")
+        connection.shutdown(socket.SHUT_WR)
+        reply = connection.makefile("rb").read().decode()
+
+    assert reply.split()[1] == "400" and "did not arrive in full" in reply
+    assert sorted(p.name for p in folder.iterdir()) == ["spec.json"]
+
+
+def test_a_large_file_is_written_piece_by_piece(screen, monkeypatch):
+    base, folder, raw = screen
+    monkeypatch.setattr(config, "UPLOAD_CHUNK_BYTES", 1000)  # the CSV is about 400 KB
+
+    status, data = send(base, raw)
+
+    assert status == 200, data
+    assert (folder / "data" / data["file"]).read_bytes() == raw
+    assert data["file"] == f"results-{storage.sha256(raw)[:8]}.csv"
+
+
+def test_totals_are_received_and_ask_u05_too(tmp_path, screen):
+    base, folder, _ = screen
+    raw = totals_csv(tmp_path / "totals.csv", SCENARIO_B).read_bytes()
+
+    checked = send(base, raw, name="totals.csv")[1]
+    status, data = analyze(base, checked["file"], answers=ALL_YES | {"U05": "yes"}, interpret=False)
+
+    assert checked["format"] == "aggregated" and checked["passed"] is True
+    assert [q["code"] for q in checked["questions"]][-1] == "U05"
+    assert status == 200, data
+    analysis, _ = saved(folder)
+    assert analysis["input"]["format"] == "aggregated"
+    assert analysis["decision"]["code"] == "LAUNCH_CANDIDATE"
 
 
 def test_a_draft_is_not_analyzable(tmp_path, spec_data):
@@ -273,5 +317,6 @@ def test_questions_and_summary_follow_the_request_language(tmp_path, spec_data_k
     ],
 )
 def test_copy_names_keep_only_safe_characters(name, stem):
-    assert cli_ui_analysis.copy_name(name, b"a") == f"{stem}-{storage.sha256(b'a')[:8]}.csv"
-    assert cli_ui_analysis.COPY.fullmatch(cli_ui_analysis.copy_name(name, b"a"))
+    sha256 = storage.sha256(b"a")
+    assert cli_ui_analysis.copy_name(name, sha256) == f"{stem}-{sha256[:8]}.csv"
+    assert cli_ui_analysis.COPY.fullmatch(cli_ui_analysis.copy_name(name, sha256))

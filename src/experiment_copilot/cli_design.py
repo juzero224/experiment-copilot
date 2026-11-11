@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from experiment_copilot import cli, config, design, report, storage, text
+from experiment_copilot import cli, config, design, design_report, report, storage, text
 from experiment_copilot.agent import design_agent, tables
 from experiment_copilot.agent.client import LLMError, MissingApiKeyError
 from experiment_copilot.models import ExperimentSpec
@@ -223,7 +223,9 @@ class DesignFiles:
             updated = updated.model_copy(update={"id": folder.name})
             self.spec_path = folder / "spec.json"
         storage.save_spec(updated, self.spec_path)
-        storage.save_text(self.spec_path.with_name("design.md"), report.render_design(updated))
+        storage.save_text(
+            self.spec_path.with_name("design.md"), design_report.render_design(updated)
+        )
         self.record()  # the folder may be new: write what the conversation held so far
         return updated
 

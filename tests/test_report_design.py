@@ -1,4 +1,4 @@
-"""Tests for report.render_design (docs/IMPLEMENTATION_PLAN.md §10.1).
+"""Tests for design_report.render_design (docs/IMPLEMENTATION_PLAN.md §10.1).
 
 The golden file is the reviewed reference output. After an intended change, regenerate
 it with UPDATE_GOLDEN=1, review the diff, and commit it together with the change.
@@ -12,8 +12,8 @@ import pytest
 
 from experiment_copilot.checks import UNVERIFIABLE, data_checks, user_questions
 from experiment_copilot.design import recompute
+from experiment_copilot.design_report import render_design
 from experiment_copilot.models import ExperimentSpec
-from experiment_copilot.report import render_design
 from experiment_copilot.text_ko import KO
 
 GOLDEN = Path(__file__).parent / "golden" / "design_signup.md"
@@ -144,6 +144,48 @@ def test_missing_context_and_window_are_shown_and_warned(spec_data):
     assert "## Context\n\nNot written yet." in rendered
     assert "- **Measurement window:** not written yet" in rendered
     assert "| D016 | warning |" in rendered and "| D017 | warning |" in rendered
+
+
+def test_the_results_data_section_follows_the_spec(spec_data):
+    """D-55: records with where they are kept, the CSV columns, and the totals header."""
+    spec_data.pop("assignment_source")
+    spec_data["metrics"][0]["column"] = "signed_up"
+    spec_data["metrics"][1].pop("data_source")
+    spec_data["metrics"].append(
+        {
+            "name": "revenue",
+            "role": "secondary",
+            "type": "unsupported",
+            "definition": "Revenue per visitor",
+            "desired_direction": "increase",
+            "data_source": "billing table",
+        }
+    )
+
+    rendered = render_design(recompute(ExperimentSpec.model_validate(spec_data)))
+
+    section = rendered.split("## Results data to collect")[1].split("## Checks at analysis")[0]
+    assert (
+        "| Assignment | Each user that enters the experiment (when: First visit to the signup "
+        "page): its id and the variant it got (`A`, `B`) | not written yet |"
+    ) in section
+    assert (
+        "| `signup` (primary) | Share of visitors who complete signup | signup_completed" in section
+    )
+    assert (
+        "| `had_error` (guardrail) | Share of visitors who hit an error during signup | not "
+        in section
+    )
+    assert "Revenue per visitor (not analyzed in v0.1: check by hand) | billing table |" in section
+    assert "```csv\nuser_id,variant,signed_up,had_error\n```" in section
+    assert "```csv\nvariant,users,signed_up,had_error\n```" in section
+    assert "| `signed_up` | 1 if the user counts toward this metric" in section
+    assert "revenue" not in section.split("### Results CSV")[1]
+    assert "| D020 | warning |" in rendered
+    assert (
+        "| D021 | warning | Where these metrics are recorded is not written: had_error." in rendered
+    )
+    assert "- **U05** (Only with an aggregated CSV) Before totaling" in rendered
 
 
 def test_rendering_is_deterministic(spec_data):

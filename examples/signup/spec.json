@@ -40,6 +40,7 @@
       "definition": "Share of visitors who complete signup",
       "desired_direction": "increase",
       "column": null,
+      "data_source": "The signup_completed event in the product analytics log",
       "note": null
     },
     {
@@ -49,10 +50,12 @@
       "definition": "Share of visitors who hit an error during signup",
       "desired_direction": "decrease",
       "column": null,
+      "data_source": "The signup_error event in the product analytics log",
       "note": null
     }
   ],
   "measurement_window": "Signup within 7 days of the first view of the signup page",
+  "assignment_source": "The experiment assignment table: visitor id, button, first view time",
   "inputs": {
     "baseline_rate": {
       "value": 0.1,

@@ -68,6 +68,11 @@ class UpdateExperimentArgs(ToolArgs):
         None,
         description="How long each unit's outcome is counted, e.g. '30 days after assignment'.",
     )
+    assignment_source: str | None = Field(
+        None,
+        description="Where it is recorded which unit got which variant, in the user's words "
+        "(e.g. the assignment table or the CRM field).",
+    )
     risks: list[str] | None = Field(
         None, description="Risks to the experiment and how each is handled; replaces the list."
     )

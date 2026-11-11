@@ -1,20 +1,21 @@
-"""The local screen's analysis (docs/IMPLEMENTATION_PLAN.md §4.5, D-52).
+"""The local screen's analysis (docs/IMPLEMENTATION_PLAN.md §4.5, D-52, D-54).
 
-The screen sends the chosen CSV's bytes. A copy is saved in the experiment's data/ folder,
-so the report's file, SHA-256 and command point at a file that exists. From there it is the
-CLI's order: quality checks, the fixed questions only when they pass, analysis.analyze, the
-optional interpretation, and the same analysis.json and report.md (cli_analyze). Every
-check and judgment still comes from that code; this module only receives and returns.
+The screen sends the chosen CSV's bytes as they are, and they are written to disk as they
+arrive. A copy is saved in the experiment's data/ folder, so the report's file, SHA-256
+and command point at a file that exists. From there it is the CLI's order: quality checks,
+the fixed questions only when they pass, analysis.analyze, the optional interpretation,
+and the same analysis.json and report.md (cli_analyze). Every check and judgment still
+comes from that code; this module only receives and returns.
 """
 
-import base64
-import binascii
 import re
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
+from typing import BinaryIO
 
-from experiment_copilot import analysis, cli, cli_analyze, markdown_html, storage, text
+from experiment_copilot import analysis, cli, cli_analyze, config, markdown_html, storage, text
 from experiment_copilot.cli_ui_design import ApiError
 from experiment_copilot.models import ExperimentSpec
 
@@ -23,45 +24,74 @@ COPY = re.compile(r"\w[\w.-]*\.csv")  # a copy's name: no folders, no leading do
 UNSAFE = re.compile(r"[^\w.-]")
 
 
-def copy_name(name: str, raw: bytes) -> str:
+class Body:
+    """A request body of known length, read UPLOAD_CHUNK_BYTES at a time (D-54)."""
+
+    def __init__(self, stream: BinaryIO, length: int) -> None:
+        self.stream, self.left = stream, length
+
+    def chunks(self) -> Iterator[bytes]:
+        while self.left > 0:
+            chunk = self.stream.read(min(config.UPLOAD_CHUNK_BYTES, self.left))
+            if not chunk:  # the connection ended early; self.left says how much is missing
+                return
+            self.left -= len(chunk)
+            yield chunk
+
+    def drain(self) -> None:
+        """Read what is left, so a refusal reaches the browser (§4.5)."""
+        for _ in self.chunks():
+            pass
+
+
+def copy_name(name: str, sha256: str) -> str:
     """`<original name>-<first 8 of SHA-256>.csv`: the same file keeps its name, a changed
     one gets a new name, so an earlier copy is never overwritten (D-52)."""
     stem = UNSAFE.sub("_", Path(name).stem).lstrip("._-") or "results"
-    return f"{stem}-{storage.sha256(raw)[:8]}.csv"
+    return f"{stem}-{sha256[:8]}.csv"
 
 
-def receive(spec_path: Path, spec: ExperimentSpec, body: dict) -> dict:
-    """Check a sent CSV like `analyze` does before asking anything; save its copy if it
-    reads as a CSV. Returns the copy's name, warnings, the quality result and, when the
-    checks pass, the questions."""
+def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], body: Body) -> dict:
+    """Check a sent CSV like `analyze` does before asking anything; keep its copy if it
+    reads as a CSV. `options` are the file's name and the column and encoding choices.
+    Returns the copy's name, its format, warnings, the quality result and, when the checks
+    pass, the questions."""
     from experiment_copilot import data  # pandas loads only when data arrives
 
     lang = _require_confirmed(spec_path, spec)
     t = text.translator(lang)
+    user_col, variant_col, encoding = _columns(options)
     try:
-        raw = base64.b64decode(str(body.get("content") or ""), validate=True)
-    except (binascii.Error, ValueError):
-        raise ApiError(HTTPStatus.BAD_REQUEST, "The file must be sent as base64.") from None
-    user_col, variant_col, encoding = _columns(body)
-    path = spec_path.parent / DATA_FOLDER / copy_name(str(body.get("name") or ""), raw)
-    try:
-        loaded = data.parse_csv(raw, path, encoding, user_col, lang)
-    except data.DataError as error:
-        raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
-    try:
-        storage.save_bytes(path, raw)
+        partial, sha256 = storage.save_chunks(spec_path.parent, body.chunks())
     except OSError as error:
-        raise _save_failed(path.parent, error, lang) from None
+        raise _save_failed(spec_path.parent, error, lang) from None
+    try:
+        if body.left:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "The file did not arrive in full.")
+        path = spec_path.parent / DATA_FOLDER / copy_name(options.get("name", ""), sha256)
+        try:
+            loaded = data.parse_csv(partial.read_bytes(), path, encoding, user_col, lang)
+        except data.DataError as error:
+            raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
+        try:
+            path.parent.mkdir(exist_ok=True)
+            partial.replace(path)
+        except OSError as error:
+            raise _save_failed(path.parent, error, lang) from None
+    finally:
+        partial.unlink(missing_ok=True)
     quality = data.check_quality(loaded, spec, user_col, variant_col)
+    aggregated = loaded.info.format == "aggregated"
     return {
         "file": path.name,
+        "format": loaded.info.format,
         "warnings": [t("Warning: {warning}", warning=w) for w in loaded.warnings],
         "passed": quality.passed,
         "problems": [] if quality.passed else cli_analyze.quality_lines(quality, lang),
         "questions": (
             [
                 {"code": code, "text": question}
-                for code, question in cli_analyze.questions(spec, lang)
+                for code, question in cli_analyze.questions(spec, lang, aggregated)
             ]
             if quality.passed
             else []

@@ -1,4 +1,4 @@
-"""Design validation rules D001-D019 (docs/IMPLEMENTATION_PLAN.md §7).
+"""Design validation rules D001-D021 (docs/IMPLEMENTATION_PLAN.md §7).
 
 design.validate_design() runs these on a spec and the plan it computes from the inputs.
 Each rule group is a pure function of what it is given, with messages in the request's
@@ -63,6 +63,34 @@ def context_issues(spec: ExperimentSpec, lang: str) -> list[ValidationIssue]:
                     unit=text.unit_name(spec.randomization_unit, lang),
                 ),
                 "measurement_window",
+            )
+        )
+    # Where the results data comes from (D-55): found out before the experiment, not after.
+    if not (spec.assignment_source or "").strip():
+        issues.append(
+            _issue(
+                "D020",
+                "warning",
+                t(
+                    "Where the assignment is recorded is not written: say where it is kept "
+                    "which {unit} got which variant, so the results can be matched to groups.",
+                    unit=text.unit_name(spec.randomization_unit, lang),
+                ),
+                "assignment_source",
+            )
+        )
+    unsourced = [m.name for m in spec.metrics if m.type == "binary" and not (m.data_source or "")]
+    if unsourced:
+        issues.append(
+            _issue(
+                "D021",
+                "warning",
+                t(
+                    "Where these metrics are recorded is not written: {names}. Say where each "
+                    "value comes from, so it can be collected.",
+                    names=", ".join(unsourced),
+                ),
+                "metrics",
             )
         )
     return issues

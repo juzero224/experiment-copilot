@@ -50,16 +50,42 @@ UNVERIFIABLE = (
 )
 
 
-def data_checks(lang: str = "en") -> list[tuple[str, str]]:
-    """(a) The data checks as shown to the user."""
+# The same checks on an aggregated CSV, one row per variant with totals (D-53). Q02, Q05
+# and Q06 keep their wording and are recorded as not checkable; U05 asks instead.
+TOTALS_CHECKS = {
+    "Q01": "The results CSV has the variant, users and metric columns.",
+    "Q03": "Every variant value is one defined in this design, in one row each.",
+    "Q04": "Users and metric values are whole numbers of 0 or more, and no metric count is "
+    "above its group's users.",
+    "Q07": "Every group has a row with more than 0 users.",
+}
+
+
+def data_checks(lang: str = "en", aggregated: bool = False) -> list[tuple[str, str]]:
+    """(a) The data checks as shown to the user, for one row per unit or for totals."""
     threshold = f"{config.SRM_P_THRESHOLD:g}"
-    return [(code, text.tr(lang, check, threshold=threshold)) for code, check in DATA_CHECKS]
+    wording = {**dict(DATA_CHECKS), **(TOTALS_CHECKS if aggregated else {})}
+    return [(code, text.tr(lang, wording[code], threshold=threshold)) for code, _ in DATA_CHECKS]
+
+
+def totals_question(unit: str = "user", lang: str = "en") -> tuple[str, str]:
+    """(b) U05, asked only for an aggregated CSV: what its totals cannot show (D-53)."""
+    return (
+        "U05",
+        text.tr(
+            lang,
+            "Before totaling, did you check in the source data that no value was missing, "
+            "and that no {unit} appeared twice in a group or in both groups?",
+            unit=unit,
+        ),
+    )
 
 
 def user_questions(
-    recommended_days: int | None, unit: str = "user", lang: str = "en"
+    recommended_days: int | None, unit: str = "user", lang: str = "en", aggregated: bool = False
 ) -> list[tuple[str, str]]:
-    """(b) Questions asked at analysis time; "yes" means the condition was kept.
+    """(b) Questions asked at analysis time; "yes" means the condition was kept. U05 is
+    added for an aggregated CSV.
 
     unit is the randomization unit as written in text (text.unit_name).
     """
@@ -92,10 +118,20 @@ def user_questions(
                 unit=unit,
             ),
         ),
+        *([totals_question(unit, lang)] if aggregated else []),
     ]
 
 
 def quality_check(code: str, description: str, quality: data.Quality, t) -> Check:
+    if code in quality.not_checkable:
+        return Check(
+            code=code,
+            kind="data",
+            status="skipped",
+            effect="none",
+            message=f"{description} "
+            f"{t('Not checkable from totals (an aggregated CSV); question U05 asks instead.')}",
+        )
     if code in quality.skipped:
         return Check(
             code=code,

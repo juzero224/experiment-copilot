@@ -167,6 +167,16 @@ KO: dict[str, str] = {
     "counted after assignment.": (
         "측정 기간이 적혀 있지 않습니다. 배정 후 각 {unit}의 결과를 얼마 동안 셀지 적으세요."
     ),
+    "Where the assignment is recorded is not written: say where it is kept which {unit} "
+    "got which variant, so the results can be matched to groups.": (
+        "배정 기록 위치가 적혀 있지 않습니다. 각 {unit}의 배정 그룹이 어디에 기록되는지 적어야 "
+        "결과를 그룹과 맞출 수 있습니다."
+    ),
+    "Where these metrics are recorded is not written: {names}. Say where each value comes "
+    "from, so it can be collected.": (
+        "데이터 출처가 적혀 있지 않은 지표: {names}. 각 값이 어디에 기록되는지 적어야 결과를 "
+        "모을 수 있습니다."
+    ),
     "Define exactly two variants: one control and one treatment.": (
         "변형을 정확히 두 개 정의하세요: 대조군 하나, 처리군 하나."
     ),
@@ -259,6 +269,17 @@ KO: dict[str, str] = {
     "No id appears twice in the same group.": "같은 그룹 안에 두 번 나오는 id가 없다.",
     "No id appears in both groups.": "두 그룹에 모두 나오는 id가 없다.",
     "Every group has at least one row.": "모든 그룹에 행이 하나 이상 있다.",
+    "The results CSV has the variant, users and metric columns.": (
+        "결과 CSV에 variant, users, 지표 컬럼이 있다."
+    ),
+    "Every variant value is one defined in this design, in one row each.": (
+        "variant 값이 모두 이 설계에 정의된 값이고, 그룹마다 한 행이다."
+    ),
+    "Users and metric values are whole numbers of 0 or more, and no metric count is "
+    "above its group's users.": (
+        "users와 지표 값이 0 이상의 정수이고, 어떤 지표 수도 그 그룹의 users보다 크지 않다."
+    ),
+    "Every group has a row with more than 0 users.": "모든 그룹에 users가 0보다 큰 행이 있다.",
     "The group sizes fit the planned split (sample ratio mismatch if the chi-square "
     "p-value is below {threshold}).": (
         "그룹 크기가 계획한 배정 비율에 맞는다 (카이제곱 p-value가 {threshold} 미만이면 "
@@ -354,6 +375,14 @@ KO: dict[str, str] = {
         "데이터 품질 검사가 실패해 묻지 않았습니다."
     ),
     "Not checked because Q01 failed.": "Q01이 실패해 검사하지 않았습니다.",
+    "Not checkable from totals (an aggregated CSV); question U05 asks instead.": (
+        "집계형 CSV의 합계로는 확인할 수 없어, 대신 질문 U05로 묻습니다."
+    ),
+    "Before totaling, did you check in the source data that no value was missing, and "
+    "that no {unit} appeared twice in a group or in both groups?": (
+        "집계하기 전 원본에서 빈 값이 없고, {unit} 중 같은 그룹에 두 번 나오거나 두 그룹에 "
+        "모두 나온 것이 없음을 확인했나요?"
+    ),
     "Guardrail `{name}` got significantly worse.": (
         "Guardrail `{name}`에서 유의한 악화가 나타났습니다."
     ),
@@ -361,6 +390,11 @@ KO: dict[str, str] = {
     "The primary metric improved significantly.": "Primary 지표가 유의하게 개선됐습니다.",
     "Every data check passed and every question was answered yes.": (
         "모든 데이터 검사를 통과했고 모든 질문에 예라고 답했습니다."
+    ),
+    "Every data check that totals allow passed (Q02, Q05 and Q06 cannot be checked from "
+    "totals), and every question was answered yes.": (
+        "합계로 할 수 있는 데이터 검사는 모두 통과했고(Q02, Q05, Q06은 합계로 확인할 수 없음), "
+        "모든 질문에 예라고 답했습니다."
     ),
     "No guardrail got significantly worse. That is not evidence that the guardrails are "
     "unaffected; review their worst-case changes.": (
@@ -448,6 +482,13 @@ KO: dict[str, str] = {
     "analysis could not check are still open.": (
         "모든 데이터 검사를 통과했고 모든 질문에 예라고 답했습니다. 이 분석이 확인하지 못한 "
         "항목은 여전히 남아 있습니다."
+    ),
+    "Every data check that totals allow passed and you answered yes to every question. "
+    "Missing values, duplicates and ids in both groups cannot be checked from totals; your "
+    "answer to U05 is a statement. The items this analysis could not check are still open.": (
+        "합계로 할 수 있는 데이터 검사는 모두 통과했고 모든 질문에 예라고 답했습니다. 빈 값, "
+        "중복, 두 그룹에 모두 나온 id는 합계로 확인할 수 없고, U05의 답은 사용자 진술입니다. "
+        "이 분석이 확인하지 못한 항목은 여전히 남아 있습니다."
     ),
     "Something is still missing: the planned sample was not reached, or a question was "
     'answered "don\'t know". Results are for reference only.': (
@@ -570,11 +611,6 @@ KO: dict[str, str] = {
     "none within the interval": "구간 안에 없음",
     # --- Results CSV (data.py) ------------------------------------------------------
     "Could not read {path} as CSV: {error}": "CSV로 읽을 수 없습니다: {path} ({error})",
-    "{path} looks like an aggregated CSV (a 'users' column and no '{column}' column). "
-    "v0.1 reads one row per user; aggregated input is not supported yet.": (
-        "{path}: 집계형 CSV로 보입니다 ('users' 컬럼이 있고 '{column}' 컬럼이 없음). "
-        "v0.1은 배정 단위 하나당 한 행인 데이터만 읽고, 집계형 입력은 아직 지원하지 않습니다."
-    ),
     "Missing columns: {columns}.": "없는 컬럼: {columns}.",
     "Empty values: {counts}. They are not treated as 0; fix the source data.": (
         "빈 값: {counts}. 0으로 간주하지 않으니 원본 데이터를 고치세요."
@@ -595,6 +631,12 @@ KO: dict[str, str] = {
         "배정 로직, id 매핑, 로그 결합 방식. 원본 데이터를 고친 뒤 다시 분석하세요."
     ),
     "No rows in group {groups}.": "행이 없는 그룹: {groups}.",
+    "More than one row for group {groups}; rows are not added up.": (
+        "행이 두 개 이상인 그룹: {groups}. 행을 더하지 않습니다."
+    ),
+    "Values that are not whole numbers of 0 or more: {bad}.": "0 이상의 정수가 아닌 값: {bad}.",
+    "More converted than users in the group: {over}.": "users보다 큰 지표 수: {over}.",
+    "No row, or 0 users, for group {groups}.": "행이 없거나 users가 0인 그룹: {groups}.",
     "Could not read the file as {encoding}: {error}": (
         "{encoding} 인코딩으로 파일을 읽을 수 없습니다: {error}"
     ),
@@ -754,7 +796,14 @@ KO: dict[str, str] = {
     "Analyze results against a confirmed design; saves analysis.json and report.md.": (
         "확정된 설계로 결과를 분석하고 analysis.json과 report.md를 저장합니다."
     ),
-    "Results CSV with one row per user.": "배정 단위 하나당 한 행인 결과 CSV.",
+    "Results CSV: one row per unit, or one row per variant with totals.": (
+        "결과 CSV: 배정 단위 하나당 한 행, 또는 변형 하나당 합계 한 행."
+    ),
+    "user: one row per unit. aggregated: one row per variant with a users column and "
+    "metric totals. auto: aggregated when there is a users column and no id column.": (
+        "user: 배정 단위 하나당 한 행. aggregated: 변형 하나당 한 행(users 컬럼과 지표 "
+        "합계). auto: users 컬럼이 있고 id 컬럼이 없으면 aggregated."
+    ),
     "The confirmed design (spec.json).": "확정된 설계 (spec.json).",
     "Id column of the randomized unit (user, account...).": (
         "배정 단위(사용자, 고객사 등)의 id 컬럼."
@@ -843,8 +892,9 @@ KO: dict[str, str] = {
     "Written by": "누가 썼나",
     "Checked by": "무엇으로 확인했나",
     "The user, as typed": "사용자 원문",
-    "Context, hypothesis, variants, metrics, risks, open questions, assumptions": (
-        "상황과 결정, 가설, 변형, 지표, 위험, 미결 질문, 가정"
+    "Context, hypothesis, variants, metrics, where the data is recorded, risks, open "
+    "questions, assumptions": (
+        "상황과 결정, 가설, 변형, 지표, 데이터 기록 위치, 위험, 미결 질문, 가정"
     ),
     "In a design conversation, the AI summarizing what the user said": (
         "design 대화에서는 AI가 사용자의 말을 정리"
@@ -857,9 +907,58 @@ KO: dict[str, str] = {
     "In a design conversation, code matched each quote against the user's messages": (
         "design 대화에서는 코드가 인용 문장을 대화 원문과 대조"
     ),
-    "Defaults, derived values, sample size and duration, stopping rule, analysis checks, "
-    "validation": "기본값·파생값, 표본 크기와 기간, 종료 기준, 분석 시 확인 항목, 검증",
+    "Defaults, derived values, sample size and duration, stopping rule, results data "
+    "format, analysis checks, validation": (
+        "기본값·파생값, 표본 크기와 기간, 종료 기준, 결과 데이터 형식, 분석 시 확인 항목, 검증"
+    ),
     "The same inputs always give the same result": "같은 입력이면 늘 같은 결과",
+    # Results data to collect (design_report.results_data, D-55)
+    "Results data to collect": "결과 데이터 준비",
+    "Set up these records before the experiment starts. Export the data once, after the "
+    "stopping rule is met: looking at results earlier is peeking.": (
+        "아래 기록은 실험을 시작하기 전에 준비하세요. 데이터는 종료 기준을 채운 뒤 한 번 "
+        "뽑습니다. 그 전에 결과를 보면 peeking이 됩니다."
+    ),
+    "Records to keep": "실험하는 동안 남길 기록",
+    "Record": "기록",
+    "What": "내용",
+    "Where it is recorded": "기록 위치",
+    "Assignment": "배정",
+    "Each {unit} that enters the experiment (when: {trigger}): its id and the variant it "
+    "got ({keys})": "실험에 들어오는 {unit}마다(시점: {trigger}) id와 배정된 변형({keys})",
+    "(not analyzed in v0.1: check by hand)": "(v0.1에서 분석하지 않음: 직접 확인)",
+    "Results CSV": "분석용 CSV",
+    "One row per {unit}, for every {unit} assigned, including those that did nothing. A "
+    "value you do not know is left empty, not 0: the analysis reports it.": (
+        "배정된 {unit}마다 한 행이고, 아무것도 하지 않은 {unit}도 넣습니다. 모르는 값은 0이 "
+        "아니라 빈칸으로 두세요. 분석이 빈 값을 알려 줍니다."
+    ),
+    "Column": "열",
+    "What goes in it": "넣을 값",
+    "The {unit}'s id. Each {unit} appears in one row and one group.": (
+        "{unit} id. {unit}마다 한 행, 한 그룹에만 나옵니다."
+    ),
+    "The variant it was assigned: {keys}.": "배정된 변형: {keys}.",
+    "1 if the {unit} counts toward this metric within the measurement window ({window}), "
+    "else 0. Metric: {definition}": (
+        "측정 기간({window}) 안에 이 지표에 해당하면 1, 아니면 0. 지표: {definition}"
+    ),
+    "Other id or variant column names work with `--user-col` and `--variant-col`.": (
+        "id나 변형 열 이름이 다르면 `--user-col`, `--variant-col`로 알려 주면 됩니다."
+    ),
+    "The first line of the file:": "파일의 첫 줄:",
+    "If you can only export totals": "합계만 뽑을 수 있다면",
+    "One row per variant works too: `users` is how many were assigned to the group, and "
+    "each metric column is how many of them have 1.": (
+        "변형 하나당 한 행도 됩니다. `users`는 그 그룹에 배정된 수이고, 지표 열은 그중 1인 "
+        "수입니다."
+    ),
+    "Totals cannot show missing values, or a {unit} that appears twice or in both groups, "
+    "so Q02, Q05 and Q06 are not checked and question U05 is asked instead.": (
+        "합계로는 빈 값이나, 두 번 나오거나 두 그룹에 모두 나온 {unit} 같은 문제를 볼 수 "
+        "없어서 Q02, Q05, Q06은 검사하지 않고 대신 질문 U05를 묻습니다."
+    ),
+    "(Only with an aggregated CSV)": "(집계형 CSV로 분석할 때만)",
     # Tables computed by code in the design conversation (D-44, D-45)
     "Computed by code: sample size and duration": "코드 계산: 표본 크기와 기간",
     "Computed by code: sample size by MDE": "코드 계산: MDE별 표본 크기",
@@ -949,8 +1048,10 @@ KO: dict[str, str] = {
     "Analyze results": "결과 분석",
     "Report": "리포트",
     "Results data": "결과 데이터",
-    "Choose the results CSV: one row per randomized unit, with its group and 0/1 metric columns.": (
-        "결과 CSV를 고르세요. 배정 단위 하나가 한 행이고, 그룹 열과 0/1 지표 열이 있어야 합니다."
+    "Choose the results CSV: one row per randomized unit, or one row per group with "
+    "totals. The design document lists the columns under Results data to collect.": (
+        "결과 CSV를 고르세요. 배정 단위 하나가 한 행이거나, 그룹 하나가 합계 한 행입니다. "
+        "필요한 열은 설계서의 '결과 데이터 준비'에 있습니다."
     ),
     "Choose file": "파일 고르기",
     "Column names and encoding": "열 이름과 인코딩",

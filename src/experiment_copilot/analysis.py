@@ -83,14 +83,14 @@ def analyze(
         raise ValueError("analysis needs a confirmed design (status: designed)")
     lang = text.language(spec.request)
     t = text.translator(lang)
-    questions = user_questions(
-        plan.recommended_days, text.unit_name(spec.randomization_unit, lang), lang
-    )
+    aggregated = loaded.info.format == "aggregated"  # adds U05 (D-53)
+    unit = text.unit_name(spec.randomization_unit, lang)
+    questions = user_questions(plan.recommended_days, unit, lang, aggregated)
     unexpected = set(answers) - {code for code, _ in questions}
     if unexpected or not set(answers.values()) <= {"yes", "no", "unknown"}:
         raise ValueError(f"unexpected answers: {answers}")
 
-    descriptions = dict(data_checks(lang))
+    descriptions = dict(data_checks(lang, aggregated))
     checks = [quality_check(code, descriptions[code], quality, t) for code in data.QUALITY_CODES]
     srm, metrics = None, []
     if quality.passed:
@@ -131,7 +131,7 @@ def analyze(
                 effect="none",
                 message=f"{description} {not_run}",
             )
-            for code, description in data_checks(lang)[len(data.QUALITY_CODES) :]
+            for code, description in data_checks(lang, aggregated)[len(data.QUALITY_CODES) :]
         ]
         checks += [
             Check(
@@ -212,9 +212,16 @@ def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
         return _decision("DO_NOT_LAUNCH", reasons, t)
 
     if primary.outcome == "improvement":
+        # Totals leave some data checks unrun (D-53); never call those passed (CLAUDE.md rule 6).
+        from_totals = any(c.kind == "data" and c.status == "skipped" for c in validity.checks)
         reasons = [
             t("The primary metric improved significantly."),
-            t("Every data check passed and every question was answered yes."),
+            t(
+                "Every data check that totals allow passed (Q02, Q05 and Q06 cannot be checked "
+                "from totals), and every question was answered yes."
+            )
+            if from_totals
+            else t("Every data check passed and every question was answered yes."),
             t(
                 "No guardrail got significantly worse. That is not evidence that the "
                 "guardrails are unaffected; review their worst-case changes."

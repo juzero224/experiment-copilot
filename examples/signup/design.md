@@ -13,9 +13,9 @@
 | Part | Written by | Checked by |
 |---|---|---|
 | Request | The user, as typed | - |
-| Context, hypothesis, variants, metrics, risks, open questions, assumptions | In a design conversation, the AI summarizing what the user said | Code only blocks numbers the user never said; the user checks the rest when confirming |
+| Context, hypothesis, variants, metrics, where the data is recorded, risks, open questions, assumptions | In a design conversation, the AI summarizing what the user said | Code only blocks numbers the user never said; the user checks the rest when confirming |
 | Design inputs from the user | The user | In a design conversation, code matched each quote against the user's messages |
-| Defaults, derived values, sample size and duration, stopping rule, analysis checks, validation | Code | The same inputs always give the same result |
+| Defaults, derived values, sample size and duration, stopping rule, results data format, analysis checks, validation | Code | The same inputs always give the same result |
 
 ## Request
 
@@ -88,6 +88,47 @@ Statistical assumptions:
 
 Analyze once, after both groups reach the planned sample (3,839 control and 3,839 treatment users) and 14 days have passed. Wait until the measurement window (Signup within 7 days of the first view of the signup page) has passed for the last user that entered. Do not draw conclusions from interim results.
 
+## Results data to collect
+
+Set up these records before the experiment starts. Export the data once, after the stopping rule is met: looking at results earlier is peeking.
+
+### Records to keep
+
+| Record | What | Where it is recorded |
+|---|---|---|
+| Assignment | Each user that enters the experiment (when: First view of the signup page during the experiment): its id and the variant it got (`A`, `B`) | The experiment assignment table: visitor id, button, first view time |
+| `signup` (primary) | Share of visitors who complete signup | The signup_completed event in the product analytics log |
+| `had_error` (guardrail) | Share of visitors who hit an error during signup | The signup_error event in the product analytics log |
+
+### Results CSV
+
+One row per user, for every user assigned, including those that did nothing. A value you do not know is left empty, not 0: the analysis reports it.
+
+| Column | What goes in it |
+|---|---|
+| `user_id` | The user's id. Each user appears in one row and one group. |
+| `variant` | The variant it was assigned: `A`, `B`. |
+| `signup` | 1 if the user counts toward this metric within the measurement window (Signup within 7 days of the first view of the signup page), else 0. Metric: Share of visitors who complete signup |
+| `had_error` | 1 if the user counts toward this metric within the measurement window (Signup within 7 days of the first view of the signup page), else 0. Metric: Share of visitors who hit an error during signup |
+
+Other id or variant column names work with `--user-col` and `--variant-col`.
+
+The first line of the file:
+
+```csv
+user_id,variant,signup,had_error
+```
+
+### If you can only export totals
+
+One row per variant works too: `users` is how many were assigned to the group, and each metric column is how many of them have 1.
+
+```csv
+variant,users,signup,had_error
+```
+
+Totals cannot show missing values, or a user that appears twice or in both groups, so Q02, Q05 and Q06 are not checked and question U05 is asked instead.
+
 ## Checks at analysis time
 
 `expcopilot analyze` will report each of these. Prepare for them before the experiment starts.
@@ -112,6 +153,7 @@ Answers are recorded as your statements, not as verified facts. "No" makes the r
 - **U02** Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as "yes".)
 - **U03** Did the variants, the split between groups, and the eligibility rules stay the same for the whole experiment?
 - **U04** Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)?
+- **U05** (Only with an aggregated CSV) Before totaling, did you check in the source data that no value was missing, and that no user appeared twice in a group or in both groups?
 
 ### Not checked in v0.1
 

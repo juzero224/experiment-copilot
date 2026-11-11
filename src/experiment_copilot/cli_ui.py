@@ -24,8 +24,8 @@ from experiment_copilot import (
     cli_ui_analysis,
     config,
     design,
+    design_report,
     markdown_html,
-    report,
     text,
 )
 from experiment_copilot.agent.client import MissingApiKeyError
@@ -82,7 +82,8 @@ STRINGS = (
     "Analyze results",
     "Report",
     "Results data",
-    "Choose the results CSV: one row per randomized unit, with its group and 0/1 metric columns.",
+    "Choose the results CSV: one row per randomized unit, or one row per group with totals. "
+    "The design document lists the columns under Results data to collect.",
     "Choose file",
     "Column names and encoding",
     "Id column",
@@ -212,7 +213,7 @@ class LocalServer(ThreadingHTTPServer):
         written = (
             design_md.read_text(encoding="utf-8")
             if design_md.is_file()
-            else report.render_design(design.recompute(spec))
+            else design_report.render_design(design.recompute(spec))
         )
         record = conversation_md.read_text(encoding="utf-8") if conversation_md.is_file() else ""
         report_md = path.with_name("report.md")
@@ -228,13 +229,15 @@ class LocalServer(ThreadingHTTPServer):
             "report_html": markdown_html.render(results) if results else "",
         }
 
-    def analysis(self, name: str, step: str, body: dict) -> dict:
-        """The analysis screen (D-52): receive a CSV (`data`) or analyze a saved copy."""
+    def receive(self, name: str, options: dict, body: "cli_ui_analysis.Body") -> dict:
+        """The analysis screen's results CSV, streamed to disk and checked (D-52, D-54)."""
         path = self._spec_path(name)
-        spec = self._load(path)
-        if step == "data":
-            return cli_ui_analysis.receive(path, spec, body)
-        return cli_ui_analysis.run(path, spec, body, self.model)
+        return cli_ui_analysis.receive(path, self._load(path), options, body)
+
+    def analyze(self, name: str, body: dict) -> dict:
+        """Analyze a saved copy with the user's answers (D-52)."""
+        path = self._spec_path(name)
+        return cli_ui_analysis.run(path, self._load(path), body, self.model)
 
     def start(self, body: dict) -> dict:
         """A new design from {request}, or a saved one continued from {spec_id, message?}."""
@@ -335,6 +338,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"error": "Bad request."}, HTTPStatus.BAD_REQUEST)
 
     def do_POST(self) -> None:
+        url = urlparse(self.path)
+        if match := re.fullmatch(r"/api/experiments/([^/]+)/data", url.path):
+            self._receive(match.group(1), url.query)
+            return
         # Read the body before any answer: closing with unread data can reset the connection
         # before the browser reads the reply (seen as a rare failure of the 415 test).
         length = self.headers.get("Content-Length") or "0"
@@ -350,11 +357,11 @@ class _Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
             if not isinstance(body, dict):
                 raise ValueError("not an object")
-            path = urlparse(self.path).path
+            path = url.path
             if path == "/api/conversations":
                 self._json(self.server.start(body))
-            elif match := re.fullmatch(r"/api/experiments/([^/]+)/(data|analyze)", path):
-                self._json(self.server.analysis(match.group(1), match.group(2), body))
+            elif match := re.fullmatch(r"/api/experiments/([^/]+)/analyze", path):
+                self._json(self.server.analyze(match.group(1), body))
             elif match := re.fullmatch(r"/api/conversations/(\d+)/(messages|confirm|stop)", path):
                 conversation = self.server.conversation(match.group(1))
                 action = match.group(2)
@@ -372,6 +379,27 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"error": str(error)}, error.status)
         except ValueError:
             self._json({"error": "Bad request."}, HTTPStatus.BAD_REQUEST)
+
+    def _receive(self, name: str, query: str) -> None:
+        """A results CSV as raw bytes (D-54), written to disk as it arrives. Whatever is not
+        read is drained before the answer, refusals included."""
+        length = self.headers.get("Content-Length") or ""
+        body = cli_ui_analysis.Body(self.rfile, int(length) if length.isdigit() else 0)
+        status = HTTPStatus.OK
+        try:
+            if self.headers.get("Host", "") not in self.server.allowed_hosts():
+                raise ApiError(HTTPStatus.FORBIDDEN, "Forbidden.")
+            content_type = self.headers.get("Content-Type", "")
+            if not content_type.startswith("application/octet-stream"):
+                raise ApiError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send the file's bytes.")
+            if not length.isdigit():
+                raise ApiError(HTTPStatus.BAD_REQUEST, "Bad request.")
+            options = {key: values[-1] for key, values in parse_qs(query).items()}
+            payload = self.server.receive(name, options, body)
+        except ApiError as error:
+            status, payload = error.status, {"error": str(error)}
+        body.drain()
+        self._json(payload, status)
 
     def _host_allowed(self) -> bool:
         """Only this machine's own addresses: blocks DNS rebinding from other sites."""

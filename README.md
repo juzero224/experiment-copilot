@@ -115,6 +115,10 @@ Korean) and the design it produced.
   lists what is still missing and how to continue.
 - `design.md` starts with "How to read this design": who wrote each part and what
   checked it.
+- **What to collect is part of the design.** The agent asks where the assignment and
+  each metric are recorded, and `design.md` has a "Results data to collect" section:
+  the records to set up before the experiment starts, the CSV columns and its first
+  line, and the totals alternative.
 
 - Type `/show` to see the design so far, or `/quit` to stop; the draft is already saved.
 - Files go to `experiments/<date>-<name>/` after every change. The conversation is kept
@@ -156,12 +160,26 @@ u00002,B,1,0
 uv run expcopilot analyze results.csv --spec experiments/<folder>/spec.json
 ```
 
+If you can only export totals, one row per variant works too: `users` is how many
+were assigned to the group, and each metric column how many of them have 1. A file
+with a `users` column and no id column is read as totals; `--format user` or
+`--format aggregated` overrides that.
+
+```csv
+variant,users,signup,had_error
+A,4000,392,46
+B,4000,503,33
+```
+
 - The data is checked first: missing values, unknown variants, non-0/1 values, users
   repeated in a group, and users in both groups each stop the analysis. Nothing is
   guessed or dropped; fix the source data and run again.
 - You are then asked four questions the data cannot answer (did it run for the planned
   time, did anyone stop it early, did anything change, are the metrics defined as
   designed). Answer `y`, `n` or `?`. Answers are recorded as your statements.
+- Totals cannot show missing values, repeated users or users in both groups, so those
+  checks are not run and a fifth question asks whether you checked them before
+  totaling.
 - `analysis.json` and `report.md` are saved next to the spec (or in `--out`). The report
   gives the results, which checks passed, which items could not be checked, and one of
   four decision guidances: candidate for launch review, no evidence of improvement,
@@ -187,12 +205,17 @@ uv run expcopilot ui
   the messages as cards marked "Computed by code". To confirm, a card lists what the spec
   says (decision, unit, window, plan) and its warnings, with "Confirm" or "Suggest
   changes"; the full terminal confirmation screen is one click away.
-- A confirmed experiment has "Analyze results". Choose the results CSV; a copy is saved in
+- A confirmed experiment has "Analyze results". Choose the results CSV (one row per unit,
+  or totals per group); a copy is saved in
   the experiment's `data/` folder (named after the file and its contents) and checked like
-  `analyze` checks it. When the checks pass, answer the four questions (yes, no or don't
+  `analyze` checks it. When the checks pass, answer the questions (yes, no or don't
   know), keep or turn off the AI interpretation, and analyze. When they fail, you see why
   and can still make the report, which holds the decision. The summary and the report
   appear on the screen, and "Report" shows it later.
+- Large files: the screen sends the file as it is and the server writes it to disk as
+  it arrives. The analysis then reads the whole file into memory (about 13 times the
+  file size in our test: 3 million rows, 51 MB, about 0.65 GB). For very large data,
+  export totals instead.
 - The files it saves (`spec.json`, `design.md`, `conversation.md`, `analysis.json`,
   `report.md`) and every calculation are the same as with `expcopilot design` and
   `expcopilot analyze`; the report's command is the `analyze` command for the saved copy.
@@ -243,8 +266,7 @@ Everything except the design conversation works offline:
   session, A/B/n tests, sequential, Bayesian or CUPED analysis, one-sided and
   non-inferiority tests, multiple-comparison correction, segment analysis, session
   randomization, randomizing one unit but analyzing another (for example accounts
-  assigned, users analyzed), aggregated input (one row per group), and analysis without
-  a prior design.
+  assigned, users analyzed), and analysis without a prior design.
 - Not checked, and listed as such in every report: whether assignment was truly random,
   whether an id is one person or account, interference between groups or experiments, exposure
   logging, bot and internal traffic, novelty and seasonal effects.

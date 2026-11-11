@@ -113,7 +113,10 @@
 | D-49 | 가정한 기준 비율 | 기준 비율을 알 수 없으면 사용자가 그럴듯한 값을 골라(예: 실현 가능성 표의 행) 자기 말로 말하고, Agent가 `record_inputs`에 `assumed: true`로 기록한다. 출처는 `assumed`(사용자 가정)로 남고 evidence 검증은 같다. 기준 비율에만 쓸 수 있다. 가정값이면 D019 경고: 실제 비율이 다르면 같은 표본으로 감지할 수 있는 효과가 달라지니 분석 때 대조군의 관측 비율과 비교하라고 알린다. 모델은 값을 대신 고르지 않는다 | 사용자 결정 (2026-11-09, "가정 기준 비율까지"). 2026-11-09 실제 모델 시험에서 기준 비율을 끝내 알 수 없으면 멈추는 것 말고 길이 없었다. 고정 표본 검정 자체는 가정과 무관하게 타당하고, 가정이 틀리면 검정력만 달라진다. 확인한 값과 진술을 구분한다(CLAUDE.md 규칙 6) |
 | D-50 | 가정한 기준 비율과 관측 비교 | 설계의 기준 비율이 가정값(D-49)이고 Primary 지표가 계산됐으면 `analyze`가 가정한 비율, 대조군의 관측 비율, 설계의 목표 비율, 관측 비율에서 실제 그룹 크기로 감지할 수 있었던 가장 가까운 비율(`stats.min_detectable_rate`, §6.4.1. 관측 비율이 0이나 1이면 계산하지 않는다)을 `AnalysisResult.assumed_baseline`에 숫자로 남기고, `report.md`의 Primary 표 아래에 문장으로 쓴다. 판단(③)은 바꾸지 않고 LLM 해석 payload에도 넣지 않는다 | 사용자 결정 (2026-11-09, "가정 비율 비교 추가"). D019가 "분석 때 대조군 비율과 비교하라"고 안내만 했다. 관측된 효과가 아니라 관측된 기준 비율로 다시 계산하므로, 관측 효과로 검정력을 구하는 사후 검정력과 다르다 |
 | D-51 | 로컬 화면 (v0.2, 기준 문서 1.3) | `expcopilot ui`가 표준 라이브러리 `http.server`로 `127.0.0.1`에만 서버를 열고 브라우저에서 HTML·JS 화면을 보여 준다. 새 의존성·웹 프레임워크·프론트엔드 빌드가 없다. 화면은 입력과 표시만 하고, 설계 대화는 CLI와 같은 `design_agent.run`을 대화마다 스레드 하나에서 돌리며 `Session`의 입력·확인을 큐로 기다린다. 파일 저장과 대화 기록은 CLI와 같은 `cli_design.DesignFiles`를 쓴다. 첫 단계(UI-1)는 실험 목록, 설계 대화(코드 계산 표·확정), 설계서·대화 기록 보기이고, 분석 화면은 UI-2다. 다른 사이트가 이 서버를 부르지 못하게 `Host`가 `127.0.0.1:<port>`나 `localhost:<port>`가 아니면 거절하고, POST는 `application/json`만 받는다 | 사용자 결정 (2026-11-10): 기준 문서 변경 승인, 기술 방식 A(표준 라이브러리 서버 + HTML/JS), 설계 화면부터. Streamlit은 입력마다 화면 코드를 다시 실행해 도구를 여러 번 부르는 대화 루프와 맞지 않고, FastAPI는 의존성이 둘 늘어난다. 지역 단일 사용자에는 표준 라이브러리로 충분하다 |
-| D-52 | 로컬 화면의 분석 (UI-2) | 확정된 실험의 화면에서 결과 CSV를 브라우저 파일 선택으로 고르면, 화면이 파일 바이트를 그대로(JSON 안의 base64) 로컬 서버로 보낸다. 서버는 CSV로 읽히는지 확인한 뒤 사본을 `<실험 폴더>/data/<원래 이름>-<SHA-256 앞 8자>.csv`로 저장한다(내용이 같으면 같은 이름이고, 내용이 다르면 이름이 달라 기존 사본을 덮어쓰지 않는다). 분석은 그 사본으로 CLI와 같은 순서를 따른다: 품질 검사 → 통과하면 확인 질문(U01~U04)을 보여 주고 답을 받는다(실패하면 묻지 않는다) → `analysis.analyze` → AI 해석(기본 켬, 끌 수 있음) → spec 폴더에 `analysis.json`·`report.md` 저장(CLI처럼 덮어쓴다). 리포트의 실행 명령은 같은 결과를 내는 `expcopilot analyze <사본> --spec <spec>` 명령이다 | 사용자 결정 (2026-11-11): 파일 선택 후 실험 폴더에 사본, 데이터 검사 통과 뒤 질문, AI 해석 기본 켬. 사본이 있어야 리포트의 재현 정보(경로, SHA-256, 명령)가 실제 있는 파일을 가리킨다. 원시 데이터는 컴퓨터 밖으로 나가지 않고, LLM에는 CLI처럼 집계만 간다 |
+| D-52 | [파일 전송 방식만 대체됨 → D-54] 로컬 화면의 분석 (UI-2) | 확정된 실험의 화면에서 결과 CSV를 브라우저 파일 선택으로 고르면, 화면이 파일 바이트를 그대로(JSON 안의 base64) 로컬 서버로 보낸다. 서버는 CSV로 읽히는지 확인한 뒤 사본을 `<실험 폴더>/data/<원래 이름>-<SHA-256 앞 8자>.csv`로 저장한다(내용이 같으면 같은 이름이고, 내용이 다르면 이름이 달라 기존 사본을 덮어쓰지 않는다). 분석은 그 사본으로 CLI와 같은 순서를 따른다: 품질 검사 → 통과하면 확인 질문(U01~U04)을 보여 주고 답을 받는다(실패하면 묻지 않는다) → `analysis.analyze` → AI 해석(기본 켬, 끌 수 있음) → spec 폴더에 `analysis.json`·`report.md` 저장(CLI처럼 덮어쓴다). 리포트의 실행 명령은 같은 결과를 내는 `expcopilot analyze <사본> --spec <spec>` 명령이다 | 사용자 결정 (2026-11-11): 파일 선택 후 실험 폴더에 사본, 데이터 검사 통과 뒤 질문, AI 해석 기본 켬. 사본이 있어야 리포트의 재현 정보(경로, SHA-256, 명령)가 실제 있는 파일을 가리킨다. 원시 데이터는 컴퓨터 밖으로 나가지 않고, LLM에는 CLI처럼 집계만 간다 |
+| D-53 | 집계형 CSV 입력 (D-10의 Should 구현) | `analyze`와 화면이 그룹당 한 행(`variant, users, <지표 열…>`)인 집계형 CSV를 받는다. 형식은 `--format auto\|user\|aggregated`로 정하고, 기본 `auto`는 `users` 열이 있고 ID 열이 없으면 집계형이다. 집계형에는 Q01(열), Q03(설계에 있는 변형이 그룹마다 한 행), Q04(`users`와 지표 값이 0 이상 정수이고 전환 수 ≤ `users`), Q07(그룹마다 `users` > 0)을 적용한다. 원본이 없어 확인할 수 없는 Q02·Q05·Q06은 `skipped`로 남기고 U05를 묻는다. U05는 빈 값까지 묻는다(Q02도 건너뛰므로). 같은 그룹이 두 줄이면 더하지 않고 Q03 실패다(CLAUDE.md 규칙 15). 통계 계산과 판단 코드는 같은 수의 사용자 단위 데이터와 같다. 타당성 충족이어도 판단 근거와 리포트는 "합계로 할 수 있는 데이터 검사는 모두 통과"라고 쓰고 확인하지 못한 것을 적는다 | 사용자 결정 (2026-11-11, "업로드 개선과 집계형 CSV 먼저"). 원본이 수억 행이어도 웨어하우스에서 GROUP BY 한 번이면 몇 줄이 되고, 집계 수치만 가진 사용자도 쓸 수 있다. 데이터로 확인하지 못한 것은 사용자 진술로 남는다(CLAUDE.md 규칙 6) |
+| D-54 | 화면의 CSV 전송 방식 (D-52 변경) | 화면이 파일을 base64 JSON이 아니라 원본 바이트 그대로(`Content-Type: application/octet-stream`) 보내고, 파일 이름·열 이름·인코딩은 주소의 쿼리로 보낸다. 서버는 `UPLOAD_CHUNK_BYTES`씩 읽어 `data/`의 임시 파일에 쓰면서 SHA-256을 계산한다. CSV로 읽히면 임시 파일을 사본 이름으로 바꾸고, 읽히지 않으면 지운다. 사본 이름 규칙과 분석 흐름은 D-52 그대로다 | 사용자 결정 (2026-11-11). base64 JSON은 업로드하는 동안 브라우저와 서버에 파일 크기의 몇 배를 올렸다(문자열 변환, JSON, 디코딩). `application/octet-stream`도 CORS 단순 요청이 아니어서 다른 사이트의 요청은 사전 요청(preflight)에서 막힌다(D-51 보안 그대로). 분석 자체의 메모리는 바뀌지 않는다(2026-11-11 측정: 파일 크기의 약 13배, 300만 행 51MB에 0.65GB·약 24초, §16) |
+| D-55 | 결과 데이터 준비와 데이터 출처 | 설계 대화가 배정 기록(어느 단위가 어느 그룹인지)과 지표마다 그 값이 어디에 기록되는지를 묻고, spec의 `assignment_source`와 `Metric.data_source`에 사용자의 말로 남긴다. AI가 정리하는 다른 글처럼 숫자 검사만 한다. 비어 있으면 경고한다(D020 배정 기록, D021 binary 지표). `design.md`에 "결과 데이터 준비" 섹션을 코드가 spec에서 만든다: 실험하는 동안 남길 기록(배정과 지표: 무엇을, 어디에), 분석용 CSV의 열(이름, 내용, 값)과 첫 줄, 집계형 CSV 대안과 그때 묻는 U05, 데이터는 종료 기준을 채운 뒤 한 번 뽑는다는 안내. SQL 예시는 넣지 않는다 | 사용자 결정 (2026-11-11): "기록 항목 + CSV 형식", "출처도 묻고 저장". 실험이 끝난 뒤에야 노출이나 지표가 기록되지 않았다는 것을 알게 되는 일을 막는다. 배정 기록의 출처는 지표 출처와 같은 이유로 함께 넣었다(구현하며 정함, 사용자 검토 필요). SQL은 회사마다 문법이 달라 그대로 실행되지 않는다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -232,11 +235,12 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── models.py
 │   ├── stats.py
 │   ├── design.py
-│   ├── validation.py         # 설계 검증 규칙 D001~D019 (2026-11-10 design.py에서 나눔)
+│   ├── validation.py         # 설계 검증 규칙 D001~D021 (2026-11-10 design.py에서 나눔)
 │   ├── data.py
 │   ├── analysis.py
 │   ├── checks.py             # 확인 항목·질문 문구와 Check (2026-11-10 analysis.py에서 나눔)
 │   ├── report.py
+│   ├── design_report.py      # design.md (결과 데이터 준비 섹션을 더하며 report.py에서 나눔, D-55)
 │   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
 │   ├── report_results.py     # report.md의 통계 결과 섹션 (2026-11-10 analysis_report.py에서 나눔)
 │   ├── interim.py            # 판단 보류 때 현재까지의 방향 문장 (D-42)
@@ -282,8 +286,9 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `validation.py` | §7 설계 검증 규칙을 묶음별 함수로(변형, 지표, 입력, 계획, 맥락), `out_of_range(field, value)`(입력 허용 범위, 도구와 공유). `design.py`가 455줄이 되어 2026-11-10에 나눴다(§2.3 규칙 5) | 계획 계산, LLM 호출 |
 | `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계 | 통계 검정 |
 | `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 판단 표시 문구·기본 다음 행동 문구의 정본, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
-| `checks.py` | 확인 항목(Q01~Q07, V01, V02, N01~N06)과 사용자 확인 질문(U01~U04) 문구의 정본(`design.md`와 `analyze`가 같이 쓴다), 확인 결과 `Check` 만들기와 타당성 상태. `analysis.py`가 455줄이 되어 2026-11-10에 나눴다 | 판단, 입력 받기 |
-| `report.py` | 숫자 서식(§10.3), `design.md` 렌더링(Python 문자열 템플릿), 두 리포트가 함께 쓰는 Markdown 도우미 | 계산, LLM |
+| `checks.py` | 확인 항목(Q01~Q07, V01, V02, N01~N06)과 사용자 확인 질문(U01~U05, U05는 집계형 입력만) 문구의 정본(`design.md`와 `analyze`가 같이 쓴다), 확인 결과 `Check` 만들기와 타당성 상태. `analysis.py`가 455줄이 되어 2026-11-10에 나눴다 | 판단, 입력 받기 |
+| `report.py` | 숫자 서식(§10.3), 두 문서가 함께 쓰는 Markdown 도우미 | 계산, LLM |
+| `design_report.py` | `design.md` 렌더링(Python 문자열 템플릿, §10.1)과 결과 데이터 준비 섹션(D-55). `report.py`가 384줄이라 섹션을 더하며 나눴다(§2.3 규칙 5) | 계산, LLM |
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `report_results.py` | `report.md`의 통계 결과 섹션: 그룹 크기와 배정 비율 검사 문장, 역할별 지표 표, 가정한 기준 비율 비교(D-50). `analysis_report.py`가 458줄이 되어 2026-11-10에 나눴다 | 계산, LLM |
 | `interim.py` | 판단 보류 때 "현재까지의 방향 (결론 아님)" 문장(리포트 항목·요약 한 줄·터미널 한 줄, D-42). `analysis_report.py`가 400줄이라 따로 둔다 | 판단, 계산 |
@@ -302,13 +307,13 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 
 기본 다음 행동 문구는 `Decision.next_actions`(§3.3)에 담겨 `analysis.json`에도 남아야 해서 `analysis.py`에 둔다(W3-5). `analysis_report.py`가 `analysis.py`를 import하므로 반대로 두면 순환 import가 된다.
 
-Core 안의 import 방향은 `design` → `validation` → `report` → `checks`, `analysis` → `checks`, `analysis_report` → `analysis`·`report_results`·`report`, `report_results` → `report`다. `design`·`validation`이 `report`의 숫자 서식을 쓰므로 `report`와 `checks`는 `design`·`validation`·`analysis`를 import하지 않는다(하면 순환한다).
+Core 안의 import 방향은 `design` → `validation` → `report`, `design_report` → `report`·`checks`, `analysis` → `checks`, `analysis_report` → `analysis`·`report_results`·`report`, `report_results` → `report`다. `design`·`validation`이 `report`의 숫자 서식을 쓰므로 `report`·`design_report`와 `checks`는 `design`·`validation`·`analysis`를 import하지 않는다(하면 순환한다).
 
 ### 2.3 의존성 규칙
 
 1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만 import한다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `config`, `stats`, `design`, `validation`, `data`, `analysis`, `checks`, `report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `config`, `stats`, `design`, `validation`, `data`, `analysis`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -357,6 +362,7 @@ class Metric(BaseModel):
     definition: str        # 예: "가입 페이지 방문 사용자 중 가입을 완료한 사용자 비율"
     desired_direction: Literal["increase", "decrease"]
     column: str | None     # CSV 컬럼명. None이면 name과 같다고 본다
+    data_source: str | None  # 이 값이 기록되는 곳, 사용자의 말 (예: "CRM 통화 기록", D-55)
     note: str | None       # unsupported 사유, 수동 확인 방법 등
 
 class Hypothesis(BaseModel):
@@ -413,6 +419,7 @@ class ExperimentSpec(BaseModel):
     randomization_unit: str = "user"       # 배정·분석 단위 이름, 예: "고객사" (D-38)
     metrics: list[Metric]
     measurement_window: str | None          # 예: "배정 후 30일" (D-40)
+    assignment_source: str | None           # 어느 단위가 어느 그룹인지 기록되는 곳 (D-55)
     inputs: DesignInputs
     plan: SampleSizePlan | None             # 파생
     validation: list[ValidationIssue]       # 파생
@@ -511,8 +518,8 @@ class AssumedBaseline(BaseModel):          # 판단이 아니다. 문장은 리�
 
 `GroupStats`, `MetricResult`, `SRMResult`는 통계 함수가 돌려주므로 W3-1에서 만들었고, 나머지는 W3-3~W3-5에서 만들었다. 위 스케치와 달라진 점:
 
-- `InputInfo`는 `path, sha256, format, encoding, rows`이고, `format`은 지금 `"user"`만 있다(집계형은 Should로 미룸, §8.1).
-- `Check.status`의 `skipped`: data 항목은 앞선 검사가 실패해 돌리지 못한 경우(Q01 실패 시 Q02~Q07, 품질 검사 실패 시 V01·V02), user 항목은 품질 검사 실패로 묻지 않은 경우다.
+- `InputInfo`는 `path, sha256, format, encoding, rows`이고, `format`은 `"user"`(사용자 단위) 또는 `"aggregated"`(집계형, D-53)다.
+- `Check.status`의 `skipped`: data 항목은 앞선 검사가 실패해 돌리지 못한 경우(Q01 실패 시 Q02~Q07, 품질 검사 실패 시 V01·V02)와 집계형 입력에서 확인할 수 없는 Q02·Q05·Q06(D-53), user 항목은 품질 검사 실패로 묻지 않은 경우다.
 - `AnalysisResult.interpretation`의 기본값은 `None`이다.
 
 ### 3.4 생명주기
@@ -636,6 +643,7 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
   --user-col TEXT           [기본 user_id]
   --variant-col TEXT        [기본 variant]
   --encoding TEXT           [기본: utf-8-sig → cp949 순서로 시도]
+  --format [auto|user|aggregated]  [기본 auto] 사용자 단위 또는 집계형 (D-53)
   --no-input                사용자 확인 질문(§6.7.2 (b))을 묻지 않고 모두 "모름"으로 기록
   --no-llm                  LLM 해석 생략
   --out DIR                 [기본: spec이 있는 디렉터리]
@@ -647,7 +655,7 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 
 구현 세부 (W3-8, `cli_analyze.py`):
 
-- `--format`은 집계형 입력(Should)을 구현할 때 더한다. 지금은 사용자 단위만 읽고, 집계형으로 보이면 지원하지 않는다고 안내한다(§8.3 구현 세부).
+- `--format`(D-53): `auto`면 `users` 열이 있고 ID 열(`--user-col`)이 없을 때 집계형, 그 밖에는 사용자 단위로 읽는다. `user`·`aggregated`는 판별하지 않고 그 형식으로 읽는다(열이 없으면 Q01 실패). 집계형이면 질문에 U05가 더해진다. 리포트의 실행 명령에는 `auto`가 아닐 때만 적는다.
 - 순서: spec 읽기 → CSV 읽기(인코딩 경고 출력) → 품질 검사 → (통과하면) 질문 → 분석 → (`--no-llm`이 아니면) 해석 → `analysis.json`·`report.md` 저장 → 요약 출력.
 - 품질 검사가 FAIL이면 실패한 항목과 사유를 출력하고, Q06이면 교차 배정 ID 예시(최대 `EXAMPLE_VALUES_SHOWN`개)를 터미널에만 보여 준다. 리포트는 그대로 만든다(판단 `HOLD`).
 - 질문의 답은 `y`(예), `n`(아니요), `?`(모름)이다(`yes`, `no`, `don't know`와 한국어 `예`·`네`·`아니요`·`아니오`·`모름`도 받는다, D-41). 그 밖의 입력은 다시 묻는다. 입력이 끝나면 남은 질문은 "모름"으로 기록하고 그렇게 알린다. `--no-input`이면 묻지 않고 모두 "모름"이다.
@@ -703,8 +711,8 @@ API (JSON, 화면 전용. 다른 프로그램이 쓰는 공개 API가 아니다)
 | `GET /api/strings` | 화면 문구(영어 문장 → 화면 언어 문장)와 화면 언어 |
 | `GET /api/experiments` | `--out` 아래 각 폴더의 `spec.json`에서 id, 제목, 상태, 수정 시각. 읽을 수 없는 spec은 `error`와 함께 표시한다 |
 | `GET /api/experiments/<id>` | 제목, 상태, 분석할 수 있는지(`analyzable`: 확정되고 계획이 있다), `design.md`·`conversation.md`·`report.md`의 HTML(`markdown_html`, 파일이 없으면 빈 글. 설계서는 없으면 spec에서 만든다) |
-| `POST /api/experiments/<id>/data` | `{name, content, user_col?, variant_col?, encoding?}`. `content`는 파일 바이트의 base64다. CSV로 읽히면 사본을 `data/`에 저장하고(D-52) 사본 이름, 인코딩 경고, 품질 검사 결과(통과 여부, 실패 항목과 사유, Q01 실패로 건너뛴 항목, 교차 배정 ID 예시), 통과했으면 확인 질문(코드와 요청 언어 문장)을 돌려준다. 확정되지 않은 spec은 409, CSV로 읽을 수 없으면 422(사본을 만들지 않는다), 잘못된 base64는 400 |
-| `POST /api/experiments/<id>/analyze` | `{file, user_col?, variant_col?, encoding?, answers, interpret}`. `data/`의 사본을 다시 읽어 품질 검사부터 CLI 순서대로 분석하고 저장한다. `answers`는 U01~U04에 대한 `yes`·`no`·`unknown`이고 빠진 답은 "모름"이다(품질 검사가 실패하면 쓰지 않는다). 요약 문장(CLI가 끝에 출력하는 판단·타당성·근거·현재까지의 방향·저장 위치), 해석이 빠진 이유, `report.md` HTML을 돌려준다. 없는 사본은 404, 잘못된 답 코드·값은 400, 확정되지 않은 spec은 409 |
+| `POST /api/experiments/<id>/data?name=…` | 본문은 파일 바이트 그대로(`application/octet-stream`, D-54)이고, 쿼리는 원래 파일 이름(`name`)과 `user_col`·`variant_col`·`encoding`(비면 CLI 기본값)이다. 서버가 조금씩 읽어 `data/`의 임시 파일에 쓰고, CSV로 읽히면 사본을 `data/`에 저장하고(D-52) 사본 이름, 형식(`user`·`aggregated`, D-53), 인코딩 경고, 품질 검사 결과(통과 여부, 실패 항목과 사유, Q01 실패로 건너뛴 항목, 교차 배정 ID 예시), 통과했으면 확인 질문(코드와 요청 언어 문장)을 돌려준다. 확정되지 않은 spec은 409, CSV로 읽을 수 없으면 422(임시 파일을 지우고 사본을 남기지 않는다), `Content-Length`가 없거나 본문이 그보다 짧으면 400 |
+| `POST /api/experiments/<id>/analyze` | `{file, user_col?, variant_col?, encoding?, answers, interpret}`. `data/`의 사본을 다시 읽어 품질 검사부터 CLI 순서대로 분석하고 저장한다. `answers`는 U01~U04(집계형이면 U05까지)에 대한 `yes`·`no`·`unknown`이고 빠진 답은 "모름"이다(품질 검사가 실패하면 쓰지 않는다). 요약 문장(CLI가 끝에 출력하는 판단·타당성·근거·현재까지의 방향·저장 위치), 해석이 빠진 이유, `report.md` HTML을 돌려준다. 없는 사본은 404, 잘못된 답 코드·값은 400, 확정되지 않은 spec은 409 |
 | `GET /api/conversations` | 아직 끝나지 않은 대화(id, spec id). 화면을 새로 고치면 마지막 대화에 다시 붙어 이벤트를 처음부터 받는다 |
 | `POST /api/conversations` | `{request}`로 새 설계, `{spec_id, message?}`로 저장된 설계 이어 가기. 대화 id를 돌려준다 |
 | `GET /api/conversations/<cid>/events?after=n` | n번째 뒤의 이벤트. 새 이벤트가 없으면 `UI_POLL_SECONDS`까지 기다린다. 지금 무엇을 기다리는지(`message`·`confirm`·없음)와 끝났는지 함께 |
@@ -715,11 +723,11 @@ API (JSON, 화면 전용. 다른 프로그램이 쓰는 공개 API가 아니다)
 - 이벤트: `user`, `copilot`(모델 글과, 모델이 쓴 Markdown을 `markdown_html`로 바꾼 HTML), `table`(코드 계산 표: 제목·열·행·메모, D-45), `confirm`(spec에서 코드가 만든 확인 문장(결정, 배정 단위, 측정 기간, 계획)과 경고, CLI 확인 화면과 같은 글, 설계서 HTML. 모델의 말은 넣지 않는다), `saved`(spec id), `ended`(종료 이유, 안내 문장, spec id). `conversation.md`에는 CLI와 같은 형식으로 적는다.
 - 대화 하나는 스레드 하나에서 `design_agent.run`을 돌린다. `Session.ask`·`confirm`은 큐에서 답을 기다리고, `say`·`show`·`save`는 이벤트를 쌓고 `DesignFiles`로 저장·기록한다. LLM 오류는 `ended` 이벤트에 CLI와 같은 문장으로 담는다.
 - 화면을 새로 고치거나 닫아 기다리던 요청이 끊기면 조용히 넘어간다(터미널에 traceback을 남기지 않는다).
-- 분석 화면(D-52): 확정된 실험에 "결과 분석" 보기가 있다. CSV 고르기(열 이름과 인코딩은 접힌 고급 설정, 기본 `user_id`·`variant`·자동) → 데이터 검사 → 통과하면 확인 질문 네 개(각각 예·아니요·모름을 모두 골라야 분석 버튼이 켜진다)와 "AI 해석 넣기"(기본 켬) → 분석 → 요약 카드와 리포트. 검사가 실패하면 실패 항목과 사유를 보여 주고 질문 없이 판단 보류 리포트를 만든다. `report.md`가 있으면 "리포트" 보기가 생긴다.
+- 분석 화면(D-52): 확정된 실험에 "결과 분석" 보기가 있다. CSV 고르기(사용자 단위나 집계형. 형식은 `--format auto`처럼 파일에서 판별한다. 열 이름과 인코딩은 접힌 고급 설정, 기본 `user_id`·`variant`·자동) → 데이터 검사 → 통과하면 확인 질문 네 개(집계형이면 다섯 개. 각각 예·아니요·모름을 모두 골라야 분석 버튼이 켜진다)와 "AI 해석 넣기"(기본 켬) → 분석 → 요약 카드와 리포트. 검사가 실패하면 실패 항목과 사유를 보여 주고 질문 없이 판단 보류 리포트를 만든다. `report.md`가 있으면 "리포트" 보기가 생긴다.
 - 분석 요청 하나는 해석까지 끝나야 응답한다(로컬 단일 사용자라 대화처럼 스레드·이벤트로 나누지 않는다). 해석 모델은 `--model`, 없으면 `EXPCOPILOT_MODEL`이다. API 키가 없으면 해석 없이 저장하고 이유를 함께 돌려준다(CLI와 같다).
 - 교차 배정 ID 예시는 CLI 터미널처럼 화면에만 보이고 저장하지 않는다.
 - 사본 이름은 원래 파일 이름에서 글자·숫자·`.`·`-`·`_`만 남긴다(나머지는 `_`, 비면 `results`). 분석 요청의 `file`은 `data/` 바로 아래 이름만 받는다.
-- 보안: `Host`가 `127.0.0.1:<port>`·`localhost:<port>`가 아니면 403, POST의 `Content-Type`이 `application/json`이 아니면 415. POST는 거절하더라도 본문을 먼저 다 읽고 응답한다(읽지 않은 데이터를 남기고 닫으면 응답 전에 연결이 끊길 수 있다). 다른 사이트가 브라우저를 통해 이 서버에 요청하는 것(CSRF, DNS rebinding)을 막는다. 화면 HTML에 넣는 글은 모두 이스케이프한다.
+- 보안: `Host`가 `127.0.0.1:<port>`·`localhost:<port>`가 아니면 403, POST의 `Content-Type`이 `application/json`(데이터 받기는 `application/octet-stream`)이 아니면 415. 둘 다 CORS 단순 요청 형식이 아니어서 다른 사이트의 요청은 브라우저의 사전 요청에서 막힌다(서버는 CORS 헤더를 보내지 않는다). POST는 거절하더라도 본문을 먼저 다 읽고 응답한다(읽지 않은 데이터를 남기고 닫으면 응답 전에 연결이 끊길 수 있다). 데이터 받기는 본문을 `UPLOAD_CHUNK_BYTES`씩 읽어 임시 파일에 쓰거나, 거절할 때는 읽어 버린다. 다른 사이트가 브라우저를 통해 이 서버에 요청하는 것(CSRF, DNS rebinding)을 막는다. 화면 HTML에 넣는 글은 모두 이스케이프한다.
 
 ## 5. LLM Agent
 
@@ -770,8 +778,8 @@ for turn in 1..AGENT_MAX_TURNS:
 
 | 도구 | 인자 | 동작 | 우선순위 |
 |---|---|---|---|
-| `update_experiment` | `title?`, `slug?`, `hypothesis?`, `variants?`, `open_questions?`, `assumptions?` | 텍스트 필드 갱신 | Must |
-| `set_metrics` | `metrics[]` (`name, role, type, definition, desired_direction, column?, note?`) | 지표 목록 교체 | Must |
+| `update_experiment` | `title?`, `slug?`, `context?`, `hypothesis?`, `variants?`, `randomization_unit?`, `measurement_window?`, `assignment_source?`(D-55), `risks?`, `open_questions?`, `assumptions?` | 텍스트 필드 갱신 | Must |
+| `set_metrics` | `metrics[]` (`name, role, type, definition, desired_direction, column?, data_source?, note?`, `data_source`는 D-55) | 지표 목록 교체 | Must |
 | `record_inputs` | `items[]` (`field, value, evidence`) | 수치·범주 입력 기록. 항목별 evidence 검증(§5.3) | Must |
 | `mde_tradeoff` | 없음 | 현재 baseline·트래픽으로 MDE 후보 표 계산(§6.4) | Should |
 | `feasibility` | 없음 | 기준 비율(없으면 후보 여러 개) × 코드가 고른 기간별 최소 감지 효과 표(§6.4.1, D-44) | P4 |
@@ -855,6 +863,11 @@ P4에서 더한 원칙(2026-11-09):
 - 도구가 보여 준 표와 계획은 사용자도 이미 봤다. 그 숫자를 다시 쓰거나 더하지 말고, 행·열을 가리키며 무엇을 뜻하는지 설명한다(D-45).
 - 기준 비율을 알아 올 수 없으면 가정한 기준 비율로 설계할 수 있다고 설명한다. 사용자가 표의 행이나 자기 짐작에서 값을 골라 말하면 `assumed: true`로 기록하고, 계획이 그 가정에 기대며 대조군 결과가 실제 비율을 알려 준다고 말한다. 값을 대신 고르지 않는다(D-49).
 - 사용자가 먼저 알아 와야 할 것이 있어 설계를 끝낼 수 없고 가정으로 진행하지도 않으면, 무엇이 빠졌고 어떻게 알 수 있는지 말하고 여기서 멈출지 묻는다. 동의하면 그 말을 인용해 `pause_design`을 부른다(D-47).
+
+결과 데이터 준비에서 더한 원칙(2026-11-11, D-55):
+
+- ③에서 어느 단위가 어느 그룹에 배정됐는지 어디에 기록되는지 묻고 `assignment_source`에, ④에서 지표마다 그 0/1 값이 어디에 기록되는지(테이블, 이벤트 로그, CRM 보고서 등) 묻고 `data_source`에 사용자의 말로 남긴다. 아직 기록되지 않는다면 실험 전에 기록을 준비해야 한다고 말한다. 사용자가 모르면 미결 질문에 적는다(D020·D021 경고로 남는다).
+- 두 필드는 사용자가 말한 것만 담는다. 말하기 전에는 비워 두고, "미정"·"확인 필요" 같은 자리표시자나 추측을 쓰지 않는다(2026-11-11 실제 모델 시험에서 자리표시자를 넣어 경고를 막을 뻔했다).
 
 ### 5.5 실패 처리
 
@@ -1054,7 +1067,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | U02 | 계획 표본에 도달하기 전에 결과를 보고 실험을 멈추거나 결론을 내리지 않았나요? (결과와 상관없는 사정으로 멈췄다면 "예", D-42) | 무효 | 미완료 |
 | U03 | 실험 중에 변형, 배정 비율, 실험 대상 조건을 바꾸지 않았나요? | 무효 | 미완료 |
 | U04 | CSV의 지표 값이 설계서의 지표 정의대로(노출 이후의 행동, 사용자 단위) 집계되었나요? | 무효 | 미완료 |
-| U05 | (집계형 입력만) 집계하기 전 원본에서 중복 사용자와 두 그룹에 동시 배정된 사용자가 없음을 확인했나요? | 무효 | 미완료 |
+| U05 | (집계형 입력만) 집계하기 전 원본에서 빈 값, 같은 그룹에 두 번 나온 단위, 두 그룹에 모두 나온 단위가 없음을 확인했나요? (D-53) | 무효 | 미완료 |
 
 - 질문은 고정 템플릿이며 LLM이 만들거나 대신 답하지 않는다.
 - (a)·(b)·(c) 문구의 정본은 `checks.py`(영어, 한국어는 `text_ko.py`, D-41)이며, `design.md`와 `analyze`가 같은 문구를 쓴다. 이 절의 표는 의미를 설명한다.
@@ -1173,6 +1186,7 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | `FEASIBILITY_MIN_UNITS_PER_GROUP` | 100 | 실현 가능성 표가 시작하는 기간: 그룹마다 이만큼 모이는 가장 짧은 기간(D-44) |
 | `UI_PORT` | 8765 | `expcopilot ui`의 기본 포트(D-51) |
 | `UI_POLL_SECONDS` | 25 | 화면이 새 이벤트를 기다리는 최대 시간(초, D-51) |
+| `UPLOAD_CHUNK_BYTES` | 1048576 | 화면이 보낸 CSV를 서버가 한 번에 읽어 쓰는 크기(바이트, 1 MiB, D-54) |
 | `TRANSCRIPT_WIDTH` | 100 | `conversation.md`에 확정 단계 설계 화면을 적을 때의 폭(문자 칸, D-37) |
 
 ---
@@ -1206,6 +1220,8 @@ SE_log   = √( (1−p̂_t)/(n_t·p̂_t) + (1−p̂_c)/(n_c·p̂_c) )
 | D017 | warning | 측정 기간(`measurement_window`)이 비어 있음 (D-40) |
 | D018 | error | 신규 대상 수가 하루·주·월 중 둘 이상에 적혀 있음 → 하나만 남김 (D-43) |
 | D019 | warning | 기준 비율이 사용자 가정값(`assumed`) → 실제 비율이 다르면 감지할 수 있는 효과가 달라짐, 분석 때 대조군 관측 비율과 비교 (D-49) |
+| D020 | warning | 배정 기록이 어디에 남는지(`assignment_source`)가 비어 있음 → 결과 데이터에 단위마다 그룹을 넣을 수 있는지 실험 전에 확인 (D-55) |
+| D021 | warning | binary 지표의 데이터 출처(`data_source`)가 비어 있음 → 해당 지표 이름을 알림 (D-55) |
 
 ---
 
@@ -1231,6 +1247,7 @@ B,14760,1640,5390,151
 
 - 형식 판별(`--format auto`): `users` 컬럼이 있고 사용자 컬럼이 없으면 집계형, 그 외는 사용자 단위.
 - 지표 컬럼: spec의 `metric.column`(없으면 `metric.name`).
+- 집계형의 `users`는 그룹의 배정 단위 수이고, 지표 열은 그중 1인 단위 수다. 배정 단위가 사용자가 아니어도(D-38) 열 이름은 `users`다.
 
 ### 8.2 로딩
 
@@ -1252,12 +1269,12 @@ B,14760,1640,5390,151
 
 - 품질 검사 결과는 FAIL이거나 통과뿐이다. 경고로 넘어가는 항목은 없다.
 - 정규 근사 조건은 품질 검사가 아니라 통계 결과의 outcome(§6.7.1)에서 다룬다.
-- 집계형 입력에는 Q01, Q03, Q07과 "값이 0 이상 정수이고 전환 수 ≤ 사용자 수"(아니면 FAIL)를 적용한다. Q02, Q05, Q06은 `skipped`로 기록하고, 대신 사용자 확인 항목 U05를 묻는다(§6.7.2).
+- 집계형 입력(D-53)에는 Q01(변형·`users`·지표 열), Q03(설계에 있는 변형이 그룹마다 한 행), Q04 자리에 "`users`와 지표 값이 0 이상 정수이고 전환 수 ≤ `users`", Q07(그룹마다 `users` > 0)을 적용한다(아니면 FAIL). 빈 값은 정수가 아니어서 Q04, 빈 변형 값은 Q03으로 잡힌다. Q02, Q05, Q06은 `skipped`("집계형에서는 확인할 수 없음")로 기록하고, 대신 사용자 확인 항목 U05를 묻는다(§6.7.2).
 
 구현 세부 (W3-3·W3-4, `data.py`):
 
 - `load_csv(path, encoding=None, user_col="user_id") -> LoadedCsv`(표, `InputInfo`, 경고). 파일 바이트에서 SHA-256(`storage.sha256`)을 구하고, 인코딩은 `utf-8-sig` → `cp949`(경고) 순서다. 컬럼 이름과 값의 앞뒤 공백은 지운다(앞자리 0이 있는 ID는 그대로 남는다). 읽을 수 없거나 비어 있거나 CSV가 아니면 `DataError`다.
-- 집계형(Should)은 아직 지원하지 않는다. `users` 컬럼이 있고 사용자 컬럼이 없으면 지원하지 않는다고 안내하는 `DataError`를 낸다. §12.5에서 가장 먼저 빼는 Should라 W3에서는 미뤘다.
+- 집계형(D-53, W3에서는 미루고 `DataError`로 안내했다): `load_csv(path, encoding, user_col, lang, data_format="auto")`가 형식을 정해 `InputInfo.format`에 남긴다. `check_quality`는 형식에 따라 검사를 고르고, 집계형에서 확인할 수 없는 코드는 `Quality.not_checkable`에 둔다. `group_counts`는 집계형이면 행의 수를 그대로 쓴다.
 - `check_quality(loaded, spec, user_col, variant_col) -> Quality`는 실패한 코드와 사유만 돌려주고, 문구는 `checks.DATA_CHECKS`가 붙인다(`data.py`가 `checks.py`를 import하지 않게). 지표 컬럼은 binary 지표만 본다.
 - Q01이 FAIL이면 나머지는 돌리지 않는다(`skipped`). 그 밖의 검사는 서로 독립으로 모두 돌려 문제를 한 번에 보여 준다.
 - 예시 값은 `EXAMPLE_VALUES_SHOWN`(5)개까지다(Q03 variant 값, Q04 잘못된 값, Q06 ID). Q06의 ID는 `Quality.cross_assigned_examples`에만 두고 메시지·`analysis.json`·리포트에는 수만 남긴다.
@@ -1288,7 +1305,7 @@ B,14760,1640,5390,151
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 (`tests/test_interpret.py`) | 기본 |
 | 해석 검사 | `agent/interpret` | `FakeLLMClient`로 판단 불일치 폐기, 숫자·형식 오류 재요청과 폐기, API 오류 처리 (`tests/test_interpret.py`) | 기본 |
 | E2E | CLI | Typer `CliRunner` + `FakeLLMClient`: 설계 경로(`design` → `validate`, W2, `tests/test_cli_design.py`), 분석 경로(`analyze`, W3-8, `tests/test_cli_analyze.py`), 전체 경로(`design` → `validate` → `analyze`, 사용자 확인 답은 입력으로 전달, W4-1, `tests/test_e2e.py`) | 기본 |
-| 로컬 화면 | `cli_ui`, `cli_ui_design`, `cli_ui_analysis`, `markdown_html` | 포트 0으로 띄운 서버에 `urllib`로 요청: 정적 파일, 목록·설계서, 가짜 LLM으로 새 설계부터 확정까지의 이벤트와 저장 파일, 이어 가기, 멈춤, 409, API 키 없음, `Host`·`Content-Type` 거절. 분석(D-52): 사본 저장과 이름, 검사 통과 때 질문, 화면 분석과 같은 사본·답으로 돌린 CLI `analyze`의 `analysis.json`·`report.md`가 시각만 빼고 같음, 품질 실패 때 질문 없음과 ID 예시는 화면에만, 읽을 수 없는 CSV 422(사본 없음), 확정 전 409, 잘못된 이름·답, 해석 켬·끔·API 키 없음. Markdown 변환과 이스케이프(`tests/test_cli_ui.py`, `tests/test_cli_ui_analysis.py`, `tests/test_markdown_html.py`). JS 화면은 브라우저에서 손으로 확인한다 | 기본 |
+| 로컬 화면 | `cli_ui`, `cli_ui_design`, `cli_ui_analysis`, `markdown_html` | 포트 0으로 띄운 서버에 `urllib`로 요청: 정적 파일, 목록·설계서, 가짜 LLM으로 새 설계부터 확정까지의 이벤트와 저장 파일, 이어 가기, 멈춤, 409, API 키 없음, `Host`·`Content-Type` 거절. 분석(D-52): 사본 저장과 이름, 검사 통과 때 질문, 화면 분석과 같은 사본·답으로 돌린 CLI `analyze`의 `analysis.json`·`report.md`가 시각만 빼고 같음, 품질 실패 때 질문 없음과 ID 예시는 화면에만, 읽을 수 없는 CSV 422(사본 없음), 확정 전 409, 잘못된 이름·답, 해석 켬·끔·API 키 없음. 데이터 받기(D-54): 원본 바이트, 다른 Host 403·JSON 415, 끊긴 본문 400, 작은 조각으로 받은 사본, 임시 파일이 남지 않음, 집계형과 U05. Markdown 변환과 이스케이프(`tests/test_cli_ui.py`, `tests/test_cli_ui_analysis.py`, `tests/test_markdown_html.py`). JS 화면은 브라우저에서 손으로 확인한다 | 기본 |
 | 실패 경로 | CLI | 저장 실패, Ctrl+C, 좁은 인코딩으로 리디렉션한 출력(W4-2, `tests/test_cli_robustness.py`) | 기본 |
 | 예제 | `examples/` | 생성 스크립트로 다시 만든 파일이 저장소의 예제와 같은지(W4-3, `tests/test_examples.py`) | 기본 |
 | LLM 클라이언트 | `agent/client` | SDK를 흉내 낸 stub으로 요청 형태(`reasoning_effort` 포함), 응답 변환, 오류 메시지, 키 없음, 환경 변수 읽기 확인 (`tests/test_llm_client.py`) | 기본 |
@@ -1345,7 +1362,7 @@ B,14760,1640,5390,151
 | S11 | Primary 유의하지 않음, 타당성 충족 | `NO_CLEAR_BENEFIT`. "효과가 없다는 증거가 아님" 또는 MDE 배제 문구 |
 | S12 | Primary 근사 조건 미충족 | `HOLD` |
 | S13 | 중간 관측 + Guardrail 유의한 악화 | `HOLD` + 요약에 악화 신호 경고 |
-| S14 | 집계형 입력 (Should, 구현할 때만) | Q02·Q05·Q06 `skipped`, U05 질문 추가 |
+| S14 | 집계형 입력 (D-53) | Q02·Q05·Q06 `skipped`, U05 질문 추가, 같은 수의 사용자 단위 데이터와 통계 결과·판단이 같음 |
 
 **리포트 표현 테스트:**
 
@@ -1371,14 +1388,16 @@ B,14760,1640,5390,151
 7. 설계 입력값: 값, 출처(사용자 인용 / 사용자 가정 인용(D-49) / 시스템 기본값). 신규 대상 수가 주·월 단위면 하루 평균을 파생값으로 함께 적는다(D-43)
 8. 표본 크기와 기간: 결과, 방법, 가정
 9. 종료 기준
-10. 분석 시 확인 항목: 데이터로 확인할 항목(Q01~Q07, V01, V02), 분석 때 사용자에게 물을 질문(U01~U04), v0.1이 확인하지 못하는 항목(N01~N06)
-11. 검증 결과 (D 코드별)
-12. 위험과 대응, 미결 질문, 가정 목록
-13. 재현 정보: 도구 버전, schema_version
+10. 결과 데이터 준비 (D-55): 실험하는 동안 남길 기록(배정: 단위 ID·변형·들어오는 시점·기록 위치, 지표: 정의·측정 기간·기록 위치), 분석용 CSV의 열(이름·내용·값)과 첫 줄, 집계형 CSV 대안과 U05, 데이터는 종료 기준을 채운 뒤 한 번 뽑는다는 안내
+11. 분석 시 확인 항목: 데이터로 확인할 항목(Q01~Q07, V01, V02), 분석 때 사용자에게 물을 질문(U01~U04, 그리고 "집계형 CSV로 분석할 때만"을 붙인 U05), v0.1이 확인하지 못하는 항목(N01~N06)
+12. 검증 결과 (D 코드별)
+13. 위험과 대응, 미결 질문, 가정 목록
+14. 재현 정보: 도구 버전, schema_version
 
-- `report.render_design(spec)`가 만든다. spec만으로 결정되는 순수 함수이며, 도구 버전도 실행 중인 버전이 아니라 spec의 `plan.computed_with`를 쓴다.
+- `design_report.render_design(spec)`가 만든다. spec만으로 결정되는 순수 함수이며, 도구 버전도 실행 중인 버전이 아니라 spec의 `plan.computed_with`를 쓴다.
 - 사용자 텍스트의 `|`와 줄바꿈은 표가 깨지지 않게 바꾼다. 문구는 D-41에 따라 요청 언어(영어·한국어)를 따른다.
-- 집계형 입력용 질문 U05는 집계형 CSV(Should)를 구현할 때 추가한다.
+- 데이터 출처는 결과 데이터 준비 섹션의 기록 표에만 적는다(지표 표에 열을 더하지 않는다). 비어 있으면 "아직 적지 않음"이다(D-55).
+- 이 설계서를 읽는 법(D-48): 데이터 출처는 AI가 정리하는 부분에, 결과 데이터 준비의 형식(열·첫 줄·집계형 대안)은 코드가 만드는 부분에 넣는다.
 
 ### 10.2 `report.md`
 
@@ -1400,6 +1419,7 @@ B,14760,1640,5390,151
 - 문구는 요청 언어(D-41)를 따른다. 아래는 영어 문구다. 판단은 `analysis.DECISION_LABELS`(§6.7.3 표시 문구), 데이터 항목은 passed/failed/not run, 사용자 진술은 yes/no/don't know/not asked("Your statements (not verified by the data)" 아래), 확인 불가 항목은 "Not checked"로 쓴다.
 - 통계 결과 표: 대조군·처리군(전환율, 전환 수/사용자 수), 차이와 신뢰구간(pp), 상대 개선과 신뢰구간, p-value, 결과. Guardrail 표에는 최대 악화 폭 열을 더하고, 검정할 수 없으면 `-`다. 품질 검사가 FAIL이면 숫자 없이 "Not computed"만 쓴다.
 - 요약 줄은 Primary 결과 한 줄과 `Warning:` 근거(있을 때)다.
+- 집계형 입력(D-53)으로 타당성이 충족이면, 요약과 타당성 섹션의 설명은 `VALIDITY_TEXT` 대신 `VALID_FROM_TOTALS`(합계로 할 수 있는 검사만 통과, 빈 값·중복·교차 배정은 확인 못 함, U05는 진술)다. 건너뛴 Q02·Q05·Q06은 "not run"과 이유를 적는다.
 - golden 파일은 `tests/golden/report_scenario_b.md`(시나리오 B, 입력 경로와 도구 버전은 고정값)다.
 - 표현 테스트는 시나리오 8개의 리포트 전부에서 단정 표현(테스트의 `OVERCLAIMS` 목록)이 없고, U 행이 확인 표현과 함께 나오지 않으며, N01~N06이 항상 있는지 본다.
 
@@ -1723,6 +1743,21 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
     - **브라우저 확인 (내장 브라우저, 예제 사본, API 키 없음):** 공방 전화 예제로 열 이름이 spec과 다른 CSV(Q01 실패: 질문 없이 "리포트 만들기"), 맞는 CSV(통과, 질문 네 개, 모두 답해야 분석 버튼이 켜짐), U04 "모름"으로 판단 보류와 현재까지의 방향, 모두 "예"로 출시 검토 후보, 리포트 보기, 해석이 빠진 이유 안내. 휴대폰 폭(375px)에서 가로 넘침 없음. 확인하면서 고친 것: 질문 `fieldset`의 테두리가 질문 글과 겹치던 것(라벨 붙은 묶음으로 바꿈), 저장 경로 줄이 줄바꿈되지 않아 휴대폰 폭에서 넘치던 것.
     - **확인하지 않은 것:** 실제 모델로 해석을 넣은 분석(가짜 LLM 테스트로만 확인), 실제 파일 선택 창(브라우저 자동화로는 스크립트로 파일을 넣었다), 큰 CSV(수십 MB)의 업로드 시간, macOS·Linux 브라우저.
 
+### 12.8 데이터 준비와 큰 파일 (2026-11-11)
+
+사용자 결정 (2026-11-11): 큰 CSV와 데이터 연결을 함께 검토했다. 업로드 개선과 집계형 CSV를 먼저 하고, 설계할 때부터 무엇을 수집할지 설계서에 담는다. 데이터 소스 직접 연결은 기준 문서 §8.3의 범위 밖이라 §16에 적었다.
+
+- [x] **DATA-1 화면 업로드 (D-54):** 원본 바이트 전송, 서버의 조각 쓰기와 SHA-256, 읽을 수 없으면 임시 파일 삭제, 거절할 때 남은 본문 읽기, 테스트.
+- [x] **DATA-2 집계형 CSV (D-53):** `data.py` 형식 판별·품질 검사·집계, U05, `--format`, 화면, 시나리오 S14, 예제.
+- [x] **DATA-3 결과 데이터 준비 (D-55):** spec `assignment_source`·`Metric.data_source`, 도구·프롬프트, D020·D021, `design.md` 섹션(`design_report.py`로 나눔), golden·예제, 실제 모델 시험.
+  - 진행 메모 (2026-11-11):
+    - **구현:** `data.py`(형식 판별 `data_format`, `_check_totals`, `Quality.not_checkable`, 집계형 `group_counts`), `checks.py`(`TOTALS_CHECKS`, `totals_question`, `user_questions(aggregated)`), `cli_analyze.py`(`--format`, `auto`가 아닐 때만 명령에 적음), `cli_ui.py`·`cli_ui_analysis.py`(`Body`로 조각 읽기, `storage.save_chunks`로 실험 폴더의 숨은 임시 파일에 쓰고 사본 이름으로 바꿈. `storage.save_bytes`는 지움), `web/analysis.js`(파일을 `fetch` 본문으로 그대로), 모델·도구·프롬프트·`validation.py`(D020·D021), `design_report.py`(392줄, `report.py`는 114줄).
+    - **계획과 달라진 점:** (1) 집계형으로 낸 "타당성 충족" 결과에 "모든 데이터 검사를 통과했다"고 쓰면 하지 않은 Q02·Q05·Q06까지 통과한 것처럼 읽힌다(CLAUDE.md 규칙 6). 그래서 집계형이면 판단 근거와 리포트의 타당성 문구가 "합계로 할 수 있는 데이터 검사는 모두 통과"라고 쓰고 확인하지 못한 것을 적는다(`analysis_report.VALID_FROM_TOTALS`). 판단 코드는 같다. (2) 실제 모델 시험 1회차에서 사용자가 답하기 전에 `assignment_source`에 "미정", "배정 기록 위치는 확인 필요"를 넣었고, 사용자가 말하지 않은 지표 출처를 먼저 적었다(나중 답으로 바뀜). 자리표시자가 D020·D021을 막을 수 있어 프롬프트에 "사용자가 말한 것만, 말하기 전에는 비워 두고 자리표시자나 추측을 쓰지 않는다"를 더했다(§5.4).
+    - **테스트:** 형식 판별 4, 집계형 통과와 사용자 단위와 같은 집계, 집계형 문제 8가지(Q03 설계에 없는 값·두 줄·빈 값, Q04 소수·음수·빈칸·전환 수 초과, Q07 그룹 없음·0명), Q01 실패 뒤 건너뜀, S14(Q02·Q05·Q06 건너뜀, U05, 같은 통계·판단 코드, 정직한 근거 문구), U05 "아니요"는 무효·없으면 미완료, 사용자 단위에 U05 거부, CLI 집계형(U05 질문, 명령에 `--format` 없음, 리포트 문구 3곳)·`--format user`, 화면 업로드(다른 Host 403·JSON 415·읽을 수 없는 파일 422에 사본과 임시 파일 없음, 길이보다 짧게 끊긴 본문 400, 1,000바이트 조각으로 받은 사본이 원본과 같음, 집계형과 U05), 도구의 출처 기록과 숫자 검사, 설계서 섹션(출처 없음 표시, `column`, 분석 미지원 지표 제외, D020·D021, U05 줄). golden 두 개를 다시 만들어 검토했고 예제에 집계형 시나리오 `improvement_totals`를 더했다(통계가 `improvement`와 같지 않으면 생성 스크립트가 멈춘다). 기존 예제 리포트 여섯 개는 바뀌지 않았다.
+    - **브라우저 확인 (내장 브라우저, 예제 사본, API 키 없음):** 설계서의 결과 데이터 준비 섹션, 집계형 CSV 검사·U05·분석, 300만 행 51MB CSV를 화면으로 올려 검사까지 약 13초, 분석까지 약 14초(사본 크기 같음, 임시 파일 없음), 휴대폰 폭(375px)에서 가로 넘침 없음.
+    - **실제 모델 시험 (`gpt-6-luna`, `tests/test_design_live.py`의 두 시나리오에 출처를 말하는 답을 더함):** 두 번 모두 통과. 프롬프트를 고친 뒤 2회차에는 자리표시자가 없었고, 사용자가 말하기 전 지표의 `data_source`는 비어 있었다.
+    - **확인하지 않은 것:** 실제 파일 선택 창으로 고른 큰 파일, 수백 MB 파일의 분석 메모리(§16), macOS·Linux 브라우저.
+
 ## 13. 기술적 위험과 대응
 
 | ID | 위험 | 가능성 | 영향 | 대응 | 조기 신호 |
@@ -1806,6 +1841,8 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 - 원인이 확인된 교차 배정 사용자 제외 옵션 (D-20)
 - CSV 타임스탬프 기반 실험 기간·일별 유입 검증 (U01을 데이터 확인으로 전환)
 - 소표본 정확 검정 (D-27)
+- 데이터 소스 직접 연결: 내 컴퓨터에 둔 접속 정보로 웨어하우스·DB(BigQuery, Snowflake, PostgreSQL 등)에 추출 쿼리를 실행하고, 결과를 `data/`에 사본으로 남기며, 실행한 쿼리와 사본의 SHA-256을 리포트에 기록한다. 2026-11-11 사용자가 "자동으로 데이터를 수집하는 방법"을 물어 기록했다. 기준 문서 §8.3의 "외부 데이터 웨어하우스 연동"이 범위 밖이므로 기준 문서 변경 절차(§0.2)가 필요하다. 데이터 소스마다 드라이버 의존성이 늘고, 지표 정의를 쿼리로 옮기는 부분이 회사마다 다르다. 실험 중에 반복해서 가져오지 않고 종료 기준을 채운 뒤 한 번 가져와야 한다(peeking). 사용자가 쓰는 데이터 소스를 알고 나서 정한다. 그 전까지는 집계형 CSV(D-53)와 설계서의 결과 데이터 준비(D-55)로 대신한다. **2026-11-11:** 웨어하우스 하나의 REST API로 결과를 가져오는 기준 문서 변경안(v0.3)을 제안했으나, 사용자가 지금은 하지 않기로 했다(2026-11-11). 오픈소스로는 웨어하우스 하나가 아니라 여러 DB를 연결할 수 있어야 한다는 방향이다. 다시 다룰 때 비교할 방식: (a) 데이터 소스의 CLI가 내보낸 CSV를 받는 명령 실행(`bq query --format=csv`, `psql --csv`, Databricks CLI 등. 드라이버 의존성이 없고 실행한 명령을 리포트에 기록), (b) SQLAlchemy 연결 URL 하나로 여러 DB(소스별 드라이버는 사용자가 골라 설치하는 선택 의존성), (c) 소스별 어댑터(REST API 등, 소스가 둘 이상일 때만 공통 인터페이스, CLAUDE.md 규칙 13). 어느 방식이든 SQL은 사람이 쓰고 LLM은 SQL·테이블 구조·원시 데이터를 보지 않으며, 가져온 결과는 지금의 CSV 사본과 같은 흐름(품질 검사 → 질문 → 판단)을 탄다.
+- 큰 CSV의 메모리 줄이기: 지금 분석은 파일 크기의 약 13배 메모리를 쓴다(2026-11-11 측정: 100만 행 17MB에 0.22GB·약 7초, 300만 행 51MB에 0.65GB·약 24초). 필요한 열만 읽기, 변형·지표 열을 범주형으로 읽기 등. 결과가 같다는 테스트와 함께, 실제로 더 큰 파일이 필요할 때 한다.
 - ~~로컬 화면(UI)~~: 2026-11-10 기준 문서 1.3으로 v0.2 범위에 넣었다(§12.7, D-51). 아래는 처음 기록한 내용이다. 브라우저에서 설계 대화, 확인 질문 답변, 분석 실행, 리포트 보기를 하는 로컬 웹 화면. 2026-11-07 사용자 요청으로 기록했다. 터미널 대신 화면에서 진행하고 결과를 보고 싶다는 요구다. 기준 문서 §8.3의 "웹 프론트엔드"는 v0.1 범위 밖이므로, 넣으려면 기준 문서 변경 절차(§0.2)가 필요하다. 그 전까지는 `report.md`를 VS Code의 Markdown 미리보기 등으로 렌더링해 본다.
 
 ---
@@ -1846,6 +1883,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-11 | 데이터 준비와 큰 파일(사용자 결정): 집계형 CSV D-53, 화면 업로드 원본 전송 D-54, 결과 데이터 준비와 데이터 출처 D-55. §2 `design_report.py`, §3.2·§3.3 모델, §4.2 `--format`, §4.5, §5.2·§5.4, §6.7.2 U05, §6.8 `UPLOAD_CHUNK_BYTES`, §7 D020·D021, §8, §9.5 S14, §10.1, §12.8 신설, §16 데이터 소스 직접 연결·큰 CSV 메모리 |
 | 2026-11-11 | UI-2 분석 화면(D-52, 사용자 결정). §2 `cli_ui_design.py`·`cli_ui_analysis.py`, §4.1·§4.5 분석 API와 화면, §9.1, §12.7 진행 메모, P4 제목을 완료로 |
 | 2026-11-10 | 400줄을 넘은 모듈 나누기(동작 변화 없음): `checks.py`, `report_results.py`, `validation.py`, `agent/tool_types.py`, `agent/compute_tools.py`. §2.1 구조, §2.2 모듈 책임과 Core import 방향(표 중간에 끼어 표를 끊던 다음 행동 문단은 표 뒤로), §2.3 Core 목록, §5.2·§5.3·§6.7·§7·§8.3·§10.2의 모듈 경로(§5.3의 P4 뒤 낡은 `tools.` 경로 포함), §12.6 진행 메모 |
 | 2026-11-10 | 기준 문서 1.3(로컬 화면, 소유자 승인). D-51, §2 `cli_ui.py`·`markdown_html.py`·`web/`, §4.1·§4.5 `ui`, §6.8 `UI_PORT`·`UI_POLL_SECONDS`, §9.1, §12.7, §15, §16 |

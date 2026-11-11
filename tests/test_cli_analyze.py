@@ -5,7 +5,7 @@ import re
 import shlex
 
 import pytest
-from csvdata import SCENARIO_B, designed_spec, results_csv
+from csvdata import SCENARIO_B, designed_spec, results_csv, totals_csv
 from fakes import FakeLLMClient, call
 from typer.testing import CliRunner
 
@@ -136,17 +136,48 @@ def test_a_draft_spec_is_refused(tmp_path, spec_data):
     assert not (tmp_path / "report.md").exists()
 
 
-def test_unreadable_or_unsupported_csv_files_exit_1(tmp_path, paths):
+def test_an_unreadable_csv_file_exits_1(tmp_path, paths):
     spec_path, _ = paths
-    aggregated = tmp_path / "aggregated.csv"
-    aggregated.write_text("variant,users,signup\nA,14800,1480\nB,14760,1640\n", encoding="utf-8")
 
     missing, missing_out = run(tmp_path / "missing.csv", spec_path, "--no-llm")
-    unsupported, unsupported_out = run(aggregated, spec_path, "--no-llm")
 
-    assert (missing.exit_code, unsupported.exit_code) == (1, 1)
+    assert missing.exit_code == 1
     assert "Cannot read" in missing_out
-    assert "aggregated input is not supported yet" in unsupported_out
+
+
+def test_totals_ask_u05_too_and_give_the_same_decision(tmp_path, paths):
+    spec_path, _ = paths
+    totals = totals_csv(tmp_path / "totals.csv", SCENARIO_B)
+
+    result, out = run(totals, spec_path, "--no-llm", input=YES + "y\n")
+
+    assert result.exit_code == 0, out
+    assert "U05 Before totaling, did you check in the source data" in out
+    analysis, report_md = saved(spec_path)
+    assert analysis["input"]["format"] == "aggregated"
+    assert analysis["decision"]["code"] == "LAUNCH_CANDIDATE"
+    assert statuses(analysis)["Q06"] == "skipped" and statuses(analysis)["U05"] == "pass"
+    command = shlex.join(
+        ["expcopilot", "analyze", str(totals), "--spec", str(spec_path), "--no-llm"]
+    )
+    assert f"- Command: `{command}`" in report_md  # the format was found, so it is left out
+    assert "Every data check passed" not in report_md
+    assert (
+        report_md.count("Every data check that totals allow passed") == 3
+    )  # summary, validity, reason
+
+
+def test_a_format_given_is_used_and_written_in_the_command(tmp_path, paths):
+    spec_path, _ = paths
+    totals = totals_csv(tmp_path / "totals.csv", SCENARIO_B)
+
+    result, out = run(totals, spec_path, "--format", "user", "--no-llm")
+
+    assert result.exit_code == 0, out
+    analysis, report_md = saved(spec_path)
+    assert analysis["input"]["format"] == "user"
+    assert "Missing columns: user_id." in out
+    assert "--format user" in report_md
 
 
 def test_a_cp949_file_is_read_with_a_warning(tmp_path, paths):

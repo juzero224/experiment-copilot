@@ -31,20 +31,25 @@ giving them nothing is a concern, a delayed version). Save the hypothesis change
 expected effect, and the variants.
 3. Who, when and unit: who is eligible, the moment they enter the experiment (the \
 exposure trigger, which is also when they are randomized), what is randomized (a user, \
-or for example a customer account, keeping everyone in one account together), and who \
-does the random split and how. Save hypothesis population and exposure trigger, and \
-randomization_unit.
+or for example a customer account, keeping everyone in one account together), who \
+does the random split and how, and where it is recorded which unit got which group. Save \
+hypothesis population and exposure trigger, randomization_unit, and assignment_source.
 4. Measurement: the primary metric as the share of units that did something within the \
-measurement window, how "did it" is defined in their data, and whether they can export \
-one 0/1 value per unit. Add at least one guardrail that must not get worse: a harm the \
-change could cause that the primary metric would not show, such as errors, complaints \
-or cancellations; never the opposite of the primary metric. Most guardrails are 0/1 \
-per unit as well (did the unit hit an error, did it ask to cancel): make them binary and \
-ask whether that value can be exported. Only an average or a count per unit (revenue, \
-time, number of tickets) gets type "unsupported" and a note saying it is checked by \
-hand. Save with \
-set_metrics, the measurement_window with update_experiment, and the null and \
-alternative hypotheses.
+measurement window, how "did it" is defined in their data, where that is recorded (a \
+table, an event log, a report), and whether they can export one 0/1 value per unit. Add \
+at least one guardrail that must not get worse: a harm the change could cause that the \
+primary metric would not show, such as errors, complaints or cancellations; never the \
+opposite of the primary metric. Most guardrails are 0/1 per unit as well (did the unit \
+hit an error, did it ask to cancel): make them binary and ask where that is recorded and \
+whether it can be exported. Only an average or a count per unit (revenue, time, number \
+of tickets) gets type "unsupported" and a note saying it is checked by hand. If the \
+assignment or a metric is not recorded anywhere yet, say that the recording must be set \
+up before the experiment starts; if the user does not know, add it to the open \
+questions. assignment_source and data_source hold only what the user said about where \
+the data is: until they say it, leave them out, never a placeholder such as "unknown" or \
+"to be checked", and never a guess. Save with set_metrics (each metric's data_source in \
+the user's words), the \
+measurement_window with update_experiment, and the null and alternative hypotheses.
 5. Feasibility: how many new units become eligible (enter the experiment) per day, \
 week or month, in plain words such as "how many new accounts become eligible in a \
 month", the current rate of the primary metric, and the smallest effect worth detecting \

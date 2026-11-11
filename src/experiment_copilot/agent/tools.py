@@ -161,8 +161,19 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
             applied.append("randomization_unit")
         else:
             rejected.append({"field": "randomization_unit", "reason": "Give the unit a name."})
-    checked = {"measurement_window": [args.measurement_window], "risks": args.risks}
-    for name in ("variants", "measurement_window", "risks", "open_questions", "assumptions"):
+    checked = {
+        "measurement_window": [args.measurement_window],
+        "assignment_source": [args.assignment_source],
+        "risks": args.risks,
+    }
+    for name in (
+        "variants",
+        "measurement_window",
+        "assignment_source",
+        "risks",
+        "open_questions",
+        "assumptions",
+    ):
         value = getattr(args, name)
         if value is not None and (name not in checked or numbers_said(name, checked[name])):
             updates[name] = value
@@ -171,7 +182,9 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
 
 
 def _set_metrics(spec: ExperimentSpec, args: SetMetricsArgs, messages) -> ToolOutcome:
-    texts = [text for m in args.metrics for text in (m.definition, m.note or "")]
+    texts = [
+        text for m in args.metrics for text in (m.definition, m.data_source or "", m.note or "")
+    ]
     reason = unsaid_reason(texts, messages)
     if reason is not None:
         return _changed(spec, {}, [], [{"field": "metrics", "reason": reason}])
@@ -250,8 +263,9 @@ _TOOLS = {
     "update_experiment": _Tool(
         UpdateExperimentArgs,
         "Set or change the title, file-name slug, context (situation and decision), "
-        "hypothesis, variants, randomization unit, measurement window, risks, open questions "
-        "or assumptions. Only the fields you pass change; lists replace the old list.",
+        "hypothesis, variants, randomization unit, measurement window, where the assignment "
+        "is recorded, risks, open questions or assumptions. Only the fields you pass change; "
+        "lists replace the old list.",
         _update_experiment,
     ),
     "set_metrics": _Tool(

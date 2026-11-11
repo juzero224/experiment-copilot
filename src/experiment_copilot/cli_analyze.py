@@ -7,7 +7,7 @@ questions, and writes analysis.json and report.md, in the request's language (D-
 import shlex
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 from rich.console import Console
@@ -41,7 +41,11 @@ HELP = cli.HELP
 )
 def analyze_command(
     data_path: Annotated[
-        Path, typer.Argument(metavar="DATA", help=HELP("Results CSV with one row per user."))
+        Path,
+        typer.Argument(
+            metavar="DATA",
+            help=HELP("Results CSV: one row per unit, or one row per variant with totals."),
+        ),
     ],
     spec_path: Annotated[
         Path, typer.Option("--spec", help=HELP("The confirmed design (spec.json)."))
@@ -59,6 +63,17 @@ def analyze_command(
         str | None,
         typer.Option(help=HELP("CSV encoding (default: UTF-8, then CP949 with a warning).")),
     ] = None,
+    data_format: Annotated[
+        Literal["auto", "user", "aggregated"],
+        typer.Option(
+            "--format",
+            help=HELP(
+                "user: one row per unit. aggregated: one row per variant with a users column "
+                "and metric totals. auto: aggregated when there is a users column and no id "
+                "column."
+            ),
+        ),
+    ] = "auto",
     no_input: Annotated[
         bool,
         typer.Option(
@@ -91,7 +106,7 @@ def analyze_command(
             lang,
         )
     try:
-        loaded = data.load_csv(data_path, encoding, user_col, lang)
+        loaded = data.load_csv(data_path, encoding, user_col, lang, data_format)
     except OSError as error:
         cli._fail(t("Cannot read {path}: {error}", path=data_path, error=cli._reason(error)), lang)
     except data.DataError as error:
@@ -109,7 +124,8 @@ def analyze_command(
         elif no_input:
             answers = {}
         else:
-            answers = _ask(console, questions(spec, lang), lang)
+            aggregated = loaded.info.format == "aggregated"
+            answers = _ask(console, questions(spec, lang, aggregated), lang)
 
         result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))
         if not no_llm:
@@ -127,6 +143,7 @@ def analyze_command(
         ("--user-col", user_col, "user_id"),
         ("--variant-col", variant_col, "variant"),
         ("--encoding", encoding, None),
+        ("--format", data_format, "auto"),
         ("--no-input", no_input, False),
         ("--no-llm", no_llm, False),
         ("--out", out, None),
@@ -142,10 +159,10 @@ def analyze_command(
 # --- shared with the local screen's analysis (cli_ui_analysis, D-52) -----------------------
 
 
-def questions(spec: ExperimentSpec, lang: str) -> list[tuple[str, str]]:
-    """The fixed questions U01~U04 (§6.7.2 (b)) for a confirmed spec, in its language."""
+def questions(spec: ExperimentSpec, lang: str, aggregated: bool = False) -> list[tuple[str, str]]:
+    """The fixed questions U01~U04, and U05 for totals (§6.7.2 (b)), in the spec's language."""
     unit = text.unit_name(spec.randomization_unit, lang)
-    return checks.user_questions(spec.plan.recommended_days, unit, lang)
+    return checks.user_questions(spec.plan.recommended_days, unit, lang, aggregated)
 
 
 def interpreted(

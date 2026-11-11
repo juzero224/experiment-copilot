@@ -30,6 +30,12 @@ VALIDITY_TEXT = {
     'question was answered "don\'t know". Results are for reference only.',
     "invalid": "A check failed or a question was answered no. The results cannot be trusted.",
 }
+# A valid result from totals (D-53): the checks totals cannot show were not run, not passed.
+VALID_FROM_TOTALS = (
+    "Every data check that totals allow passed and you answered yes to every question. "
+    "Missing values, duplicates and ids in both groups cannot be checked from totals; your "
+    "answer to U05 is a statement. The items this analysis could not check are still open."
+)
 RESULTS_HEADING = {
     "valid": "Results",
     "incomplete": "Interim observations (for reference only, not a basis for decisions)",
@@ -73,7 +79,7 @@ def render_report(
         f"## {t('Summary')}",
         "",
         f"- **{t('Decision guidance')}:** {label}",
-        f"- **{t('Experiment validity')}:** {status}. {t(VALIDITY_TEXT[validity.status])}",
+        f"- **{t('Experiment validity')}:** {status}. {_validity_text(validity, t)}",
         f"- **{t('Primary metric')}:** {_primary_line(primary, lang)}",
         *(
             [f"- **{t('Direction so far (not a conclusion)')}:** {interim.summary(result, lang)}"]
@@ -115,7 +121,7 @@ def render_report(
         "",
         f"## {t('Experiment validity')}",
         "",
-        f"**{status}.** {t(VALIDITY_TEXT[validity.status])}",
+        f"**{status}.** {_validity_text(validity, t)}",
         "",
         f"### {t('Checked from the data')}",
         "",
@@ -277,3 +283,11 @@ def _primary_line(primary: MetricResult | None, lang: str) -> str:
         )
         line += f", {interval}, {p_phrase(primary.p_value)}"
     return f"{line}): {t(report_results.OUTCOME_TEXT[primary.outcome])}."
+
+
+def _validity_text(validity, t) -> str:
+    """What the validity status means; a valid result from totals says what went unchecked."""
+    unrun = any(c.kind == "data" and c.status == "skipped" for c in validity.checks)
+    if validity.status == "valid" and unrun:
+        return t(VALID_FROM_TOTALS)
+    return t(VALIDITY_TEXT[validity.status])
