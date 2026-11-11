@@ -1,0 +1,157 @@
+"""The local screen's analysis (docs/IMPLEMENTATION_PLAN.md §4.5, D-52).
+
+The screen sends the chosen CSV's bytes. A copy is saved in the experiment's data/ folder,
+so the report's file, SHA-256 and command point at a file that exists. From there it is the
+CLI's order: quality checks, the fixed questions only when they pass, analysis.analyze, the
+optional interpretation, and the same analysis.json and report.md (cli_analyze). Every
+check and judgment still comes from that code; this module only receives and returns.
+"""
+
+import base64
+import binascii
+import re
+from datetime import UTC, datetime
+from http import HTTPStatus
+from pathlib import Path
+
+from experiment_copilot import analysis, cli, cli_analyze, markdown_html, storage, text
+from experiment_copilot.cli_ui_design import ApiError
+from experiment_copilot.models import ExperimentSpec
+
+DATA_FOLDER = "data"
+COPY = re.compile(r"\w[\w.-]*\.csv")  # a copy's name: no folders, no leading dot
+UNSAFE = re.compile(r"[^\w.-]")
+
+
+def copy_name(name: str, raw: bytes) -> str:
+    """`<original name>-<first 8 of SHA-256>.csv`: the same file keeps its name, a changed
+    one gets a new name, so an earlier copy is never overwritten (D-52)."""
+    stem = UNSAFE.sub("_", Path(name).stem).lstrip("._-") or "results"
+    return f"{stem}-{storage.sha256(raw)[:8]}.csv"
+
+
+def receive(spec_path: Path, spec: ExperimentSpec, body: dict) -> dict:
+    """Check a sent CSV like `analyze` does before asking anything; save its copy if it
+    reads as a CSV. Returns the copy's name, warnings, the quality result and, when the
+    checks pass, the questions."""
+    from experiment_copilot import data  # pandas loads only when data arrives
+
+    lang = _require_confirmed(spec_path, spec)
+    t = text.translator(lang)
+    try:
+        raw = base64.b64decode(str(body.get("content") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        raise ApiError(HTTPStatus.BAD_REQUEST, "The file must be sent as base64.") from None
+    user_col, variant_col, encoding = _columns(body)
+    path = spec_path.parent / DATA_FOLDER / copy_name(str(body.get("name") or ""), raw)
+    try:
+        loaded = data.parse_csv(raw, path, encoding, user_col, lang)
+    except data.DataError as error:
+        raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
+    try:
+        storage.save_bytes(path, raw)
+    except OSError as error:
+        raise _save_failed(path.parent, error, lang) from None
+    quality = data.check_quality(loaded, spec, user_col, variant_col)
+    return {
+        "file": path.name,
+        "warnings": [t("Warning: {warning}", warning=w) for w in loaded.warnings],
+        "passed": quality.passed,
+        "problems": [] if quality.passed else cli_analyze.quality_lines(quality, lang),
+        "questions": (
+            [
+                {"code": code, "text": question}
+                for code, question in cli_analyze.questions(spec, lang)
+            ]
+            if quality.passed
+            else []
+        ),
+    }
+
+
+def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) -> dict:
+    """Analyze a saved copy with the user's answers, interpret unless turned off, and save
+    analysis.json and report.md beside the spec, as `analyze` does."""
+    from experiment_copilot import data  # pandas loads only when data arrives
+
+    lang = _require_confirmed(spec_path, spec)
+    t = text.translator(lang)
+    name = str(body.get("file") or "")
+    path = spec_path.parent / DATA_FOLDER / name
+    if not COPY.fullmatch(name) or not path.is_file():
+        raise ApiError(HTTPStatus.NOT_FOUND, t("No data file named {name}.", name=name))
+    answers = body.get("answers") or {}
+    if not isinstance(answers, dict):
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Answers must be an object.")
+    use_llm = body.get("interpret", True) is not False
+    user_col, variant_col, encoding = _columns(body)
+    try:
+        loaded = data.load_csv(path, encoding, user_col, lang)
+    except OSError as error:
+        raise ApiError(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            t("Cannot read {path}: {error}", path=path, error=cli._reason(error)),
+        ) from None
+    except data.DataError as error:
+        raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
+    quality = data.check_quality(loaded, spec, user_col, variant_col)
+    given = {str(code): str(answer) for code, answer in answers.items()} if quality.passed else {}
+    try:
+        result = analysis.analyze(spec, loaded, quality, given, datetime.now(UTC))
+    except ValueError as error:  # an unknown question code or answer
+        raise ApiError(HTTPStatus.BAD_REQUEST, str(error)) from None
+    notes = []
+    if use_llm:
+        result, warning = cli_analyze.interpreted(result, spec, lang, model)
+        if warning is not None:
+            notes.append(t("Note: {warning}", warning=warning))
+    line = cli_analyze.command(
+        path,
+        spec_path,
+        ("--user-col", user_col, "user_id"),
+        ("--variant-col", variant_col, "variant"),
+        ("--encoding", encoding, None),
+        ("--no-llm", not use_llm, False),
+    )
+    folder = spec_path.parent
+    try:
+        report_md = cli_analyze.save(result, spec, spec_path, folder, line)
+    except OSError as error:
+        raise _save_failed(folder, error, lang) from None
+    return {
+        "summary": cli_analyze.summary_lines(result, folder, lang),
+        "notes": notes,
+        "report_html": markdown_html.render(report_md),
+    }
+
+
+def _require_confirmed(spec_path: Path, spec: ExperimentSpec) -> str:
+    """The request's language; a draft is refused with the CLI's sentence."""
+    lang = text.language(spec.request)
+    if spec.status != "designed" or spec.plan is None:
+        raise ApiError(
+            HTTPStatus.CONFLICT,
+            text.tr(
+                lang,
+                "{path} is not confirmed (status: {status}). Confirm it first: "
+                "expcopilot validate {path} --confirm",
+                path=spec_path,
+                status=text.tr(lang, spec.status),
+            ),
+        )
+    return lang
+
+
+def _columns(body: dict) -> tuple[str, str, str | None]:
+    """The id and variant columns and the encoding, with the CLI's defaults when blank."""
+    user_col = str(body.get("user_col") or "").strip() or "user_id"
+    variant_col = str(body.get("variant_col") or "").strip() or "variant"
+    encoding = str(body.get("encoding") or "").strip() or None
+    return user_col, variant_col, encoding
+
+
+def _save_failed(folder: Path, error: OSError, lang: str) -> ApiError:
+    return ApiError(
+        HTTPStatus.INTERNAL_SERVER_ERROR,
+        text.tr(lang, "Cannot save to {folder}: {error}", folder=folder, error=cli._reason(error)),
+    )

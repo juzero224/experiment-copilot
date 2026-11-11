@@ -103,20 +103,17 @@ def analyze_command(
     quality = data.check_quality(loaded, spec, user_col, variant_col)
     try:
         if not quality.passed:
-            _print_quality_failures(console, quality, lang)
+            for line in quality_lines(quality, lang):
+                console.print(Text(line))
             answers = {}
         elif no_input:
             answers = {}
         else:
-            unit = text.unit_name(spec.randomization_unit, lang)
-            answers = _ask(
-                console, checks.user_questions(spec.plan.recommended_days, unit, lang), lang
-            )
+            answers = _ask(console, questions(spec, lang), lang)
 
         result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))
         if not no_llm:
-            note, warning = _interpretation(result, spec, lang)
-            result = result.model_copy(update={"interpretation": note})
+            result, warning = interpreted(result, spec, lang)
             if warning is not None:
                 console.print(Text(t("Note: {warning}", warning=warning)))
     except KeyboardInterrupt:
@@ -124,7 +121,7 @@ def analyze_command(
         raise typer.Exit(130) from None
 
     folder = out if out is not None else spec_path.parent
-    command = _command(
+    line = command(
         data_path,
         spec_path,
         ("--user-col", user_col, "user_id"),
@@ -134,18 +131,50 @@ def analyze_command(
         ("--no-llm", no_llm, False),
         ("--out", out, None),
     )
-    report_md = analysis_report.render_report(
-        result, spec, spec_path=str(spec_path), command=command
-    )
     try:
-        storage.save_text(folder / "analysis.json", result.model_dump_json(indent=2) + "\n")
-        storage.save_text(folder / "report.md", report_md)
+        save(result, spec, spec_path, folder, line)
     except OSError as error:
         cli._save_failed(folder, error, lang)
-    _print_summary(console, result, folder, lang)
+    for line in summary_lines(result, folder, lang):
+        console.print(Text(line))
 
 
-def _ask(console: Console, questions: list[tuple[str, str]], lang: str) -> dict[str, str]:
+# --- shared with the local screen's analysis (cli_ui_analysis, D-52) -----------------------
+
+
+def questions(spec: ExperimentSpec, lang: str) -> list[tuple[str, str]]:
+    """The fixed questions U01~U04 (§6.7.2 (b)) for a confirmed spec, in its language."""
+    unit = text.unit_name(spec.randomization_unit, lang)
+    return checks.user_questions(spec.plan.recommended_days, unit, lang)
+
+
+def interpreted(
+    result: AnalysisResult, spec: ExperimentSpec, lang: str, model: str | None = None
+) -> tuple[AnalysisResult, str | None]:
+    """The result with the checked interpretation, or without one and the reason (§5.6)."""
+    try:
+        client = cli._llm_client(model)
+    except MissingApiKeyError:
+        return result, text.tr(
+            lang,
+            "OPENAI_API_KEY is not set, so the report has no AI interpretation. "
+            "Use --no-llm to skip it.",
+        )
+    note, warning = interpret.interpret(client, result, spec)
+    return result.model_copy(update={"interpretation": note}), warning
+
+
+def save(
+    result: AnalysisResult, spec: ExperimentSpec, spec_path: Path, folder: Path, line: str
+) -> str:
+    """Write analysis.json and report.md into folder (raises OSError); returns the report."""
+    report_md = analysis_report.render_report(result, spec, spec_path=str(spec_path), command=line)
+    storage.save_text(folder / "analysis.json", result.model_dump_json(indent=2) + "\n")
+    storage.save_text(folder / "report.md", report_md)
+    return report_md
+
+
+def _ask(console: Console, asked: list[tuple[str, str]], lang: str) -> dict[str, str]:
     """The fixed questions (§6.7.2 (b)). Answers are statements, never checked facts."""
     t = text.translator(lang)
     console.print(
@@ -155,7 +184,7 @@ def _ask(console: Console, questions: list[tuple[str, str]], lang: str) -> dict[
         )
     )
     answers = {}
-    for code, question in questions:
+    for code, question in asked:
         while True:
             try:
                 raw = input(f"{code} {question} [y/n/?] > ")
@@ -173,61 +202,46 @@ def _ask(console: Console, questions: list[tuple[str, str]], lang: str) -> dict[
     return answers
 
 
-def _interpretation(result: AnalysisResult, spec: ExperimentSpec, lang: str):
-    try:
-        client = cli._llm_client(None)
-    except MissingApiKeyError:
-        return None, text.tr(
-            lang,
-            "OPENAI_API_KEY is not set, so the report has no AI interpretation. "
-            "Use --no-llm to skip it.",
-        )
-    return interpret.interpret(client, result, spec)
-
-
-def _print_quality_failures(console: Console, quality, lang: str) -> None:
+def quality_lines(quality, lang: str) -> list[str]:
+    """What failed in the quality checks, as the terminal shows it. The Q06 example ids are
+    shown, never saved."""
     t = text.translator(lang)
-    console.print(
-        t("Data quality checks failed, so nothing was computed and no questions were asked:")
-    )
-    for code, problem in quality.failures.items():
-        console.print(Text(f"  {code} {problem}"))
+    lines = [t("Data quality checks failed, so nothing was computed and no questions were asked:")]
+    lines += [f"  {code} {problem}" for code, problem in quality.failures.items()]
     if quality.skipped:
-        console.print(
-            Text(t("  Not run because Q01 failed: {codes}.", codes=", ".join(quality.skipped)))
-        )
+        lines.append(t("  Not run because Q01 failed: {codes}.", codes=", ".join(quality.skipped)))
     if quality.cross_assigned_examples:
-        console.print(
-            Text(
-                t(
-                    "  Example ids in both groups (shown here only, not saved): {ids}",
-                    ids=", ".join(quality.cross_assigned_examples),
-                )
+        lines.append(
+            t(
+                "  Example ids in both groups (shown here only, not saved): {ids}",
+                ids=", ".join(quality.cross_assigned_examples),
             )
         )
+    return lines
 
 
-def _print_summary(console: Console, result: AnalysisResult, folder: Path, lang: str) -> None:
+def summary_lines(result: AnalysisResult, folder: Path, lang: str) -> list[str]:
+    """The closing summary: decision, validity, reasons, direction so far, saved files."""
     t = text.translator(lang)
     label = analysis_report.decision_label(result.decision.code, lang)
-    console.print(Text(t("Decision guidance: {label}", label=label)))
-    console.print(Text(t("Experiment validity: {status}", status=t(result.validity.status))))
-    for reason in result.decision.reasons:
-        console.print(Text(f"  - {reason}"))
+    lines = [
+        t("Decision guidance: {label}", label=label),
+        t("Experiment validity: {status}", status=t(result.validity.status)),
+    ]
+    lines += [f"  - {reason}" for reason in result.decision.reasons]
     if result.decision.provisional is not None:
-        console.print(Text(interim.terminal_line(result, lang)))
-    console.print(
-        Text(
-            t(
-                "Saved {analysis} and {report} (numbers in the report).",
-                analysis=folder / "analysis.json",
-                report=folder / "report.md",
-            )
+        lines.append(interim.terminal_line(result, lang))
+    lines.append(
+        t(
+            "Saved {analysis} and {report} (numbers in the report).",
+            analysis=folder / "analysis.json",
+            report=folder / "report.md",
         )
     )
+    return lines
 
 
-def _command(data_path: Path, spec_path: Path, *options: tuple[str, object, object]) -> str:
+def command(data_path: Path, spec_path: Path, *options: tuple[str, object, object]) -> str:
     """The command line as given, for the report's reproducibility section."""
     parts = ["expcopilot", "analyze", str(data_path), "--spec", str(spec_path)]
     for flag, value, default in options:

@@ -26,6 +26,8 @@
         <button id="show-chat" class="pill" type="button" data-t="Conversation">Conversation</button>
         <button id="show-design" class="pill" type="button" data-t="Design document">Design document</button>
         <button id="show-record" class="pill" type="button" data-t="Conversation record">Conversation record</button>
+        <button id="show-analysis" class="pill" type="button" data-t="Analyze results" hidden>Analyze results</button>
+        <button id="show-report" class="pill" type="button" data-t="Report" hidden>Report</button>
         <button id="continue" class="pill dark" type="button" data-t="Continue this design" hidden>Continue this design</button>
       </header>
 
@@ -73,6 +75,10 @@
         <p class="disclaimer" data-t="Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.">Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.</p>
       </div>
 
+      <section id="analysis" class="analysis" hidden>
+        <div id="analysis-body" class="stack"></div>
+      </section>
+
       <section id="document" class="document" hidden>
         <article id="doc" class="doc"></article>
         <nav id="toc" class="toc" aria-label="On this page" data-ta="On this page">
@@ -83,5 +89,6 @@
     </main>
   </div>
   <script src="/static/app.js"></script>
+  <script src="/static/analysis.js"></script>
 </body>
 </html>

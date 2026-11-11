@@ -42,6 +42,8 @@ function element(tag, className, content) {
 }
 
 const running = () => state.conversation !== null && !state.ended;
+const DOCUMENTS = ["design", "record", "report"];
+const HTML_OF = { design: "design_html", record: "conversation_html", report: "report_html" };
 
 // --- views -----------------------------------------------------------------------
 
@@ -49,17 +51,21 @@ function showView(view) {
   state.view = view;
   $("start").hidden = view !== "start";
   $("chat").hidden = view !== "chat";
-  $("document").hidden = view !== "design" && view !== "record";
+  $("document").hidden = !DOCUMENTS.includes(view);
+  $("analysis").hidden = view !== "analysis";
   $("topbar").hidden = view === "start";
   $("composer-wrap").hidden = !(view === "chat" && state.waiting === "message");
   $("show-chat").hidden = state.conversation === null;
   $("show-design").hidden = state.experimentId === null;
   $("show-record").hidden = state.experimentId === null;
+  $("show-analysis").hidden = !state.experiment?.analyzable || running();
+  $("show-report").hidden = !state.experiment?.report_html;
   $("continue").hidden = state.experimentId === null || running();
-  for (const [id, name] of [["show-chat", "chat"], ["show-design", "design"], ["show-record", "record"]]) {
-    $(id).classList.toggle("active", view === name);
+  for (const name of ["chat", "design", "record", "analysis", "report"]) {
+    $(`show-${name}`).classList.toggle("active", view === name);
   }
-  if (view === "design" || view === "record") showDocument(view);
+  if (DOCUMENTS.includes(view)) showDocument(view);
+  if (view === "analysis") showAnalysis(); // analysis.js
   if (view === "chat" && state.waiting === "message") $("input").focus();
 }
 
@@ -69,10 +75,10 @@ function showDocument(view) {
   doc.replaceChildren();
   $("toc-list").replaceChildren();
   if (!data) return;
-  const html = view === "design" ? data.design_html : data.conversation_html;
+  const html = data[HTML_OF[view]];
   if (html) doc.innerHTML = html; // built and escaped by markdown_html on the server
   else doc.append(element("p", "empty", t("Nothing recorded yet.")));
-  const headings = view === "design" ? [...doc.querySelectorAll("h2")] : [];
+  const headings = view === "record" ? [] : [...doc.querySelectorAll("h2")];
   headings.forEach((heading, index) => {
     heading.id = `section-${index}`;
     const link = element("a", "", heading.textContent);
@@ -142,7 +148,7 @@ async function refreshExperiment() {
   if (!state.experimentId) return;
   state.experiment = await api(`/api/experiments/${encodeURIComponent(state.experimentId)}`);
   showHeader(state.experiment.title, state.experiment.status, state.experiment.status_label);
-  if (state.view === "design" || state.view === "record") showDocument(state.view);
+  showView(state.view); // the analysis and report buttons depend on the experiment
 }
 
 // --- conversation --------------------------------------------------------------------
@@ -372,6 +378,8 @@ async function init() {
   $("show-chat").addEventListener("click", () => showView("chat"));
   $("show-design").addEventListener("click", () => showView("design"));
   $("show-record").addEventListener("click", () => showView("record"));
+  $("show-analysis").addEventListener("click", () => showView("analysis"));
+  $("show-report").addEventListener("click", () => showView("report"));
   $("continue").addEventListener("click", async () => {
     try {
       await startConversation({ spec_id: state.experimentId });

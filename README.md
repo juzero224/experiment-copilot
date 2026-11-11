@@ -171,7 +171,7 @@ uv run expcopilot analyze results.csv --spec experiments/<folder>/spec.json
   know" (the decision is then on hold). CSV files saved by Korean Excel (CP949) are read
   too.
 
-### In the browser (v0.2, design only)
+### In the browser (v0.2)
 
 The same work can be done in a browser instead of the terminal.
 
@@ -187,13 +187,19 @@ uv run expcopilot ui
   the messages as cards marked "Computed by code". To confirm, a card lists what the spec
   says (decision, unit, window, plan) and its warnings, with "Confirm" or "Suggest
   changes"; the full terminal confirmation screen is one click away.
-- The files it saves (`spec.json`, `design.md`, `conversation.md`) and every calculation
-  are the same as with `expcopilot design`.
+- A confirmed experiment has "Analyze results". Choose the results CSV; a copy is saved in
+  the experiment's `data/` folder (named after the file and its contents) and checked like
+  `analyze` checks it. When the checks pass, answer the four questions (yes, no or don't
+  know), keep or turn off the AI interpretation, and analyze. When they fail, you see why
+  and can still make the report, which holds the decision. The summary and the report
+  appear on the screen, and "Report" shows it later.
+- The files it saves (`spec.json`, `design.md`, `conversation.md`, `analysis.json`,
+  `report.md`) and every calculation are the same as with `expcopilot design` and
+  `expcopilot analyze`; the report's command is the `analyze` command for the saved copy.
 - Set `EXPCOPILOT_LANG=ko` for Korean screen wording; experiment content follows the
   language of the request.
-- Options: `--out` (experiments folder), `--port` (default 8765), `--model`,
-  `--no-browser` (only print the address). Analysis in the browser comes next; for now use
-  `expcopilot analyze`.
+- Options: `--out` (experiments folder), `--port` (default 8765), `--model` (also used
+  for the interpretation), `--no-browser` (only print the address).
 
 ## Without an API key
 

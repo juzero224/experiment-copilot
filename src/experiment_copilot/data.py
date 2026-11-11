@@ -50,8 +50,15 @@ def load_csv(
     path: Path, encoding: str | None = None, user_col: str = "user_id", lang: str = "en"
 ) -> LoadedCsv:
     """Read a one-row-per-user results CSV (§8.1, §8.2). Raises OSError or DataError."""
+    return parse_csv(path.read_bytes(), path, encoding, user_col, lang)
+
+
+def parse_csv(
+    raw: bytes, path: Path, encoding: str | None = None, user_col: str = "user_id", lang: str = "en"
+) -> LoadedCsv:
+    """load_csv for bytes already in hand (the local screen's upload, D-52); `path` is
+    where the file is or will be saved, for messages and the input record."""
     t = text.translator(lang)
-    raw = path.read_bytes()
     content, used, warnings = _decode(raw, encoding, t)
     try:
         frame = pd.read_csv(io.StringIO(content), dtype=str, keep_default_na=False, na_filter=False)

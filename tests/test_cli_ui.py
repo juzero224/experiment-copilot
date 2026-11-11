@@ -275,6 +275,8 @@ def test_other_hosts_and_non_json_posts_are_refused(screen):
 
     assert request(f"{base}/api/experiments", headers={"Host": f"evil.example:{port}"})[0] == 403
     assert request(f"{base}/api/experiments", headers={"Host": f"localhost:{port}"})[0] == 200
+    evil = {"Host": f"evil.example:{port}"}
+    assert request(f"{base}/api/conversations", {"request": "hi"}, headers=evil)[0] == 403
     status, _ = request(
         f"{base}/api/conversations",
         raw=b"request=hi",

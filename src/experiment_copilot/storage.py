@@ -22,6 +22,12 @@ def save_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
+def save_bytes(path: Path, data: bytes) -> None:
+    """Write a file's bytes unchanged (the local screen's copy of a results CSV, D-52)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
 def sha256(data: bytes) -> str:
     """Hex SHA-256 of a file's bytes, recorded so an analysis can be traced to its input."""
     return hashlib.sha256(data).hexdigest()

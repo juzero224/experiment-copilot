@@ -13,6 +13,7 @@ import re
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
 TABLE_SEPARATOR = re.compile(r"^\|(\s*:?-+:?\s*\|)+\s*$")
 CODE = re.compile(r"`([^`]+)`")
+PLACEHOLDER = re.compile(r"\0(\d+)\0")  # where inline() set a code span aside
 BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
 ITALIC = re.compile(r"(?<![*\w])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![*\w])")
 
@@ -71,16 +72,17 @@ def render(markdown: str) -> str:
 
 
 def inline(text: str) -> str:
-    """Escape, then mark up code spans, bold and italic (never inside code spans)."""
-    parts = []
-    for index, piece in enumerate(CODE.split(text)):
-        if index % 2:
-            parts.append(f"<code>{html.escape(piece)}</code>")
-        else:
-            escaped = html.escape(piece)
-            escaped = BOLD.sub(r"<strong>\1</strong>", escaped)
-            parts.append(ITALIC.sub(r"<em>\1</em>", escaped))
-    return "".join(parts)
+    """Escape, then mark up code spans, bold and italic (never inside code spans). Code
+    spans are set aside first, so bold may hold one ("**Variant `control`:**")."""
+    codes: list[str] = []
+
+    def set_aside(match: re.Match) -> str:
+        codes.append(f"<code>{html.escape(match.group(1))}</code>")
+        return f"\0{len(codes) - 1}\0"
+
+    marked = html.escape(CODE.sub(set_aside, text.replace("\0", "")))
+    marked = ITALIC.sub(r"<em>\1</em>", BOLD.sub(r"<strong>\1</strong>", marked))
+    return PLACEHOLDER.sub(lambda match: codes[int(match.group(1))], marked)
 
 
 def _plain(lines: list[str], i: int) -> bool:

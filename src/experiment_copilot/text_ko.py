@@ -890,9 +890,10 @@ KO: dict[str, str] = {
     "paused": "멈춤",
     "Paused. The design so far:": "여기서 멈췄습니다. 지금까지의 설계:",
     # The local screen (D-51)
-    "Open the local screen in your browser: experiments, the design conversation and "
-    "design documents (127.0.0.1 only).": (
-        "브라우저에서 로컬 화면을 엽니다: 실험 목록, 설계 대화, 설계서 (127.0.0.1에서만)."
+    "Open the local screen in your browser: experiments, the design conversation, design "
+    "documents and result analysis (127.0.0.1 only).": (
+        "브라우저에서 로컬 화면을 엽니다: 실험 목록, 설계 대화, 설계서, 결과 분석 "
+        "(127.0.0.1에서만)."
     ),
     "Port to listen on (default {port}).": "열 포트 (기본 {port}).",
     "Open the browser (with --no-browser, only print the address).": (
@@ -943,6 +944,42 @@ KO: dict[str, str] = {
     "No experiments yet.": "아직 실험이 없습니다.",
     "Nothing recorded yet.": "아직 기록이 없습니다.",
     "Could not read this spec.": "이 spec을 읽을 수 없습니다.",
+    # The local screen's analysis (D-52)
+    "No data file named {name}.": "{name} 데이터 파일이 없습니다.",
+    "Analyze results": "결과 분석",
+    "Report": "리포트",
+    "Results data": "결과 데이터",
+    "Choose the results CSV: one row per randomized unit, with its group and 0/1 metric columns.": (
+        "결과 CSV를 고르세요. 배정 단위 하나가 한 행이고, 그룹 열과 0/1 지표 열이 있어야 합니다."
+    ),
+    "Choose file": "파일 고르기",
+    "Column names and encoding": "열 이름과 인코딩",
+    "Id column": "ID 열",
+    "Variant column": "그룹 열",
+    "Encoding (blank: UTF-8, then CP949)": "인코딩 (비우면 UTF-8, 안 되면 CP949)",
+    "A copy is saved in this experiment's data folder and stays on this computer. Only "
+    "aggregates go to OpenAI, for the AI interpretation.": (
+        "사본은 이 실험의 data 폴더에 저장되고 이 컴퓨터 밖으로 나가지 않습니다. OpenAI에는 AI "
+        "해석을 위한 집계만 보냅니다."
+    ),
+    "Check the data": "데이터 검사",
+    "Checking the data...": "데이터를 검사하는 중...",
+    "Data checks passed.": "데이터 검사를 통과했습니다.",
+    "How the experiment ran": "실험 운영 확인",
+    "Your answers are recorded as your statements; the data cannot check them.": (
+        "답은 사용자 진술로 기록되며, 데이터로 확인할 수 없습니다."
+    ),
+    "Add the AI interpretation (it cannot change the decision)": (
+        "AI 해석 넣기 (판단은 바꾸지 못합니다)"
+    ),
+    "Analyze": "분석하기",
+    "Answer every question to analyze.": "모든 질문에 답하면 분석할 수 있습니다.",
+    "Analyzing... The AI interpretation can take a little while.": (
+        "분석하는 중... AI 해석은 조금 걸릴 수 있습니다."
+    ),
+    "Make the report": "리포트 만들기",
+    "Analysis saved": "분석을 저장했습니다",
+    "Analyze other data": "다른 데이터로 분석",
     # Assumed baseline rate (D-49) and how it compares with the data (D-50)
     "**Baseline rate assumed in the design:** {assumed} (the user's assumption). The "
     "control group's observed rate is {observed}.": (

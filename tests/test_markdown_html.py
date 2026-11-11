@@ -41,6 +41,11 @@ def test_inline_bold_italic_and_code():
     assert inline("**나:** 안녕") == "<strong>나:</strong> 안녕"
     assert inline("*종료: 확정.*") == "<em>종료: 확정.</em>"
     assert inline("`**not bold**`") == "<code>**not bold**</code>"
+    # report.md and design.md write variants as "**Variant `control` (control):**".
+    assert inline("**변형 `control` (대조군):** 지금처럼") == (
+        "<strong>변형 <code>control</code> (대조군):</strong> 지금처럼"
+    )
+    assert inline("`<b>` and *`x`*") == "<code>&lt;b&gt;</code> and <em><code>x</code></em>"
 
 
 def test_a_lone_star_is_not_italic():
