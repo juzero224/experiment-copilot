@@ -206,6 +206,66 @@ B,4000,503,33
   know" (the decision is then on hold). CSV files saved by Korean Excel (CP949) are read
   too.
 
+### 5. Fetch the data from your database (v0.4)
+
+Instead of exporting a CSV by hand, `expcopilot fetch` runs a SQL file you write on your
+database and keeps the rows as the same kind of copy in the experiment's `data/` folder.
+It works with any database SQLAlchemy has a driver for.
+
+1. Write the query in the experiment's folder: `queries/results.sql` for a confirmed
+   design (the results, with the columns under "Results data to collect" in
+   `design.md`), or `queries/baseline.sql` for a draft (past data: the id and the
+   primary metric's columns). Name the columns with `AS` if your tables use other names.
+2. Set the connection URL. It is read from the environment only, never saved, and its
+   password is hidden wherever it is shown.
+
+   ```bash
+   # macOS / Linux
+   export EXPCOPILOT_DB_URL='postgresql+psycopg://analyst:password@db.example.com/shop'
+   ```
+
+   ```powershell
+   # Windows PowerShell
+   $env:EXPCOPILOT_DB_URL = 'postgresql+psycopg://analyst:password@db.example.com/shop'
+   ```
+
+3. Run it with your database's driver. SQLAlchemy comes with `uv sync`; `--with` adds
+   the driver for the run.
+
+   ```bash
+   uv run --with "psycopg[binary]" expcopilot fetch --spec experiments/<folder>/spec.json
+   ```
+
+   It prints how many rows it saved, where, and the next command (`analyze` for results,
+   `baseline` for past data).
+
+| Database | Driver (`--with`) | URL |
+|---|---|---|
+| PostgreSQL | `psycopg[binary]` | `postgresql+psycopg://user:password@host:5432/db` |
+| MySQL | `pymysql` | `mysql+pymysql://user:password@host/db` |
+| Snowflake | `snowflake-sqlalchemy` | `snowflake://user:password@account/db/schema?warehouse=wh` |
+| BigQuery | `sqlalchemy-bigquery` | `bigquery://project` |
+| Databricks | `databricks-sqlalchemy` | `databricks://token:<token>@<host>?http_path=<path>&catalog=<catalog>&schema=<schema>` |
+| SQLite | (built in) | `sqlite:///path/to/file.db` |
+
+See each driver's documentation for its URL options. A password with `@`, `:` or `/`
+must be written percent-encoded (`@` is `%40`).
+
+- Use a read-only account. The query runs exactly as written and the connection is
+  closed without committing, but some databases apply a write at once.
+- The copy is named after the SQL file and its contents (`results-1a2b3c4d.csv`), so a
+  new fetch never overwrites an earlier one. Beside it, `.fetch.json` keeps the query,
+  when it ran, the database (without the password) and the row count; the analysis report
+  records them under "Reproducibility".
+- NULL becomes an empty cell, which the data checks report as missing; nothing is
+  filled in.
+- Fetch the results once, after the stopping rule is met. Fetching a confirmed design's
+  results before its recommended duration has passed since confirmation prints a peeking
+  warning, and the analysis of that copy is put on hold (check V03): the experiment cannot
+  have run that long yet, whatever the answer to U01.
+- Install with SQLAlchemy outside the project folder: `pip install ".[db]"` from a
+  checkout.
+
 ### In the browser (v0.2)
 
 The same work can be done in a browser instead of the terminal.
@@ -232,6 +292,11 @@ uv run expcopilot ui
 - A draft design has "Baseline from past data": choose a CSV from before the experiment
   and the code computes the baseline (and, for a mean or ratio, its standard deviation) and
   records it in the design, as `expcopilot baseline` does.
+- Both views also have "From the database" (v0.4): it shows the experiment's
+  `queries/results.sql` or `queries/baseline.sql` and runs it on `EXPCOPILOT_DB_URL`, as
+  `expcopilot fetch` does. Set the variable before starting the screen. The screen never
+  sends SQL; it runs only the file in the experiment's folder, with the column names
+  `user_id` and `variant`.
 - Large files: the screen sends the file as it is and the server writes it to disk as
   it arrives. The analysis reads only the columns the design needs; in our test 3 million
   rows (51 MB) took about 7 seconds and at most 0.4 GB, and a 134 MB export with 8 unused
@@ -294,7 +359,8 @@ Everything except the design conversation works offline:
   whether an id is one person or account, interference between groups or experiments, exposure
   logging, bot and internal traffic, novelty and seasonal effects.
 - How long the experiment ran and whether it changed midway are your statements; the CSV
-  has no timestamps to check them.
+  has no timestamps to check them. A fetched copy records when it was fetched, which the
+  analysis compares with the design's confirmation and recommended duration (V03).
 - The LLM is OpenAI's (Chat Completions with tool calling). OpenAI-compatible endpoints
   via `OPENAI_BASE_URL` may work but are not supported.
 
@@ -305,6 +371,7 @@ Everything except the design conversation works offline:
 | `OPENAI_API_KEY` | Needed for `design` and the AI interpretation in `analyze`. Read by the OpenAI SDK. |
 | `EXPCOPILOT_MODEL` | Model to use (default `gpt-6-luna`). It must support tool calling in the Chat Completions API. `design --model` overrides it for one run. |
 | `OPENAI_BASE_URL` | An OpenAI-compatible endpoint. Best effort; not officially supported. |
+| `EXPCOPILOT_DB_URL` | The SQLAlchemy URL of the database `fetch` and the screen's "From the database" read from. Never saved; its password is hidden wherever it is shown. |
 | `EXPCOPILOT_LANG` | `ko` for Korean help, `sample-size` output and errors before a spec is read (default English). Output about an experiment always follows the language of its request. |
 
 OpenAI bills API usage separately from ChatGPT subscriptions. The design conversation

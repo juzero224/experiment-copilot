@@ -29,7 +29,7 @@ function freshAnalysis(id) {
 function showAnalysis() {
   if (analysis.id !== state.experimentId) analysis = freshAnalysis(state.experimentId);
   const body = $("analysis-body");
-  body.replaceChildren(dataCard());
+  body.replaceChildren(dataCard(), dbCard(analysis.busy, fetchResults));
   if (analysis.checked && !analysis.result) body.append(checkedCard());
   if (analysis.busy) body.append(element("p", "thinking", analysis.busy));
   if (analysis.error) body.append(element("p", "error", analysis.error));
@@ -91,6 +91,7 @@ function dataCard() {
 function checkedCard() {
   const checked = analysis.checked;
   const card = element("section", checked.passed ? "card" : "card confirm");
+  if (checked.fetched) card.append(element("p", "summary-line", checked.fetched)); // D-61
   for (const warning of checked.warnings) card.append(element("p", "warn-line", warning));
   if (checked.passed) {
     card.append(element("p", "passed", t("Data checks passed.")));
@@ -216,6 +217,44 @@ function checkData() {
   });
 }
 
+// --- from the user's database (D-61) -------------------------------------------------
+// The server runs the SQL file in the experiment's folder; the screen only shows it and
+// asks for the run. No SQL goes from the browser to the server.
+
+function dbCard(busy, fetchData) {
+  const query = state.experiment.query;
+  const card = element("section", "card");
+  card.append(element("p", "card-title", t("From the database")));
+  if (query.sql) {
+    const details = element("details", "columns");
+    details.append(element("summary", "", `${t("Query")}: ${query.path}`));
+    details.append(element("pre", "screen", query.sql));
+    card.append(details);
+  } else {
+    card.append(element("p", "hint", t("Write the query in this file in the experiment's folder. It runs as written, so use a read-only account, and name the columns as the design document lists them.")));
+    card.append(element("p", "file-name", query.path));
+  }
+  if (query.database) card.append(element("p", "note", `${t("Database")}: ${query.database}`));
+  else card.append(element("p", "hint", t("Set EXPCOPILOT_DB_URL to your database's SQLAlchemy URL before starting the screen.")));
+
+  const go = element("button", "pill", t("Fetch from the database"));
+  go.type = "button";
+  go.disabled = !query.sql || !query.database || Boolean(busy);
+  go.addEventListener("click", fetchData);
+  const actions = element("div", "actions");
+  actions.append(go);
+  card.append(actions);
+  return card;
+}
+
+function fetchResults() {
+  return during(t("Fetching from the database..."), async () => {
+    const id = encodeURIComponent(state.experimentId);
+    const checked = await api(`/api/experiments/${id}/fetch`, {});
+    analysis = { ...freshAnalysis(state.experimentId), checked }; // default column names
+  });
+}
+
 function runAnalysis() {
   return during(t("Analyzing... The AI interpretation can take a little while."), async () => {
     const id = encodeURIComponent(state.experimentId);
@@ -242,7 +281,7 @@ function freshBaseline(id) {
 function showBaseline() {
   if (baseline.id !== state.experimentId) baseline = freshBaseline(state.experimentId);
   const body = $("analysis-body");
-  body.replaceChildren(baselineCard());
+  body.replaceChildren(baselineCard(), dbCard(baseline.busy, fetchPastData));
   if (baseline.busy) body.append(element("p", "thinking", baseline.busy));
   if (baseline.error) body.append(element("p", "error", baseline.error));
   if (baseline.result) body.append(baselineResult());
@@ -298,14 +337,12 @@ function baselineCard() {
   return card;
 }
 
-async function computeBaseline() {
-  baseline.busy = t("Computing the baseline...");
+async function recordBaseline(label, request) {
+  baseline.busy = label;
   baseline.error = "";
   showBaseline();
   try {
-    const id = encodeURIComponent(state.experimentId);
-    const query = new URLSearchParams({ name: baseline.file.name, ...baseline.columns });
-    baseline.result = await sendFile(`/api/experiments/${id}/baseline?${query}`, baseline.file);
+    baseline.result = await request(encodeURIComponent(state.experimentId));
     await refreshExperiment(); // the design document now shows the recorded inputs
   } catch (error) {
     baseline.error = error.message;
@@ -313,6 +350,20 @@ async function computeBaseline() {
     baseline.busy = "";
     showBaseline();
   }
+}
+
+function computeBaseline() {
+  return recordBaseline(t("Computing the baseline..."), (id) => {
+    const query = new URLSearchParams({ name: baseline.file.name, ...baseline.columns });
+    return sendFile(`/api/experiments/${id}/baseline?${query}`, baseline.file);
+  });
+}
+
+function fetchPastData() {
+  return recordBaseline(t("Fetching from the database..."), async (id) => {
+    const result = await api(`/api/experiments/${id}/fetch`, {});
+    return { ...result, lines: [result.fetched, ...result.lines] };
+  });
 }
 
 function baselineResult() {

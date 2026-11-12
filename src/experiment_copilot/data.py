@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from experiment_copilot import config, stats, stats_means, storage, text
-from experiment_copilot.models import ExperimentSpec, GroupStats, InputInfo
+from experiment_copilot.models import ExperimentSpec, GroupStats, InputInfo, QueryRecord
 
 TRUE_VALUES = frozenset({"1", "true"})
 BINARY_VALUES = TRUE_VALUES | {"0", "false"}
@@ -133,12 +133,16 @@ def load_csv(
     aggregated = data_format == "aggregated" or (
         data_format == "auto" and USERS_COLUMN in header and user_col not in header
     )
+    record = shown.with_suffix(".fetch.json")  # written by `expcopilot fetch` (D-61)
     info = InputInfo(
         path=str(shown),
         sha256=sha256,
         format="aggregated" if aggregated else "user",
         encoding=used,
         rows=len(frame),
+        query=QueryRecord.model_validate_json(record.read_text(encoding="utf-8"))
+        if record.is_file()
+        else None,
     )
     return LoadedCsv(frame=frame, info=info, warnings=warnings)
 

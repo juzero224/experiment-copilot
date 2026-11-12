@@ -8,7 +8,8 @@
     "sha256": "cfc618637cc85fe5c19c6b3f1b6c320a1279624379eb6819d31fd8dbe751883f",
     "format": "aggregated",
     "encoding": "utf-8-sig",
-    "rows": 2
+    "rows": 2,
+    "query": null
   },
   "planned": {
     "n_control": 3839,

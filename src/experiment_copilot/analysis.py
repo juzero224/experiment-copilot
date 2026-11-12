@@ -17,6 +17,7 @@ from experiment_copilot.checks import (
     Answer,
     data_check,
     data_checks,
+    fetched_check,
     has_numeric_metrics,
     quality_check,
     user_check,
@@ -53,6 +54,9 @@ NEXT_ACTIONS = {
     "user_no": "The experiment did not run as designed. Consider running it again.",
     "sample": "Keep the experiment running until both groups reach the planned sample size. "
     "Do not draw conclusions from interim results (peeking).",
+    "early": "Keep the experiment running until the recommended duration has passed, then "
+    "fetch the results again and analyze them. Do not draw conclusions from results seen "
+    "earlier (peeking).",
     "user_unknown": 'Check the items you answered "don\'t know", then analyze again.',
     "not_testable": "The sample is too small for the test to be reliable. More data is needed.",
     "hold_degradation": "A metric got significantly worse in this result. It may be a false "
@@ -94,6 +98,9 @@ def analyze(
     numeric = has_numeric_metrics(spec)
     descriptions = dict(data_checks(lang, aggregated, numeric))
     checks = [quality_check(code, descriptions[code], quality, t) for code in data.QUALITY_CODES]
+    # V03 reads when a fetched copy was taken, not its rows, so it runs either way (D-62).
+    query = loaded.info.query
+    fetched = [fetched_check(spec, query.fetched_at, lang)] if query else []
     srm, metrics = None, []
     if quality.passed:
         control, treatment = _roles(spec)
@@ -107,6 +114,7 @@ def analyze(
         checks += [
             data_check("V01", descriptions["V01"], not srm.detected, "invalid"),
             data_check("V02", descriptions["V02"], reached, "incomplete"),
+            *fetched,
         ]
         compare = {
             "binary": stats.compare_proportions,
@@ -142,6 +150,7 @@ def analyze(
                 len(data.QUALITY_CODES) :
             ]
         ]
+        checks += fetched
         checks += [
             Check(
                 code=code,
@@ -276,6 +285,14 @@ def _hold(validity: Validity, primary: MetricResult | None, worse: list[str], t)
     if "V02" in failed:
         reasons.append(t("The planned sample size was not reached (V02)."))
         actions.append(t(NEXT_ACTIONS["sample"]))
+    if "V03" in failed:
+        reasons.append(
+            t(
+                "The results were fetched before the recommended duration had passed since "
+                "the design was confirmed (V03)."
+            )
+        )
+        actions.append(t(NEXT_ACTIONS["early"]))
     if unknown:
         reasons.append(t('You answered "don\'t know" to: {codes}.', codes=", ".join(unknown)))
         actions.append(t(NEXT_ACTIONS["user_unknown"]))

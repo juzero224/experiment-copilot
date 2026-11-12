@@ -8,9 +8,10 @@ written in English and translated by text.tr into the request's language (D-41).
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
-from experiment_copilot import config, text
+from experiment_copilot import config, report, text
 from experiment_copilot.models import Check, ExperimentSpec
 
 if TYPE_CHECKING:  # data loads pandas, which every CLI command would otherwise pay for
@@ -129,7 +130,7 @@ def user_questions(
     unit is the randomization unit as written in text (text.unit_name).
     """
     t = text.translator(lang)
-    days = recommended_days if recommended_days is not None else config.MIN_DURATION_DAYS
+    days = duration_days(recommended_days)
     return [
         ("U01", t("Did the experiment run for at least {days} days, in whole weeks?", days=days)),
         (
@@ -160,6 +161,56 @@ def user_questions(
         *([totals_question(unit, lang)] if aggregated else []),
         *([skew_question(list(skew_unknown), lang)] if skew_unknown else []),
     ]
+
+
+def duration_days(recommended_days: int | None) -> int:
+    """How long the experiment should run: the plan's recommended duration, or the minimum
+    when there is none (U01 and V03 use the same)."""
+    return recommended_days if recommended_days is not None else config.MIN_DURATION_DAYS
+
+
+def too_early(spec: ExperimentSpec, when: datetime) -> bool:
+    """Whether data taken at `when` came before the confirmed design could have run its
+    recommended duration. The experiment starts no earlier than its confirmation, so this
+    is certain, not a guess (D-62)."""
+    plan = spec.plan
+    if spec.status != "designed" or spec.confirmed_at is None or plan is None:
+        return False
+    return when < spec.confirmed_at + timedelta(days=duration_days(plan.recommended_days))
+
+
+def fetched_check(spec: ExperimentSpec, fetched_at: datetime, lang: str = "en") -> Check:
+    """(a) V03, only for results fetched from a database: when they were fetched shows
+    whether the experiment can have run its recommended duration (D-62)."""
+    days = duration_days(spec.plan.recommended_days if spec.plan else None)
+    description = fetched_description(days, lang)
+    if spec.confirmed_at is None:
+        return Check(
+            code="V03",
+            kind="data",
+            status="skipped",
+            effect="none",
+            message=f"{description} "
+            f"{text.tr(lang, 'Not checked because the design has no confirmation time.')}",
+        )
+    if not too_early(spec, fetched_at):
+        return data_check("V03", description, True, "incomplete")
+    detail = text.tr(
+        lang,
+        "Confirmed {confirmed}, fetched {fetched}: the experiment cannot have run that long.",
+        confirmed=report.timestamp(spec.confirmed_at, lang),
+        fetched=report.timestamp(fetched_at, lang),
+    )
+    return data_check("V03", f"{description} {detail}", False, "incomplete")
+
+
+def fetched_description(days: int, lang: str = "en") -> str:
+    return text.tr(
+        lang,
+        "The results were fetched at least {days} days (the recommended duration) after the "
+        "design was confirmed.",
+        days=days,
+    )
 
 
 def quality_check(code: str, description: str, quality: data.Quality, t) -> Check:

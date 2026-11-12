@@ -74,6 +74,12 @@ def results_data(spec: ExperimentSpec, lang: str) -> list[str]:
         ",".join(["user_id", "variant", *columns]),
         "```",
         "",
+        t(
+            "To fetch it from your database with `expcopilot fetch`, write a query that "
+            "returns these columns in `queries/results.sql` beside spec.json, and run it once, "
+            "after the stopping rule is met."
+        ),
+        "",
         f"### {t('If you can only export totals')}",
         "",
     ]

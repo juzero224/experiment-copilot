@@ -5,9 +5,11 @@ arrive. A copy is saved in the experiment's data/ folder, so the report's file, 
 and command point at a file that exists. From there it is the CLI's order: quality checks,
 the fixed questions only when they pass, analysis.analyze, the optional interpretation,
 and the same analysis.json and report.md (cli_analyze). Every check and judgment still
-comes from that code; this module only receives and returns.
+comes from that code; this module only receives and returns. Data can also come from the
+user's database by the experiment's own SQL file (D-61); the browser never sends SQL.
 """
 
+import os
 import re
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
@@ -22,6 +24,7 @@ from experiment_copilot import (
     cli_baseline,
     config,
     design_report,
+    fetch,
     markdown_html,
     report,
     storage,
@@ -30,9 +33,9 @@ from experiment_copilot import (
 from experiment_copilot.cli_ui_design import ApiError
 from experiment_copilot.models import ExperimentSpec
 
-DATA_FOLDER = "data"
+DATA_FOLDER = fetch.DATA_FOLDER
 COPY = re.compile(r"\w[\w.-]*\.csv")  # a copy's name: no folders, no leading dot
-UNSAFE = re.compile(r"[^\w.-]")
+copy_name = storage.copy_name  # the naming rule the copies share (D-52)
 
 
 class Body:
@@ -55,13 +58,6 @@ class Body:
             pass
 
 
-def copy_name(name: str, sha256: str) -> str:
-    """`<original name>-<first 8 of SHA-256>.csv`: the same file keeps its name, a changed
-    one gets a new name, so an earlier copy is never overwritten (D-52)."""
-    stem = UNSAFE.sub("_", Path(name).stem).lstrip("._-") or "results"
-    return f"{stem}-{sha256[:8]}.csv"
-
-
 def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], body: Body) -> dict:
     """Check a sent CSV like `analyze` does before asking anything; keep its copy if it
     reads as a CSV. `options` are the file's name and the column and encoding choices.
@@ -70,7 +66,6 @@ def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], b
     from experiment_copilot import data  # pandas loads only when data arrives
 
     lang = _require_confirmed(spec_path, spec)
-    t = text.translator(lang)
     user_col, variant_col, encoding = _columns(options)
 
     def read(partial: Path, path: Path):
@@ -78,7 +73,14 @@ def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], b
         return data.load_csv(partial, encoding, user_col, lang, columns=columns, shown_path=path)
 
     path, loaded = _keep_copy(spec_path, options, body, lang, read)
-    quality = data.check_quality(loaded, spec, user_col, variant_col)
+    return _checked(spec, path, loaded, data.check_quality(loaded, spec, user_col, variant_col))
+
+
+def _checked(spec: ExperimentSpec, path: Path, loaded, quality) -> dict:
+    """The data step's answer for a kept copy: its name and format, warnings, the quality
+    result and, when the checks pass, the questions."""
+    lang = text.language(spec.request)
+    t = text.translator(lang)
     return {
         "file": path.name,
         "format": loaded.info.format,
@@ -103,11 +105,11 @@ def baseline(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], 
     from experiment_copilot import data, past_data  # pandas loads only when data arrives
 
     lang = text.language(spec.request)
-    t = text.translator(lang)
     if spec.status == "designed":
         raise ApiError(
             HTTPStatus.CONFLICT,
-            t(
+            text.tr(
+                lang,
                 "{path} is confirmed; its inputs are not changed. Start a new design to use "
                 "other numbers.",
                 path=spec_path,
@@ -123,6 +125,16 @@ def baseline(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], 
         return loaded, past_data.summarize(loaded, spec, user_col)
 
     _, (loaded, summary) = _keep_copy(spec_path, options, body, lang, read)
+    return _recorded(spec_path, spec, loaded, summary)
+
+
+def _recorded(spec_path: Path, spec: ExperimentSpec, loaded, summary) -> dict:
+    """Record a baseline from past data in spec.json and design.md, and say what was
+    recorded: the values, and lines on the data, replaced inputs and D023."""
+    from experiment_copilot import past_data
+
+    lang = text.language(spec.request)
+    t = text.translator(lang)
     updated, replaced = past_data.record(spec, summary, loaded.info, datetime.now(UTC))
     try:
         storage.save_spec(updated, spec_path)
@@ -148,6 +160,65 @@ def baseline(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], 
         ],
         "lines": [t("Warning: {warning}", warning=w) for w in loaded.warnings] + lines,
     }
+
+
+def query_view(spec_path: Path, spec: ExperimentSpec) -> dict:
+    """What the screen's fetch would run (D-61): the SQL file's place and text ("" when
+    there is none yet), and the database with its password hidden ("" when not set)."""
+    path = fetch.default_sql(spec_path, spec)
+    try:
+        sql = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        sql = ""
+    url = os.environ.get(fetch.DB_URL_ENV, "").strip()
+    return {
+        "path": path.relative_to(spec_path.parent).as_posix(),
+        "sql": sql,
+        "database": fetch.redacted(url) if url else "",
+    }
+
+
+def fetched(spec_path: Path, spec: ExperimentSpec) -> dict:
+    """Run the experiment's own SQL file on the database in EXPCOPILOT_DB_URL (D-61) and
+    answer for the copy as the data step (a confirmed design) or the baseline step (a
+    draft) does, with a line on what was fetched. The columns are the defaults (user_id,
+    variant), so the query names them."""
+    from experiment_copilot import data, past_data  # pandas loads only when data arrives
+
+    lang = text.language(spec.request)
+    if spec.status == "designed":
+        _require_confirmed(spec_path, spec)
+    t = text.translator(lang)
+    now = datetime.now(UTC)
+    folder = spec_path.parent / DATA_FOLDER
+    try:
+        url = fetch.database_url(lang)
+        got = fetch.fetch(url, fetch.default_sql(spec_path, spec), folder, now, lang)
+    except fetch.FetchError as error:
+        status = HTTPStatus.BAD_REQUEST if error.setup else HTTPStatus.UNPROCESSABLE_ENTITY
+        raise ApiError(status, str(error)) from None
+    saved = t(
+        "Saved {rows} rows from {database} to {path}.",
+        rows=report.count(got.record.rows),
+        database=got.record.database,
+        path=f"{DATA_FOLDER}/{got.path.name}",
+    )
+    try:
+        if spec.status == "designed":
+            columns = data.needed_columns(spec, "user_id", "variant")
+            loaded = data.load_csv(got.path, None, "user_id", lang, columns=columns)
+            answer = _checked(spec, got.path, loaded, data.check_quality(loaded, spec))
+            warning = fetch.early_warning(spec, now, lang)
+            if warning:
+                answer["warnings"].append(t("Warning: {warning}", warning=warning))
+        else:
+            columns = past_data.needed_columns(spec, "user_id")
+            loaded = data.load_csv(got.path, None, "user_id", lang, "user", columns=columns)
+            summary = past_data.summarize(loaded, spec, "user_id")
+            answer = _recorded(spec_path, spec, loaded, summary)
+    except data.DataError as error:  # the copy stays: it is what the query returned
+        raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, f"{saved} {error}") from None
+    return answer | {"fetched": saved}
 
 
 def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) -> dict:

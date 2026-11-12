@@ -122,6 +122,8 @@
 | D-58 | 연속형 지표의 집계형 입력 | 집계형 CSV에서 연속형 지표는 `<열>_mean`, `<열>_sd`(필수), `<열>_skew`(선택) 열로 받는다. 왜도 열이 있으면 근사 조건을 데이터로 확인하고, 없으면 그 지표의 치우침을 묻는 사용자 확인 항목 U06을 더한다. 비율 지표는 단위별 분자·분모 쌍이 있어야 분산을 추정할 수 있어 집계형으로 받지 않는다(Q01 실패와 안내) | 사용자 결정 (2026-11-11, "평균·표준편차 열도 받기"). 왜도는 SQL로 계산할 수 있지만 모든 DB에 함수가 있지는 않아 선택으로 둔다 |
 | D-59 | 데이터 출처 인용과 지표·열 이름 형식 | 설계 도구가 저장하기 전에 코드가 확인한다. (1) `assignment_source`·`Metric.data_source`는 사용자 메시지에 있는 문구여야 한다(evidence와 같은 정규화: 전각→반각, 대소문자, 공백). 아니면 그 필드를 거부하고 "사용자가 말한 기록 위치를 그 말대로 인용하고, 말하지 않았으면 물어보라"는 이유를 돌려준다. (2) 지표 `name`은 영문 snake_case(`^[a-z][a-z0-9_]*$`, 40자 이하)다. (3) `column`·`denominator_column`은 사용자 메시지에 있는 문구이거나, 공백·기호 없는 이름(글자·숫자·`_`)이어야 한다. 손으로 쓴 spec에는 도구 검사가 없으므로, 이름이나 열에 공백·기호가 있으면 경고한다(D024) | 사용자 결정 (2026-11-12, "보완해줘"). 2026-11-11~12 실제 모델 시험에서 모델이 사용자가 말하기 전에 출처를 지어내 적고("주문 데이터베이스", "미정"), 지표·열 이름을 한글과 공백·괄호로 지어("개설 여부 (공방별 0/1)") 설계서의 CSV 첫 줄이 어색해졌다. 프롬프트를 고친 뒤에도 출처를 먼저 적는 일이 남아, 숫자처럼 코드가 확인한다(CLAUDE.md 규칙 2와 같은 방식) |
 | D-60 | 큰 CSV의 메모리와 시간 | 판단과 결과는 그대로 두고 읽기·검사만 바꾼다. (1) 파일을 통째로 바이트로 읽고 다시 문자열로 디코딩하지 않는다. pandas가 파일에서 인코딩대로 직접 읽고(`utf-8-sig` 실패 시 `cp949` 재시도는 그대로), SHA-256은 `hashlib.file_digest`로 파일을 흘려 읽으며 계산한다. (2) 설계에 필요한 열만 읽는다(`data.needed_columns`: ID·변형·`users`, 지표 열, 집계형 연속형 열. 형식 판별은 머리줄 전체로 한다). (3) 같은 그룹 안의 중복(Q05)과 교차 배정(Q06)은 ID 열 한 번의 중복 표시로 후보를 고른 뒤 그 안에서만 나눈다. 그룹별 ID 집합을 만들지 않는다. (4) 0/1 값 검사와 전환 세기는 열의 고유값으로 한다. 새 의존성은 없다 | 사용자 결정 (2026-11-12, "큰 CSV 메모리 줄이기 진행"). 2026-11-12 측정(300만 행 51MB, pandas 3.1, pyarrow 없음): 읽기 최대 0.60GB, 검사 0.65GB·12초, 분석 0.50GB. 원본 바이트·디코딩 사본과 ID 집합이 최대치를 키웠다 |
+| D-61 | DB에서 데이터 가져오기 (v0.4, 기준 문서 1.5) | 새 명령 `expcopilot fetch --spec SPEC [--sql FILE]`이 SQLAlchemy로 환경 변수 `EXPCOPILOT_DB_URL`의 DB에 접속해 SQL 파일을 한 번 실행하고, 행을 `FETCH_CHUNK_ROWS`씩 받아 `<실험>/data/<SQL 이름>-<SHA-256 앞 8자>.csv`로 쓴다. 같은 이름의 `.fetch.json`에 쿼리 원문, 쿼리 SHA-256, 실행 시각, 비밀번호를 가린 연결 정보, 행 수를 남긴다. SQL 기본 위치는 확정된 설계면 `queries/results.sql`(실험 결과), 초안이면 `queries/baseline.sql`(과거 데이터)이고, 가져온 뒤는 `analyze`·`baseline`과 같다(리포트의 재현 정보에 쿼리 기록). 확정된 설계를 "확정 시각 + 권장 기간"보다 먼저 가져오면 peeking 경고를 낸다(그 사본의 분석은 V03으로 보류, D-62). 연결은 커밋하지 않고 닫는다(쓰기 쿼리는 되돌리지만 DB에 따라 바로 반영될 수 있어 읽기 전용 계정을 권한다). 값은 그대로 글자로 쓰고 NULL은 빈칸이다(Q02가 알린다). 화면은 실험 폴더의 SQL 파일만 보여 주고 실행한다. SQLAlchemy는 선택 의존성(`[db]`)이고 드라이버는 사용자가 설치한다 | 사용자 결정 (2026-11-12): 기준 문서 변경 승인, SQLAlchemy 연결 URL, CLI와 화면 모두, 실험 결과와 과거 데이터 모두. 오픈소스로 여러 DB를 지원하려면 DB마다 연결을 만드는 대신 SQLAlchemy 방언에 맡긴다. `text()`는 `:이름`을 바인드 변수로 읽어 `::date` 같은 SQL을 깨뜨리므로 `exec_driver_sql`로 원문을 보낸다 |
+| D-62 | 권장 기간 전에 가져온 결과는 판단 보류 | DB에서 가져온 사본(`.fetch.json`이 있는 입력)이면 데이터로 확인하는 항목 V03을 더한다: 가져온 시각 ≥ 설계 확정 시각 + 권장 기간(spec의 `recommended_days`, 없으면 U01처럼 `MIN_DURATION_DAYS`). 실패하면 미완료라 사용자 답과 상관없이 `HOLD`이고, 근거와 다음 행동(권장 기간이 지난 뒤 다시 가져와 분석, peeking)을 넣는다. 데이터 품질 검사가 실패해도 V03은 데이터를 읽지 않으므로 검사한다. 확정 시각이 없는 spec은 `skipped`다. 직접 올린 CSV에는 가져온 시각이 없어 V03이 없고 U01(사용자 진술)만 남는다. `fetch`의 peeking 경고는 같은 기준을 쓰고, 분석이 V03으로 보류된다고 알린다 | 사용자 결정 (2026-11-12, "권장안대로"). 실험은 확정한 뒤에 시작하므로, 확정 5일 뒤에 가져온 데이터는 5일보다 길게 운영됐을 수 없다. 이 기록과 U01 "예"가 어긋나면 데이터로 확인한 사실을 따른다(CLAUDE.md 규칙 5·6). 실패는 무효가 아니라 미완료다: 실험이 아직 진행 중일 수 있어 기간을 채운 뒤 다시 가져오면 된다(V02와 같다). 실험을 먼저 돌리고 설계를 나중에 확정했다면 잘못 보류되지만, 설계를 데이터보다 먼저 확정하는 것이 이 도구의 전제다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -238,6 +240,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── web/                  # 로컬 화면의 index.html, app.js, style.css (D-51)
 │   ├── cli_analyze.py        # analyze 명령
 │   ├── cli_baseline.py       # baseline 명령: 과거 데이터로 기준값 (D-57)
+│   ├── cli_fetch.py          # fetch 명령: DB에서 결과·과거 데이터 가져오기 (D-61)
 │   ├── config.py
 │   ├── models.py
 │   ├── stats.py
@@ -252,6 +255,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── design_report.py      # design.md (결과 데이터 준비 섹션을 더하며 report.py에서 나눔, D-55)
 │   ├── design_data.py        # design.md의 결과 데이터 준비 섹션 (연속형·비율 열을 더하며 나눔, D-56)
 │   ├── past_data.py          # 과거 데이터의 기준값 계산과 기록 (D-57)
+│   ├── fetch.py              # SQL 파일 실행, CSV 사본과 쿼리 기록 (D-61)
 │   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
 │   ├── report_results.py     # report.md의 통계 결과 섹션 (2026-11-10 analysis_report.py에서 나눔)
 │   ├── interim.py            # 판단 보류 때 현재까지의 방향 문장 (D-42)
@@ -287,7 +291,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `cli_sample_size.py`, `cli_design.py`, `cli_analyze.py` | `sample-size`·`design`·`analyze` 명령, 사용자 확인 질문 입력 받기. `cli.py`가 400줄을 넘어 W3-8(`design`·`analyze`)과 P2(`sample-size`)에서 나눴다(§2.3 규칙 5). `cli_design.DesignFiles`는 설계 대화 하나의 저장(폴더, `spec.json`, `design.md`)과 `conversation.md` 기록을 맡고 `ui`도 같이 쓴다(D-51) | 계산, 비즈니스 규칙 |
 | `cli_ui.py` | `ui` 명령, 로컬 HTTP 서버(§4.5)와 API 경로, 실험 목록·보기, 화면 문구 | 계산, 판단, 렌더링 규칙 |
 | `cli_ui_design.py` | 화면의 설계 대화 하나(스레드, 이벤트, `Session` 콜백)와 확인 카드 문장(`confirm_facts`), 화면 모듈이 같이 쓰는 `ApiError`. UI-2를 시작할 때 `cli_ui.py`가 556줄이라 나눴다(§2.3 규칙 5). 에이전트를 부르므로 `cli_` 이름이다(§2.3 규칙 3) | 계산, 판단 |
-| `cli_ui_analysis.py` | 화면의 분석(D-52): 받은 CSV의 사본 저장, 품질 검사와 확인 질문, 분석·해석·저장, 과거 데이터의 기준값(D-57). 저장과 요약 문장은 `cli_analyze`·`cli_baseline`의 함수를 같이 쓴다 | 계산, 판단 |
+| `cli_ui_analysis.py` | 화면의 분석(D-52): 받은 CSV의 사본 저장, 품질 검사와 확인 질문, 분석·해석·저장, 과거 데이터의 기준값(D-57), DB에서 가져오기(`query_view`·`fetched`, D-61). 저장과 요약 문장은 `cli_analyze`·`cli_baseline`의 함수를 같이 쓴다 | 계산, 판단 |
 | `cli_ui_strings.py` | 화면 문구(영어 문장 목록). `cli_ui.py`가 400줄을 넘어 나눴다 | 로직 |
 | `markdown_html.py` | 이 도구가 쓰는 Markdown(제목, 문단, 목록, 표, 인용, 코드 블록, 굵게·기울임·코드)을 HTML로. 모든 글자를 먼저 이스케이프한다 | 일반 Markdown 전체 지원 |
 | `web/` | 화면의 정적 파일. 서버 API만 부르고 계산하지 않는다 | 계산, 판단 |
@@ -300,12 +304,14 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계, 지표 유형별 그룹 값(`metric_groups`, D-56) | 통계 검정 |
 | `data_totals.py` | 집계형 CSV의 품질 검사(Q01·Q03·Q04·Q07, 연속형 `_mean`·`_sd`·`_skew`, 비율 거부)와 그룹 값. 연속형 집계형(D-58)을 더하며 `data.py`에서 나눴다 | 통계 검정 |
 | `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 판단 표시 문구·기본 다음 행동 문구의 정본, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
-| `checks.py` | 확인 항목(Q01~Q07, V01, V02, N01~N06)과 사용자 확인 질문(U01~U05, U05는 집계형 입력만) 문구의 정본(`design.md`와 `analyze`가 같이 쓴다), 확인 결과 `Check` 만들기와 타당성 상태. `analysis.py`가 455줄이 되어 2026-11-10에 나눴다 | 판단, 입력 받기 |
+| `checks.py` | 확인 항목(Q01~Q07, V01, V02, DB에서 가져온 결과의 V03(D-62), N01~N06)과 사용자 확인 질문(U01~U05, U05는 집계형 입력만) 문구의 정본(`design.md`와 `analyze`가 같이 쓴다), 확인 결과 `Check` 만들기와 타당성 상태, 권장 기간 전인지(`too_early`, `fetch`의 경고와 V03이 같이 쓴다). `analysis.py`가 455줄이 되어 2026-11-10에 나눴다 | 판단, 입력 받기 |
 | `report.py` | 숫자 서식(§10.3), 두 문서가 함께 쓰는 Markdown 도우미 | 계산, LLM |
 | `design_report.py` | `design.md` 렌더링(Python 문자열 템플릿, §10.1). `report.py`가 384줄이라 결과 데이터 준비 섹션(D-55)을 더하며 나눴다(§2.3 규칙 5) | 계산, LLM |
 | `design_data.py` | `design.md`의 결과 데이터 준비 섹션: 기록 표, 지표 유형별 CSV 열, 집계형 대안, U05·U06 줄. 연속형·비율 열(D-56)을 더하며 `design_report.py`에서 나눴다 | 계산, LLM |
 | `past_data.py` | 과거 데이터(배정 단위 하나당 한 행)에서 Primary 지표의 기준값 계산(`summarize`, 문제는 모두 모아 `DataError`)과 spec 기록(`record`, `Source.DATA`, `baseline_data`, 다시 계산) (D-57) | LLM 호출, 파일 저장 |
 | `cli_baseline.py` | `baseline` 명령: 초안 spec만 받고, 계산 결과를 "코드 계산" 표로 보여 주고, `spec.json`·`design.md`를 저장 | 계산 |
+| `fetch.py` | DB에서 가져오기(D-61): 기본 SQL 위치(`default_sql`), 연결 URL 읽기·가리기(`database_url`, `redacted`), SQL 파일을 한 번 실행해 행을 조금씩 CSV 사본에 쓰고 `.fetch.json`을 남기기(`fetch`), peeking 경고(`early_warning`). SQLAlchemy는 실행할 때만 불러온다 | 품질 검사, 분석, LLM |
+| `cli_fetch.py` | `fetch` 명령: 옵션을 읽고, 저장한 행 수·위치, peeking 경고, 다음 명령(`analyze`·`baseline`)을 출력 | 계산 |
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `report_results.py` | `report.md`의 통계 결과 섹션: 그룹 크기와 배정 비율 검사 문장, 역할별 지표 표, 가정한 기준 비율 비교(D-50). `analysis_report.py`가 458줄이 되어 2026-11-10에 나눴다 | 계산, LLM |
 | `interim.py` | 판단 보류 때 "현재까지의 방향 (결론 아님)" 문장(리포트 항목·요약 한 줄·터미널 한 줄, D-42). `analysis_report.py`가 400줄이라 따로 둔다 | 판단, 계산 |
@@ -488,7 +494,7 @@ class SRMResult(BaseModel):
     detected: bool
 
 class Check(BaseModel):                     # ② 실험 타당성의 확인 항목 (§6.7.2)
-    code: str              # "Q01"…"Q07", "V01", "V02", "U01"…"U05", "N01"…"N06"
+    code: str              # "Q01"…"Q07", "V01"…"V03", "U01"…"U06", "N01"…"N06"
     kind: Literal["data", "user", "unverifiable"]
     status: Literal["pass", "fail", "unknown", "skipped", "not_checked"]
                            # data: pass / fail / skipped(집계형 입력)
@@ -586,6 +592,7 @@ experiments/20261024-signup-button/
 | `expcopilot design [REQUEST]` | 필요 | 대화형 실험 설계 → `spec.json`, `design.md` |
 | `expcopilot validate SPEC` | 불필요 | 설계 검증·재계산, `--confirm`으로 확정 |
 | `expcopilot analyze DATA` | 선택 | 확정된 spec 기반 결과 분석 → `analysis.json`, `report.md` |
+| `expcopilot fetch --spec SPEC [--sql FILE]` | 불필요 | DB에서 SQL을 실행해 결과(확정)나 과거 데이터(초안)를 `data/`에 CSV 사본으로 (v0.4, D-61) |
 | `expcopilot baseline PAST_DATA --spec SPEC` | 불필요 | 과거 데이터로 초안 설계의 기준값 계산 → `spec.json`, `design.md` (D-57, §8.4) |
 | `expcopilot ui` | 설계 대화에 필요, 해석은 선택 | 로컬 화면(브라우저)에서 실험 목록, 설계 대화, 설계서 보기, 결과 분석과 리포트 보기 (v0.2, D-51, D-52) |
 | `expcopilot --version` | 불필요 | 버전 출력 |
@@ -691,6 +698,16 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 - 저장 위치는 `--out`(없으면 spec이 있는 폴더)이며, 다시 분석하면 덮어쓴다(§3.5). 리포트의 실행 명령은 받은 인자로 다시 만든다.
 - 종료 코드: spec·CSV를 읽을 수 없거나 `draft`면 1, 그 밖에는 판단과 상관없이 리포트를 만들었으면 0이다(§4.4).
 
+**`fetch`** (v0.4, D-61)
+
+```text
+expcopilot fetch --spec SPEC [--sql FILE]
+```
+
+- `--sql`이 없으면 확정된 spec은 `queries/results.sql`, 초안은 `queries/baseline.sql`(spec 폴더 기준)을 실행한다. 사본은 `<spec 폴더>/data/<SQL 이름>-<SHA-256 앞 8자>.csv`, 기록은 같은 이름의 `.fetch.json`(`QueryRecord`)이다.
+- 출력: 저장한 행 수, 연결 정보(비밀번호를 가리고 SQLAlchemy의 퍼센트 인코딩을 푼 것), 사본 경로, (확정이고 지금이 확정 시각 + 권장 기간 전이면) peeking 경고와 그 사본의 분석이 V03으로 보류된다는 안내(D-62), 다음 명령(확정이면 `analyze <사본> --spec`, 초안이면 `baseline <사본> --spec`).
+- 종료 코드 1: spec을 읽을 수 없음, `EXPCOPILOT_DB_URL` 없음, SQLAlchemy 없음, SQL 파일을 읽을 수 없거나 비었음(UTF-8로 읽는다), 연결 실패, 쿼리 오류, 행을 돌려주지 않는 쿼리. 이때 사본과 임시 파일은 남지 않는다. 오류 문장의 비밀번호는 `***`로 바꾸고, SQLAlchemy가 읽지 못하는 URL은 오류 종류만 보여 준다(구문 오류 문장이 비밀번호 일부를 담을 수 있다).
+
 ### 4.3 환경 변수
 
 | 변수 | 용도 | 필요 시점 |
@@ -698,6 +715,7 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 | `OPENAI_API_KEY` | OpenAI 인증 (SDK가 직접 읽음) | `design`, LLM 해석 |
 | `OPENAI_BASE_URL` | OpenAI 호환 엔드포인트 (SDK가 직접 읽음, best-effort) | 선택 |
 | `EXPCOPILOT_MODEL` | 사용할 모델 이름 | 선택. 기본 `gpt-6-luna`(D-34). Chat Completions에서 tool calling을 지원하는 모델이어야 한다 |
+| `EXPCOPILOT_DB_URL` | `expcopilot fetch`와 화면의 "DB에서 가져오기"가 접속할 SQLAlchemy 연결 URL(예: `postgresql+psycopg://user:pass@host/db`). 저장하거나 출력하지 않고, 메시지에는 비밀번호를 가린다 | 선택 (D-61) |
 | `EXPCOPILOT_LANG` | 실험이 없는 출력(도움말, `sample-size`, spec을 읽기 전 오류)의 언어. `ko`로 시작하면 한국어, 그 밖에는 영어 | 선택. 기본 `en`(`DEFAULT_LANGUAGE`, D-41). 실험이 있는 출력은 요청 언어를 따르고 이 값을 보지 않는다. 도움말은 프로그램이 시작할 때 읽는다 |
 
 - 요청에는 항상 `reasoning_effort: "none"`(D-34)과 `max_completion_tokens`(D-36)를 보낸다. OpenAI 호환 서버는 이 값들을 받아들여야 한다(best-effort, D-01).
@@ -738,8 +756,9 @@ API (JSON, 화면 전용. 다른 프로그램이 쓰는 공개 API가 아니다)
 | `GET /` , `GET /static/<file>` | `web/`의 정적 파일 |
 | `GET /api/strings` | 화면 문구(영어 문장 → 화면 언어 문장)와 화면 언어 |
 | `GET /api/experiments` | `--out` 아래 각 폴더의 `spec.json`에서 id, 제목, 상태, 수정 시각. 읽을 수 없는 spec은 `error`와 함께 표시한다 |
-| `GET /api/experiments/<id>` | 제목, 상태, 분석할 수 있는지(`analyzable`: 확정되고 계획이 있다), 과거 데이터로 기준값을 넣을 수 있는지(`baseline`: 초안이고 Primary가 분석 가능한 유형, D-57), `design.md`·`conversation.md`·`report.md`의 HTML(`markdown_html`, 파일이 없으면 빈 글. 설계서는 없으면 spec에서 만든다) |
+| `GET /api/experiments/<id>` | 제목, 상태, 분석할 수 있는지(`analyzable`: 확정되고 계획이 있다), 과거 데이터로 기준값을 넣을 수 있는지(`baseline`: 초안이고 Primary가 분석 가능한 유형, D-57), DB에서 가져오기의 쿼리(`query`: 실험 폴더 기준 SQL 파일 위치 `path`, 내용 `sql`(없으면 빈 글), 비밀번호를 가린 연결 정보 `database`(URL이 없으면 빈 글), D-61), `design.md`·`conversation.md`·`report.md`의 HTML(`markdown_html`, 파일이 없으면 빈 글. 설계서는 없으면 spec에서 만든다) |
 | `POST /api/experiments/<id>/data?name=…` | 본문은 파일 바이트 그대로(`application/octet-stream`, D-54)이고, 쿼리는 원래 파일 이름(`name`)과 `user_col`·`variant_col`·`encoding`(비면 CLI 기본값)이다. 서버가 조금씩 읽어 `data/`의 임시 파일에 쓰고, CSV로 읽히면 사본을 `data/`에 저장하고(D-52) 사본 이름, 형식(`user`·`aggregated`, D-53), 인코딩 경고, 품질 검사 결과(통과 여부, 실패 항목과 사유, Q01 실패로 건너뛴 항목, 교차 배정 ID 예시), 통과했으면 확인 질문(코드와 요청 언어 문장)을 돌려준다. 확정되지 않은 spec은 409, CSV로 읽을 수 없으면 422(임시 파일을 지우고 사본을 남기지 않는다), `Content-Length`가 없거나 본문이 그보다 짧으면 400 |
+| `POST /api/experiments/<id>/fetch` | `{}`. 실험 폴더의 `queries/results.sql`(확정) 또는 `queries/baseline.sql`(초안)을 `EXPCOPILOT_DB_URL`의 DB에서 실행해 사본을 만들고, 확정이면 데이터 받기(`data`)와 같은 답(사본 이름, 형식, 검사 결과, 질문)에 peeking 경고를, 초안이면 기준값(`baseline`)과 같은 답을 돌려준다. 둘 다 가져온 행 수와 위치 문장(`fetched`)을 더한다. 열 이름은 기본값(`user_id`, `variant`)이라 쿼리가 맞춘다. SQL 파일·URL·SQLAlchemy가 없거나 SQL이 비었으면 400, 연결·쿼리 오류는 422(사본 없음), 가져온 사본이 CSV 검사에서 막히면 422(사본은 쿼리가 돌려준 그대로 남는다), 초안인데 그 실험의 대화가 진행 중이면 409 (D-61) |
 | `POST /api/experiments/<id>/baseline?name=…` | 과거 데이터로 초안의 기준값(D-57). 본문은 파일 바이트 그대로(`application/octet-stream`), 쿼리는 `name`·`user_col`·`encoding`. 데이터 받기와 같이 조금씩 받아, `past_data.summarize`가 통과하면 사본을 `data/`에 두고 `past_data.record`로 spec과 `design.md`를 저장한다. 계산한 값(이름과 표시)과 문장(단위 수·파일, 바꾼 입력, D023)을 돌려준다. 확정된 spec·그 실험의 대화가 진행 중이면 409, 데이터 문제는 422(사본 없음) |
 | `POST /api/experiments/<id>/analyze` | `{file, user_col?, variant_col?, encoding?, answers, interpret}`. `data/`의 사본을 다시 읽어 품질 검사부터 CLI 순서대로 분석하고 저장한다. `answers`는 U01~U04(집계형이면 U05까지)에 대한 `yes`·`no`·`unknown`이고 빠진 답은 "모름"이다(품질 검사가 실패하면 쓰지 않는다). 요약 문장(CLI가 끝에 출력하는 판단·타당성·근거·현재까지의 방향·저장 위치), 해석이 빠진 이유, `report.md` HTML을 돌려준다. 없는 사본은 404, 잘못된 답 코드·값은 400, 확정되지 않은 spec은 409 |
 | `GET /api/conversations` | 아직 끝나지 않은 대화(id, spec id). 화면을 새로 고치면 마지막 대화에 다시 붙어 이벤트를 처음부터 받는다 |
@@ -1155,6 +1174,7 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | Q01~Q07 | 데이터 품질 (§8.3) | 무효 |
 | V01 | SRM 없음 (§6.6) | 무효 |
 | V02 | 두 그룹 모두 계획 표본 이상 (실제 사용자 수 ≥ spec의 n_c, n_t) | 미완료 |
+| V03 | (DB에서 가져온 결과만, D-62) 가져온 시각 ≥ 설계 확정 시각 + 권장 기간(spec의 recommended_days일, 없으면 최소 7일). 실험은 확정 뒤에 시작하므로 이보다 이르면 권장 기간을 채웠을 수 없다. 확정 시각이 없으면 `skipped` | 미완료 |
 
 **(b) 사용자 확인 항목:** CSV로는 알 수 없어서 `analyze`가 사용자에게 묻는다. 답은 "예 / 아니요 / 모름"이고, 검증이 아니라 **사용자 진술**로 기록한다.
 
@@ -1200,6 +1220,7 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 
 - `LAUNCH_CANDIDATE` ⇒ 타당성 충족 ∧ Primary `improvement` ∧ Guardrail `degradation` 없음
 - 계획 표본 미달(V02 실패)이면 Primary 결과와 상관없이 `HOLD`
+- 권장 기간 전에 가져온 결과(V03 실패)이면 U01 답과 상관없이 `HOLD` (D-62)
 - 사용자 확인 항목에 "모름"이 하나라도 있으면 `HOLD`
 - 어떤 판단도 "성공", "출시하라", "효과 입증" 같은 단정 표현으로 렌더링하지 않는다
 
@@ -1213,7 +1234,7 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | 진행률 | min(대조군 수 / n_c, 처리군 수 / n_t) |
 | 무효일 때 | 방향보다 먼저 "무효로 판정돼 데이터가 치우쳤을 수 있고 이 방향은 틀릴 수 있다"를 쓰고, 판단하려면 원인을 바로잡고 다시 실험하라고 쓴다 |
 | 미완료이고 진행률 < 1일 때 | 방향이 개선·악화이면 "계획 표본 전에 본 결과는 우연히 유의하게 보일 확률이 유의수준보다 크다"(peeking)를 붙이고, 판단하려면 계획 표본까지 계속하거나, 계속할 수 없으면 재실험을 검토하라고 쓴다 |
-| 미완료이고 진행률 ≥ 1일 때 ("모름"만) | 방향만 쓴다. 할 일은 기본 다음 행동(§6.7.5)이 말한다 |
+| 미완료이고 진행률 ≥ 1일 때 ("모름"이나 V03) | 방향만 쓴다. 할 일은 기본 다음 행동(§6.7.5)이 말한다 |
 
 #### 6.7.4 Guardrail 해석 원칙
 
@@ -1232,6 +1253,7 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | `HOLD` — SRM | 배정·로깅 로직을 점검한다. 이 결과는 쓰지 않는다 |
 | `HOLD` — 사용자 확인 "아니요" | 설계대로 실행되지 않은 실험이다. 재실험을 검토한다 |
 | `HOLD` — 계획 표본 미달 | 계획 표본까지 실험을 계속한다. 중간 결과로 결론 내리지 않는다(peeking) |
+| `HOLD` — 권장 기간 전에 가져옴 (V03) | 권장 기간이 지날 때까지 실험을 계속한 뒤 결과를 다시 가져와 분석한다. 그 전에 본 결과로 결론 내리지 않는다(peeking) |
 | `HOLD` — 사용자 확인 "모름" | 해당 항목을 확인한 뒤 다시 분석한다 |
 | `HOLD` — Primary 검정 불가 | 표본이 작아 검정을 신뢰할 수 없다. 데이터가 더 필요하다 |
 | `HOLD` + 중간 관측에서 `degradation` | 요약에 악화 신호를 강조한다. 중간 결과는 거짓 경보일 수 있지만, 피해가 우려되면 실험 중단 여부는 사용자가 판단한다 |
@@ -1242,9 +1264,9 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 구현 세부 (W3-5, `analysis.py`. 확인 항목 문구와 `Check` 만들기는 `checks.py`):
 
 - `analyze(spec, loaded, quality, answers, analyzed_at) -> AnalysisResult`. 확정(`designed`)되고 계획이 있는 spec만 받고, 답은 U01~U04에 대한 `yes`·`no`·`unknown`이다. 빠진 답은 `unknown`, 그 밖의 코드나 값은 `ValueError`다.
-- 품질 검사가 하나라도 FAIL이면 SRM·지표를 계산하지 않고, V01·V02는 `skipped`, U 항목은 묻지 않은 것(`skipped`)으로 기록한다.
+- 품질 검사가 하나라도 FAIL이면 SRM·지표를 계산하지 않고, V01·V02는 `skipped`, U 항목은 묻지 않은 것(`skipped`)으로 기록한다. V03은 데이터를 읽지 않아 그대로 검사한다(D-62).
 - `decide(spec, validity, metrics) -> Decision`은 §6.7.3 규칙만 본다. Secondary는 판단에 쓰지 않는다. `NO_CLEAR_BENEFIT`의 MDE는 계획의 절대 효과 크기 `|p_t − p_c|`다.
-- `HOLD`의 근거와 다음 행동은 해당하는 원인마다 하나씩 넣는다(품질 FAIL, SRM, "아니요", 계획 표본 미달, "모름", Primary 검정 불가). 지표가 계산됐고 Primary나 Guardrail이 `degradation`이면 `Warning:`으로 시작하는 근거와 다음 행동을 더한다(S13). 리포트 요약은 이 근거를 강조한다.
+- `HOLD`의 근거와 다음 행동은 해당하는 원인마다 하나씩 넣는다(품질 FAIL, SRM, "아니요", 계획 표본 미달, 권장 기간 전에 가져옴, "모름", Primary 검정 불가). 지표가 계산됐고 Primary나 Guardrail이 `degradation`이면 `Warning:`으로 시작하는 근거와 다음 행동을 더한다(S13). 리포트 요약은 이 근거를 강조한다.
 - `before_launch`·`reasons`에는 숫자를 넣지 않는다. 숫자 서식은 리포트(§10.3)에서만 정하고, 최대 악화 폭 같은 값은 리포트의 표에서 보여 준다.
 - `data.py`(pandas)는 `analyze` 안에서 import한다(`checks.py`는 타입 표시에만 쓴다). `cli.py`가 명령을 등록하려고 `cli_analyze.py`를 import해 모든 CLI 명령이 `analysis.py`를 불러오므로, 분석하지 않는 명령이 pandas 로딩 시간(약 0.7초)을 내지 않게 한다.
 
@@ -1287,6 +1309,7 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | `UI_PORT` | 8765 | `expcopilot ui`의 기본 포트(D-51) |
 | `UI_POLL_SECONDS` | 25 | 화면이 새 이벤트를 기다리는 최대 시간(초, D-51) |
 | `UPLOAD_CHUNK_BYTES` | 1048576 | 화면이 보낸 CSV를 서버가 한 번에 읽어 쓰는 크기(바이트, 1 MiB, D-54) |
+| `FETCH_CHUNK_ROWS` | 10000 | `expcopilot fetch`가 DB에서 한 번에 받아 CSV로 쓰는 행 수(D-61) |
 | `TRANSCRIPT_WIDTH` | 100 | `conversation.md`에 확정 단계 설계 화면을 적을 때의 폭(문자 칸, D-37) |
 
 ---
@@ -1485,6 +1508,7 @@ u00002,12500
 | S15 | 연속형 Guardrail(매출)이 유의하게 줄어듦 (D-56) | `DO_NOT_LAUNCH` |
 | S16 | 연속형 Guardrail이 매우 치우쳐 근사 조건 미충족 (D-56) | 그 지표 `not_testable`, 리포트에 필요한 단위 수, 출시 전 확인 목록에 직접 확인 |
 | S14 | 집계형 입력 (D-53) | Q02·Q05·Q06 `skipped`, U05 질문 추가, 같은 수의 사용자 단위 데이터와 통계 결과·판단이 같음 |
+| S19 | DB에서 가져온 결과, 사용자 확인 모두 "예", Primary 유의한 개선 (D-62) | 확정 + 권장 기간보다 1초 이르거나 확정 전에 가져옴: V03 실패 → 미완료, `HOLD`와 V03 근거 / 정확히 확정 + 권장 기간: V03 통과, `LAUNCH_CANDIDATE` / 직접 올린 CSV: V03 없음 / 품질 FAIL이어도 V03은 검사 / 확정 시각 없음: `skipped` |
 
 **리포트 표현 테스트:**
 
@@ -1511,7 +1535,7 @@ u00002,12500
 8. 표본 크기와 기간: 결과, 방법, 가정
 9. 종료 기준
 10. 결과 데이터 준비 (D-55): 실험하는 동안 남길 기록(배정: 단위 ID·변형·들어오는 시점·기록 위치, 지표: 정의·측정 기간·기록 위치), 분석용 CSV의 열(이름·내용·값)과 첫 줄, 집계형 CSV 대안과 U05, 데이터는 종료 기준을 채운 뒤 한 번 뽑는다는 안내
-11. 분석 시 확인 항목: 데이터로 확인할 항목(Q01~Q07, V01, V02), 분석 때 사용자에게 물을 질문(U01~U04, 그리고 "집계형 CSV로 분석할 때만"을 붙인 U05), v0.1이 확인하지 못하는 항목(N01~N06)
+11. 분석 시 확인 항목: 데이터로 확인할 항목(Q01~Q07, V01, V02, 그리고 "`expcopilot fetch`로 가져온 결과만"을 붙인 V03(D-62)), 분석 때 사용자에게 물을 질문(U01~U04, 그리고 "집계형 CSV로 분석할 때만"을 붙인 U05), v0.1이 확인하지 못하는 항목(N01~N06)
 12. 검증 결과 (D 코드별)
 13. 위험과 대응, 미결 질문, 가정 목록
 14. 재현 정보: 도구 버전, schema_version
@@ -1526,7 +1550,7 @@ u00002,12500
 1. 요약: 의사결정 가이드 문구, 타당성 상태, Primary 결과 한 줄 (템플릿)
 2. 실험 정보: spec 요약, 계획 표본, 종료 기준
 3. 실험 타당성
-   - 데이터로 확인한 항목 (Q01~Q07, V01, V02)
+   - 데이터로 확인한 항목 (Q01~Q07, V01, V02, DB에서 가져온 결과면 V03)
    - 사용자 진술 (U 코드, "검증 아님" 표시)
    - 이 분석이 확인하지 못한 것 (N01~N06, 항상 표시)
 4. 통계 결과: 제목은 §6.7.1 규칙을 따른다. Primary, Guardrail(최대 악화 폭, k와 k×α), Secondary("탐색적"), 분석 미지원 지표. 기준 비율이 가정값이면 Primary 표 아래에 가정과 관측 비교(D-50)
@@ -1534,7 +1558,7 @@ u00002,12500
 6. 방법과 가정: 검정 방법, α, 양측, 신뢰수준, 공식 요약, 고정 표본 설계의 해석 제한
 7. AI 해석 (검토 필요): LLM 출력 (`--no-llm`이거나 검사에 실패하면 생략)
 8. 다음 행동: §6.7.5 기본 행동 + LLM 제안
-9. 재현 정보: 도구 버전, 입력 파일 SHA-256, spec 경로, 실행 명령, 사용자 확인 답과 시각
+9. 재현 정보: 도구 버전, 입력 파일 SHA-256, (입력 옆에 `.fetch.json`이 있으면) 가져온 시각·연결 정보·쿼리 SHA-256 앞 12자(D-61), spec 경로, 실행 명령, 사용자 확인 답과 시각
 
 구현 세부 (W3-6, `analysis_report.render_report(result, spec, *, spec_path, command)`. 통계 결과 섹션은 `report_results.py`):
 
@@ -1901,6 +1925,17 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 - [x] **CM-6 큰 CSV 메모리 (D-60):** 파일에서 직접 읽기와 흘려 읽는 해시, 필요한 열만 읽기, 한 번의 중복 표시로 Q05·Q06, 고유값으로 0/1 검사와 전환 세기, 결과가 같다는 테스트, 전후 측정.
   - 진행 메모 (2026-11-12): `data.load_csv`가 `columns`(필요한 열)와 `shown_path`(화면의 임시 사본이 기록할 경로)를 받고, `data.parse_csv`와 통째 디코딩(`_decode`)을 없앴다. 해시는 `storage.file_sha256`(`hashlib.file_digest`). 필요한 열은 `data.needed_columns`(분석)와 `past_data.needed_columns`(과거 데이터), 화면의 사본은 바이트 대신 파일로 읽는다. 집계형 접미사는 `data.TOTALS_SUFFIXES`로 옮겼다. 테스트 28개 추가: 같은 그룹 중복·교차 배정·빈 그룹을 옛 집합 방식과 25개 무작위 자료에서 비교, 필요한 열만 읽어도 `InputInfo`와 분석 결과가 같음, 빠진 필요한 열은 여전히 Q01, 형식과 행 수는 파일 전체 기준. 측정(tracemalloc 최대치, pandas 3.1, pyarrow 없음): 300만 행 51MB는 읽기 0.60→0.32GB, 검사 0.65GB·12.0초→0.35GB·2.0초, 분석 0.50GB·5.2초→0.40GB·1.2초(합계 약 21초→7초). 쓰지 않는 열 8개가 있는 100만 행 134MB 파일은 최대 1.19GB·11.2초→0.17GB·2.8초. 남은 것: 읽은 뒤 들고 있는 메모리(300만 행에 0.27GB)는 대부분 ID 문자열이다. pyarrow를 쓰면 더 줄지만 새 의존성이라 하지 않았다.
 
+### 12.10 v0.4 DB에서 데이터 가져오기 (기준 문서 1.5, D-61)
+
+- [x] **DB-1 가져오기:** `fetch.py`(SQL 실행, 조금씩 CSV 쓰기, 기록, 연결 정보 가리기, peeking 경고), `cli_fetch.py`(`expcopilot fetch`), `InputInfo.query`와 리포트의 쿼리 기록, SQLite 테스트.
+  - 진행 메모 (2026-11-12): `models.QueryRecord`와 `InputInfo.query`(사본 옆 `.fetch.json`을 `data.load_csv`가 읽는다. 없으면 `null`이라 예제 `analysis.json`에 `"query": null`이 더해졌다). 사본 이름 규칙은 `storage.copy_name`으로 옮겨 화면 업로드와 같이 쓴다. `FetchError.setup`은 DB에 닿기 전 문제(URL·SQLAlchemy·SQL 파일)를 표시해 화면이 400과 422를 나눈다. 연결 실패는 쿼리 거부와 다른 문장("Cannot connect with ...")이다. 연결 정보는 `render_as_string(hide_password=True)` 뒤 퍼센트 인코딩을 풀어 보여 준다(Windows 경로의 `C%3A`). SQLAlchemy가 없을 때는 정규식으로 `user:비밀번호@`를 마지막 `@`까지 가린다. 테스트 `tests/test_fetch.py` 22개(함수 15개, SQLite 파일): CSV 내용과 기록, 같은 내용은 같은 이름·바뀐 내용은 새 이름, 가져온 사본의 분석과 리포트의 쿼리 기록, NULL → Q02, 값 글자 6가지, `:이름`·`::date`·`%`가 든 SQL, 쿼리 오류·쓰기 쿼리·빈 SQL은 파일을 남기지 않음, SQL 파일 없음·알 수 없는 방언·열 수 없는 DB·URL 없음·SQLAlchemy 없음, 비밀번호 가리기(드라이버 오류, 오류 속 URL, SQLAlchemy가 못 읽는 URL), 기본 SQL, peeking 경고, 명령(확정·영어, 초안·한국어, URL 없음).
+- [x] **DB-2 화면:** 실험 보기에 SQL 파일 미리 보기와 "DB에서 가져오기"(분석·기준값 보기), 브라우저 확인.
+  - 진행 메모 (2026-11-12): `cli_ui_analysis.query_view`·`fetched`, `receive`·`baseline`의 답 만들기를 `_checked`·`_recorded`로 꺼내 같이 쓴다. `cli_ui.LocalServer.fetch`와 대화 진행 중 거부를 `_no_conversation`으로 묶었다(`cli_ui.py` 399줄). `web/analysis.js`의 `dbCard`(쿼리 펼쳐 보기, 연결 정보, 설정 안내, 버튼)를 결과 분석과 기준값 보기에 둔다. 화면 문구 7개와 한국어. 테스트 `tests/test_fetch_screen.py` 5개: 확정 설계의 가져오기 → 검사·질문·peeking 경고 → 분석 리포트의 쿼리 기록, 빠진 설정의 400과 쿼리 오류의 422, 화면에 비밀번호 없음, SQLAlchemy 없이도 가리기, 초안의 과거 데이터로 기준값 기록. 브라우저 확인(SQLite 29,600행 결과, 3,000행 과거 데이터): 두 보기 모두 가져오기·검사·기록까지 동작했다.
+- [x] **DB-3 마무리:** README(설치 `[db]`, 드라이버, 읽기 전용 계정), 결과 데이터 준비 섹션에 SQL 파일 위치 안내, 계획서 정리.
+  - 진행 메모 (2026-11-12): README 두 언어에 "5. DB에서 데이터 가져오기"(쿼리 위치, URL 설정, `uv run --with <드라이버>`, DB별 드라이버·URL 표, 읽기 전용 계정, 사본과 기록, NULL, peeking, `pip install ".[db]"`), 화면 항목, 설정 표, 한계의 실험 기간 문장. `design.md`의 결과 CSV 아래에 `queries/results.sql` 안내 한 문장(golden 두 개와 예제 `design.md` 갱신). 실제 원격 DB(PostgreSQL, Databricks 등)에는 연결해 보지 않았다(드라이버별 차이는 SQLAlchemy 방언에 맡김).
+- [x] **DB-4 이른 결과 보류 (D-62):** 가져온 시각과 확정 시각 + 권장 기간을 비교하는 V03, `HOLD` 근거와 다음 행동, `fetch` 경고 문구, 설계서의 V03 줄, 시나리오 S19.
+  - 진행 메모 (2026-11-12): `checks.duration_days`(U01과 같이 쓴다)·`too_early`·`fetched_check`, `analysis.analyze`가 `InputInfo.query`가 있을 때만 V03을 더하고 `_hold`에 근거와 다음 행동(`NEXT_ACTIONS["early"]`)을 넣는다. `fetch.early_warning`은 `too_early`를 써서 권장 기간이 없으면 U01처럼 최소 7일로 보고, 분석이 V03으로 보류된다고 알린다. 설계서의 "데이터로 확인하는 항목"에 V03 줄(golden 두 개와 예제 `design.md` 갱신, 예제 리포트는 직접 올린 CSV라 그대로). 한국어 6문장. 테스트 8개 추가: S19 7개(권장 기간 정각·1초 이름·확정 전, 근거·다음 행동·시각 문장·현재까지의 방향, 직접 올린 CSV에는 V03 없음, 품질 FAIL이어도 V03 검사, 확정 시각 없음 `skipped`), 권장 기간 없는 경고 1개. 가져온 사본 분석 테스트는 권장 기간 정각에 가져오게 바꾸고 V03 통과를 확인한다. 화면 테스트는 확정 2일 뒤 가져온 사본이 "예" 답에도 `HOLD`인지 확인한다. README 두 언어의 peeking 항목과 한계 문장.
+
 ## 13. 기술적 위험과 대응
 
 | ID | 위험 | 가능성 | 영향 | 대응 | 조기 신호 |
@@ -1960,9 +1995,11 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 | 런타임 | `pandas` | CSV 로딩·집계 (W3-3에서 `pyproject.toml`에 명시. 분석할 때만 불러온다) |
 | 개발 | `pytest` | 테스트 |
 | 개발 | `ruff` | lint, format |
+| 선택 (`[db]`) | `sqlalchemy` (2.x) | DB에서 데이터 가져오기(D-61). `uv tool install 'experiment-copilot[db]'`로 설치하고, DB별 드라이버(`psycopg`, `pymysql`, `snowflake-sqlalchemy`, `sqlalchemy-bigquery`, `databricks-sqlalchemy` 등)는 사용자가 설치한다. 가져올 때만 불러온다 |
 | 개발 | `statsmodels` | 교차 검증 |
+| 개발 | `sqlalchemy` | `fetch` 테스트(표준 라이브러리 SQLite로, 네트워크 없음) |
 
-추가하지 않는 것: 템플릿 엔진(Jinja 등), `python-dotenv`, LangChain·LangGraph, 웹 프레임워크, ORM·DB 드라이버, 속성 기반 테스트 라이브러리. 로컬 화면(D-51)은 표준 라이브러리(`http.server`, `threading`, `queue`, `webbrowser`)와 직접 쓴 HTML·JS만 쓴다(외부 스크립트·CDN 없음). 새 의존성이 필요하면 이 표와 §0을 먼저 고친다.
+추가하지 않는 것: 템플릿 엔진(Jinja 등), `python-dotenv`, LangChain·LangGraph, 웹 프레임워크, ORM 모델(SQLAlchemy는 SQL 실행에만 쓴다), DB 드라이버(사용자가 설치), 속성 기반 테스트 라이브러리. 로컬 화면(D-51)은 표준 라이브러리(`http.server`, `threading`, `queue`, `webbrowser`)와 직접 쓴 HTML·JS만 쓴다(외부 스크립트·CDN 없음). 새 의존성이 필요하면 이 표와 §0을 먼저 고친다.
 
 ---
 
@@ -1984,7 +2021,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 - 원인이 확인된 교차 배정 사용자 제외 옵션 (D-20)
 - CSV 타임스탬프 기반 실험 기간·일별 유입 검증 (U01을 데이터 확인으로 전환)
 - 소표본 정확 검정 (D-27)
-- 데이터 소스 직접 연결: 내 컴퓨터에 둔 접속 정보로 웨어하우스·DB(BigQuery, Snowflake, PostgreSQL 등)에 추출 쿼리를 실행하고, 결과를 `data/`에 사본으로 남기며, 실행한 쿼리와 사본의 SHA-256을 리포트에 기록한다. 2026-11-11 사용자가 "자동으로 데이터를 수집하는 방법"을 물어 기록했다. 기준 문서 §8.3의 "외부 데이터 웨어하우스 연동"이 범위 밖이므로 기준 문서 변경 절차(§0.2)가 필요하다. 데이터 소스마다 드라이버 의존성이 늘고, 지표 정의를 쿼리로 옮기는 부분이 회사마다 다르다. 실험 중에 반복해서 가져오지 않고 종료 기준을 채운 뒤 한 번 가져와야 한다(peeking). 사용자가 쓰는 데이터 소스를 알고 나서 정한다. 그 전까지는 집계형 CSV(D-53)와 설계서의 결과 데이터 준비(D-55)로 대신한다. **2026-11-11:** 웨어하우스 하나의 REST API로 결과를 가져오는 기준 문서 변경안(v0.3)을 제안했으나, 사용자가 지금은 하지 않기로 했다(2026-11-11). 오픈소스로는 웨어하우스 하나가 아니라 여러 DB를 연결할 수 있어야 한다는 방향이다. 다시 다룰 때 비교할 방식: (a) 데이터 소스의 CLI가 내보낸 CSV를 받는 명령 실행(`bq query --format=csv`, `psql --csv`, Databricks CLI 등. 드라이버 의존성이 없고 실행한 명령을 리포트에 기록), (b) SQLAlchemy 연결 URL 하나로 여러 DB(소스별 드라이버는 사용자가 골라 설치하는 선택 의존성), (c) 소스별 어댑터(REST API 등, 소스가 둘 이상일 때만 공통 인터페이스, CLAUDE.md 규칙 13). 어느 방식이든 SQL은 사람이 쓰고 LLM은 SQL·테이블 구조·원시 데이터를 보지 않으며, 가져온 결과는 지금의 CSV 사본과 같은 흐름(품질 검사 → 질문 → 판단)을 탄다.
+- ~~데이터 소스 직접 연결~~: 2026-11-12 기준 문서 1.5로 v0.4 범위에 넣었다(§12.10, D-61, SQLAlchemy 연결 URL). 처음 기록: 내 컴퓨터에 둔 접속 정보로 웨어하우스·DB(BigQuery, Snowflake, PostgreSQL 등)에 추출 쿼리를 실행하고, 결과를 `data/`에 사본으로 남기며, 실행한 쿼리와 사본의 SHA-256을 리포트에 기록한다. 2026-11-11 사용자가 "자동으로 데이터를 수집하는 방법"을 물어 기록했다. 기준 문서 §8.3의 "외부 데이터 웨어하우스 연동"이 범위 밖이므로 기준 문서 변경 절차(§0.2)가 필요하다. 데이터 소스마다 드라이버 의존성이 늘고, 지표 정의를 쿼리로 옮기는 부분이 회사마다 다르다. 실험 중에 반복해서 가져오지 않고 종료 기준을 채운 뒤 한 번 가져와야 한다(peeking). 사용자가 쓰는 데이터 소스를 알고 나서 정한다. 그 전까지는 집계형 CSV(D-53)와 설계서의 결과 데이터 준비(D-55)로 대신한다. **2026-11-11:** 웨어하우스 하나의 REST API로 결과를 가져오는 기준 문서 변경안(v0.3)을 제안했으나, 사용자가 지금은 하지 않기로 했다(2026-11-11). 오픈소스로는 웨어하우스 하나가 아니라 여러 DB를 연결할 수 있어야 한다는 방향이다. 다시 다룰 때 비교할 방식: (a) 데이터 소스의 CLI가 내보낸 CSV를 받는 명령 실행(`bq query --format=csv`, `psql --csv`, Databricks CLI 등. 드라이버 의존성이 없고 실행한 명령을 리포트에 기록), (b) SQLAlchemy 연결 URL 하나로 여러 DB(소스별 드라이버는 사용자가 골라 설치하는 선택 의존성), (c) 소스별 어댑터(REST API 등, 소스가 둘 이상일 때만 공통 인터페이스, CLAUDE.md 규칙 13). 어느 방식이든 SQL은 사람이 쓰고 LLM은 SQL·테이블 구조·원시 데이터를 보지 않으며, 가져온 결과는 지금의 CSV 사본과 같은 흐름(품질 검사 → 질문 → 판단)을 탄다.
 - ~~큰 CSV의 메모리 줄이기~~: 2026-11-12 사용자 요청으로 진행했다(§12.9 CM-6, D-60). 처음 기록: 지금 분석은 파일 크기의 약 13배 메모리를 쓴다(2026-11-11 측정: 100만 행 17MB에 0.22GB·약 7초, 300만 행 51MB에 0.65GB·약 24초).
 - ~~로컬 화면(UI)~~: 2026-11-10 기준 문서 1.3으로 v0.2 범위에 넣었다(§12.7, D-51). 아래는 처음 기록한 내용이다. 브라우저에서 설계 대화, 확인 질문 답변, 분석 실행, 리포트 보기를 하는 로컬 웹 화면. 2026-11-07 사용자 요청으로 기록했다. 터미널 대신 화면에서 진행하고 결과를 보고 싶다는 요구다. 기준 문서 §8.3의 "웹 프론트엔드"는 v0.1 범위 밖이므로, 넣으려면 기준 문서 변경 절차(§0.2)가 필요하다. 그 전까지는 `report.md`를 VS Code의 Markdown 미리보기 등으로 렌더링해 본다.
 
@@ -2026,6 +2063,9 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-12 | 권장 기간 전에 가져온 결과는 판단 보류(사용자 결정). D-62, §2 `checks.py`, §3.3 `Check.code`, §4.2 `fetch`, §6.7.2 V03, §6.7.3 불변 조건과 현재까지의 방향, §6.7.5, §9.5 S19, §10.1, §10.2, §12.10 DB-4 |
+| 2026-11-12 | DB-1~DB-3 완료(D-61 구현). §2 `fetch.py`·`cli_fetch.py`, §4.2 `fetch`, §4.5 실험 보기 `query`와 `fetch` 응답, §10.2 재현 정보, §12.10 진행 메모 |
+| 2026-11-12 | 기준 문서 1.5(DB에서 데이터 가져오기, 소유자 승인). D-61, §4.1 `fetch`, §4.3 `EXPCOPILOT_DB_URL`, §4.5 화면 API, §6.8 `FETCH_CHUNK_ROWS`, §12.10 신설, §15 `sqlalchemy`(선택·개발), §16 |
 | 2026-11-12 | 큰 CSV 메모리 D-60. §8.2 큰 파일, §12.9 CM-6, §16 |
 | 2026-11-12 | 모델 시험 보완 D-59(출처 인용, 지표·열 이름 형식). §5.2 도구 검사, §7 D024, §12.9 CM-5 |
 | 2026-11-11 | 기준 문서 1.4(연속형·비율 지표, 소유자 승인). D-56~D-58, §6.2.1·§6.4.2·§6.5.1~§6.5.3, §6.7.2 U06, §6.8 상수 2개, §7 D003·D004 확장·D022·D023, §8.4 과거 데이터, §12.9 신설, §16. 모델·명령·모듈 세부는 각 단계에서 구현과 함께 쓴다 |

@@ -121,6 +121,8 @@ id나 변형 열 이름이 다르면 `--user-col`, `--variant-col`로 알려 주
 user_id,variant,signup,had_error
 ```
 
+`expcopilot fetch`로 DB에서 가져오려면 이 열을 돌려주는 쿼리를 spec.json 옆 `queries/results.sql`에 쓰고, 종료 기준을 채운 뒤 한 번 실행하세요.
+
 ### 합계만 뽑을 수 있다면
 
 변형 하나당 한 행도 됩니다. `users`는 그 그룹에 배정된 수이고, 지표 열은 그중 1인 수입니다.
@@ -146,6 +148,7 @@ variant,users,signup,had_error
 - **Q07** 모든 그룹에 행이 하나 이상 있다.
 - **V01** 그룹 크기가 계획한 배정 비율에 맞는다 (카이제곱 p-value가 0.001 미만이면 배정 비율 이상(SRM)).
 - **V02** 두 그룹 모두 계획 표본에 도달했다.
+- **V03** (`expcopilot fetch`로 가져온 결과만) 설계를 확정하고 권장 기간(21일)이 지난 뒤에 결과를 가져왔다.
 
 ### 분석 때 받을 질문
 

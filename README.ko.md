@@ -139,6 +139,48 @@ B,4000,503,33
 - `analysis.json`과 `report.md`가 spec 옆(또는 `--out`)에 저장됩니다. 리포트에는 결과, 통과한 검사, 확인할 수 없는 항목, 그리고 네 가지 의사결정 가이드(출시 검토 후보, 개선 근거 없음, 출시 비권장, 판단 보류) 중 하나가 나옵니다. 판단 보류일 때도 데이터가 지금까지 어느 쪽을 가리키는지("현재까지의 방향 (결론 아님)")와 판단하려면 무엇이 필요한지를 함께 보여 줍니다.
 - `--no-llm`은 AI 해석을 건너뛰고, `--no-input`은 모든 질문을 "모름"으로 기록합니다(이때 판단은 보류). 한국어 Excel이 저장한 CSV(CP949)도 읽습니다.
 
+### 5. DB에서 데이터 가져오기 (v0.4)
+
+CSV를 직접 뽑는 대신, `expcopilot fetch`가 사용자가 쓴 SQL 파일을 DB에서 실행하고 결과 행을 실험의 `data/` 폴더에 같은 방식의 사본으로 남깁니다. SQLAlchemy 드라이버가 있는 DB라면 어디든 됩니다.
+
+1. 실험 폴더에 쿼리를 씁니다. 확정된 설계는 `queries/results.sql`(실험 결과. 열은 `design.md`의 "결과 데이터 준비"에 적힌 대로), 초안은 `queries/baseline.sql`(과거 데이터. id와 Primary 지표의 열)입니다. 테이블의 열 이름이 다르면 `AS`로 맞추세요.
+2. 연결 URL을 설정합니다. 환경 변수에서만 읽고 저장하지 않으며, 보여 줄 때는 비밀번호를 가립니다.
+
+   ```bash
+   # macOS / Linux
+   export EXPCOPILOT_DB_URL='postgresql+psycopg://analyst:password@db.example.com/shop'
+   ```
+
+   ```powershell
+   # Windows PowerShell
+   $env:EXPCOPILOT_DB_URL = 'postgresql+psycopg://analyst:password@db.example.com/shop'
+   ```
+
+3. DB 드라이버와 함께 실행합니다. SQLAlchemy는 `uv sync`로 설치되고, 드라이버는 `--with`로 그 실행에만 더합니다.
+
+   ```bash
+   uv run --with "psycopg[binary]" expcopilot fetch --spec experiments/<폴더>/spec.json
+   ```
+
+   저장한 행 수와 위치, 다음 명령(결과면 `analyze`, 과거 데이터면 `baseline`)을 출력합니다.
+
+| DB | 드라이버 (`--with`) | URL |
+|---|---|---|
+| PostgreSQL | `psycopg[binary]` | `postgresql+psycopg://user:password@host:5432/db` |
+| MySQL | `pymysql` | `mysql+pymysql://user:password@host/db` |
+| Snowflake | `snowflake-sqlalchemy` | `snowflake://user:password@account/db/schema?warehouse=wh` |
+| BigQuery | `sqlalchemy-bigquery` | `bigquery://project` |
+| Databricks | `databricks-sqlalchemy` | `databricks://token:<token>@<host>?http_path=<path>&catalog=<catalog>&schema=<schema>` |
+| SQLite | (내장) | `sqlite:///path/to/file.db` |
+
+URL 옵션은 각 드라이버 문서를 보세요. 비밀번호에 `@`, `:`, `/`가 있으면 퍼센트 인코딩으로 적어야 합니다(`@`는 `%40`).
+
+- 읽기 전용 계정을 쓰세요. 쿼리는 쓴 그대로 실행되고 연결은 커밋 없이 닫지만, DB에 따라 쓰기가 바로 반영될 수 있습니다.
+- 사본 이름은 SQL 파일 이름과 내용으로 정해져서(`results-1a2b3c4d.csv`) 다시 가져와도 이전 사본을 덮어쓰지 않습니다. 옆의 `.fetch.json`에 쿼리, 실행 시각, DB(비밀번호 제외), 행 수가 남고, 분석 리포트의 "재현 정보"에 기록됩니다.
+- NULL은 빈칸이 되고, 데이터 검사가 결측으로 알립니다. 아무것도 채우지 않습니다.
+- 결과는 종료 기준을 채운 뒤 한 번 가져오세요. 확정한 뒤 권장 기간이 지나기 전에 확정된 설계의 결과를 가져오면 peeking 경고를 내고, 그 사본의 분석은 판단 보류가 됩니다(V03). U01에 어떻게 답하든 실험이 아직 그만큼 운영됐을 수 없기 때문입니다.
+- 프로젝트 폴더 밖에서 SQLAlchemy와 함께 설치하려면 체크아웃에서 `pip install ".[db]"`를 쓰세요.
+
 ### 브라우저 화면 (v0.2)
 
 터미널 대신 브라우저에서 같은 일을 할 수 있습니다.
@@ -151,6 +193,7 @@ uv run expcopilot ui
 - 왼쪽에 `experiments/`의 실험 목록이 나옵니다. 고르면 설계서와 대화 기록을 볼 수 있고, "이 설계 이어 가기"로 대화를 이어 갈 수 있습니다.
 - "새 실험"으로 설계 대화를 시작합니다. 코드가 계산한 표는 대화 사이에 "코드 계산" 표시가 붙은 카드로 나옵니다. 확정할 때는 spec에 적힌 내용(결정, 배정 단위, 측정 기간, 계획)과 경고를 보여 주는 카드에서 "확정" 또는 "고칠 점 적기"를 고릅니다. 터미널과 같은 확인 화면 전체도 펼쳐 볼 수 있습니다.
 - 확정된 실험에는 "결과 분석"이 있습니다. 결과 CSV(배정 단위 하나당 한 행, 또는 그룹별 합계)를 고르면 사본이 실험의 `data/` 폴더에 저장되고(파일 이름과 내용으로 이름을 붙임) `analyze`와 같은 검사를 받습니다. 검사를 통과하면 질문에 예·아니요·모름으로 답하고, AI 해석을 넣을지 정한 뒤 분석합니다. 검사에 실패하면 이유를 보여 주고, 판단 보류 리포트는 그대로 만들 수 있습니다. 요약과 리포트가 화면에 나오고, 나중에는 "리포트"에서 다시 볼 수 있습니다.
+- 확정된 실험의 "결과 분석"과 초안의 "과거 데이터로 기준값"에는 "DB에서 가져오기"(v0.4)도 있습니다. 실험의 `queries/results.sql` 또는 `queries/baseline.sql`을 보여 주고, `expcopilot fetch`처럼 `EXPCOPILOT_DB_URL`의 DB에서 실행합니다. 화면을 시작하기 전에 변수를 설정하세요. 화면은 SQL을 보내지 않고 실험 폴더의 파일만 실행하며, 열 이름은 `user_id`와 `variant`를 씁니다.
 - 큰 파일: 화면은 파일을 그대로 보내고, 서버는 받는 대로 디스크에 씁니다. 분석은 설계에 필요한 열만 읽습니다. 시험에서 300만 행(51MB)은 약 7초에 최대 0.4GB, 쓰지 않는 열이 8개 있는 134MB 파일은 약 3초에 0.17GB가 들었습니다. 아주 큰 데이터는 합계로 뽑아 넣으세요.
 - 저장되는 파일(`spec.json`, `design.md`, `conversation.md`, `analysis.json`, `report.md`)과 계산은 `expcopilot design`, `expcopilot analyze`와 같습니다. 리포트의 실행 명령은 저장된 사본에 대한 `analyze` 명령입니다.
 - 화면 문구를 한국어로 보려면 `EXPCOPILOT_LANG=ko`로 설정하세요. 실험 내용은 요청 언어를 따릅니다.
@@ -180,7 +223,7 @@ uv run expcopilot ui
 - 지표(v0.3): 단위별 0/1, 단위별 숫자의 평균(사용자당 매출 등, Welch t-검정), 단위별 분자·분모 합계의 비(세션당 클릭 등, delta method)를 Primary·Guardrail·Secondary로 쓸 수 있습니다. 평균과 비율은 값의 치우침에 비해 그룹이 작으면(그룹당 25 × 왜도² 이상, 그리고 30 이상이 아니면) 검정하지 않습니다.
 - 지원하지 않는 것: 중앙값 같은 분위수 지표, A/B/n 테스트, 순차·베이지안·CUPED 분석, 단측·비열등성 검정, 다중 비교 보정, 세그먼트 분석, 세션 단위 배정, 배정 단위와 분석 단위가 다른 설계(예: 고객사로 나누고 사용자로 분석), 사전 설계 없는 분석.
 - 확인하지 못하는 것(모든 리포트에 표시): 배정이 실제로 무작위였는지, id가 한 사람 또는 한 고객사인지, 그룹·실험 간 간섭, 노출 로깅의 정확성, 봇·내부 트래픽, 일시적 반응과 계절성.
-- 실험 기간과 도중 변경 여부는 사용자 진술입니다. CSV에 시각 정보가 없어 확인할 수 없습니다.
+- 실험 기간과 도중 변경 여부는 사용자 진술입니다. CSV에 시각 정보가 없어 확인할 수 없습니다. DB에서 가져온 사본에는 가져온 시각이 남고, 분석이 이를 설계 확정 시각과 권장 기간에 비교합니다(V03).
 - LLM은 OpenAI(Chat Completions의 tool calling)입니다. `OPENAI_BASE_URL`로 OpenAI 호환 서버를 쓸 수도 있지만 지원하지는 않습니다.
 
 ## 설정
@@ -190,6 +233,7 @@ uv run expcopilot ui
 | `OPENAI_API_KEY` | `design`과 `analyze`의 AI 해석에 필요합니다. OpenAI SDK가 읽습니다. |
 | `EXPCOPILOT_MODEL` | 사용할 모델(기본 `gpt-6-luna`). Chat Completions API에서 tool calling을 지원해야 합니다. `design --model`이 한 번 덮어씁니다. |
 | `OPENAI_BASE_URL` | OpenAI 호환 엔드포인트. best-effort이며 공식 지원하지 않습니다. |
+| `EXPCOPILOT_DB_URL` | `fetch`와 화면의 "DB에서 가져오기"가 접속할 DB의 SQLAlchemy URL. 저장하지 않고, 보여 줄 때는 비밀번호를 가립니다. |
 | `EXPCOPILOT_LANG` | `ko`면 도움말, `sample-size` 출력, spec을 읽기 전 오류가 한국어입니다(기본 영어). 실험에 대한 출력은 이 값과 상관없이 요청 언어를 따릅니다. |
 
 OpenAI API 사용료는 ChatGPT 구독과 별도로 청구됩니다. 설계 대화는 대화와 설계 텍스트만, AI 해석은 설계와 집계 결과(그룹별 수)만 보냅니다. user id와 원시 행은 컴퓨터 밖으로 나가지 않습니다.

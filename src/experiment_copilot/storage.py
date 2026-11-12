@@ -1,6 +1,7 @@
 """Reading and writing experiment files (docs/IMPLEMENTATION_PLAN.md §3.5)."""
 
 import hashlib
+import re
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
@@ -42,6 +43,17 @@ def save_chunks(folder: Path, chunks: Iterable[bytes]) -> tuple[Path, str]:
             path.unlink(missing_ok=True)
             raise
     return path, digest.hexdigest()
+
+
+UNSAFE = re.compile(r"[^\w.-]")
+
+
+def copy_name(name: str, sha256: str) -> str:
+    """`<original name>-<first 8 of SHA-256>.csv` for a copy kept in an experiment's data/
+    folder: the same content keeps its name, changed content gets a new one, so an earlier
+    copy is never overwritten (D-52, D-61). Only letters, digits, `.`, `-` and `_` remain."""
+    stem = UNSAFE.sub("_", Path(name).stem).lstrip("._-") or "results"
+    return f"{stem}-{sha256[:8]}.csv"
 
 
 def file_sha256(path: Path) -> str:

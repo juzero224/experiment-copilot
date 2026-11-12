@@ -293,6 +293,16 @@ class SRMResult(_Model):
     detected: bool
 
 
+class QueryRecord(_Model):
+    """How a data file was fetched from the user's database (D-61); saved beside it."""
+
+    query: str
+    query_sha256: str
+    fetched_at: AwareDatetime
+    database: str  # the connection URL with its password hidden
+    rows: int
+
+
 class InputInfo(_Model):
     """The results file an analysis read (§8.2)."""
 
@@ -301,6 +311,7 @@ class InputInfo(_Model):
     format: Literal["user", "aggregated"]  # one row per unit, or per variant with totals (D-53)
     encoding: str
     rows: int
+    query: QueryRecord | None = None  # when the file came from `expcopilot fetch` (D-61)
 
 
 class Check(_Model):

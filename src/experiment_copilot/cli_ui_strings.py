@@ -72,4 +72,13 @@ STRINGS = (
     "Compute the baseline",
     "Computing the baseline...",
     "Recorded in the design",
+    # From the user's database (D-61)
+    "From the database",
+    "Query",
+    "Write the query in this file in the experiment's folder. It runs as written, so use a "
+    "read-only account, and name the columns as the design document lists them.",
+    "Database",
+    "Set EXPCOPILOT_DB_URL to your database's SQLAlchemy URL before starting the screen.",
+    "Fetch from the database",
+    "Fetching from the database...",
 )

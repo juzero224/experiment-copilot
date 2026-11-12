@@ -165,6 +165,7 @@ class LocalServer(ThreadingHTTPServer):
             # A draft can take its baseline from past data (D-57).
             "baseline": spec.status == "draft"
             and any(m.role == "primary" and m.type != "unsupported" for m in spec.metrics),
+            "query": cli_ui_analysis.query_view(path, spec),  # D-61
             "design_html": markdown_html.render(written),
             "conversation_html": markdown_html.render(record) if record else "",
             "report_html": markdown_html.render(results) if results else "",
@@ -178,15 +179,16 @@ class LocalServer(ThreadingHTTPServer):
     def baseline(self, name: str, options: dict, body: "cli_ui_analysis.Body") -> dict:
         """A draft's baseline from past data (D-57); not while its conversation runs."""
         path = self._spec_path(name)
-        if any(item["spec_id"] == name for item in self.active()):
-            raise ApiError(
-                HTTPStatus.CONFLICT,
-                text.tr(
-                    self.lang,
-                    "A design conversation is running for this experiment; stop it first.",
-                ),
-            )
+        self._no_conversation(name)
         return cli_ui_analysis.baseline(path, self._load(path), options, body)
+
+    def fetch(self, name: str) -> dict:
+        """Results, or a draft's past data, by the experiment's own SQL file (D-61)."""
+        path = self._spec_path(name)
+        spec = self._load(path)
+        if spec.status != "designed":
+            self._no_conversation(name)
+        return cli_ui_analysis.fetched(path, spec)
 
     def analyze(self, name: str, body: dict) -> dict:
         """Analyze a saved copy with the user's answers (D-52)."""
@@ -232,6 +234,17 @@ class LocalServer(ThreadingHTTPServer):
         if found is None:
             raise ApiError(HTTPStatus.NOT_FOUND, f"No conversation {cid}.")
         return found
+
+    def _no_conversation(self, name: str) -> None:
+        """A draft's inputs are not changed while its design conversation runs."""
+        if any(item["spec_id"] == name for item in self.active()):
+            raise ApiError(
+                HTTPStatus.CONFLICT,
+                text.tr(
+                    self.lang,
+                    "A design conversation is running for this experiment; stop it first.",
+                ),
+            )
 
     def _spec_path(self, name: str) -> Path:
         path = self.out / name / "spec.json"
@@ -316,6 +329,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(self.server.start(body))
             elif match := re.fullmatch(r"/api/experiments/([^/]+)/analyze", path):
                 self._json(self.server.analyze(match.group(1), body))
+            elif match := re.fullmatch(r"/api/experiments/([^/]+)/fetch", path):
+                self._json(self.server.fetch(match.group(1)))
             elif match := re.fullmatch(r"/api/conversations/(\d+)/(messages|confirm|stop)", path):
                 conversation = self.server.conversation(match.group(1))
                 action = match.group(2)

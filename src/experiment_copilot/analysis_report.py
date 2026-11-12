@@ -249,6 +249,19 @@ def render_report(
             encoding=result.input.encoding,
         ),
         f"- {t('Input')} SHA-256: `{result.input.sha256}`",
+        *(
+            [
+                t(
+                    "- Fetched {time} from {database} with a query (SHA-256 {sha256}), "
+                    "kept beside the input as .fetch.json",
+                    time=timestamp(result.input.query.fetched_at, lang),
+                    database=cell(result.input.query.database),
+                    sha256=result.input.query.query_sha256[:12],
+                )
+            ]
+            if result.input.query
+            else []
+        ),
         t(
             "- Spec: `{path}` (schema {version})",
             path=cell(spec_path),

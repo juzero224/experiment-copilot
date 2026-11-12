@@ -121,6 +121,8 @@ The first line of the file:
 user_id,variant,signup,had_error
 ```
 
+To fetch it from your database with `expcopilot fetch`, write a query that returns these columns in `queries/results.sql` beside spec.json, and run it once, after the stopping rule is met.
+
 ### If you can only export totals
 
 One row per variant works too: `users` is how many were assigned to the group, and each metric column is how many of them have 1.
@@ -146,6 +148,7 @@ Totals cannot show missing values, or a user that appears twice or in both group
 - **Q07** Every group has at least one row.
 - **V01** The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001).
 - **V02** Both groups reached the planned sample size.
+- **V03** (Only with results fetched by `expcopilot fetch`) The results were fetched at least 21 days (the recommended duration) after the design was confirmed.
 
 ### Questions you will be asked
 

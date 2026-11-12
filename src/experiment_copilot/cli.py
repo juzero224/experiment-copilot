@@ -338,4 +338,10 @@ def _print_design(console: Console, spec: ExperimentSpec) -> None:
 
 # The design, analyze and ui commands live in their own modules (§2.2); importing them
 # registers them on the app.
-from experiment_copilot import cli_analyze, cli_baseline, cli_design, cli_ui  # noqa: E402, F401
+from experiment_copilot import (  # noqa: E402, F401
+    cli_analyze,
+    cli_baseline,
+    cli_design,
+    cli_fetch,
+    cli_ui,
+)

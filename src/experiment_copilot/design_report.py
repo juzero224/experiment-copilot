@@ -194,6 +194,10 @@ def render_design(spec: ExperimentSpec) -> str:
             f"- **{code}** {text_}"
             for code, text_ in checks.data_checks(lang, numeric=checks.has_numeric_metrics(spec))
         ],
+        f"- **V03** {t('(Only with results fetched by `expcopilot fetch`)')} "
+        + checks.fetched_description(
+            checks.duration_days(plan.recommended_days if plan else None), lang
+        ),
         "",
         f"### {t('Questions you will be asked')}",
         "",

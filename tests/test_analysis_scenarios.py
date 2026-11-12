@@ -1,10 +1,13 @@
-"""Scenario tests S01–S14 (docs/IMPLEMENTATION_PLAN.md §9.5): CSV + answers -> decision."""
+"""Scenario tests S01–S14 and S19 (docs/IMPLEMENTATION_PLAN.md §9.5): CSV + answers -> decision."""
+
+from datetime import timedelta
 
 import pytest
 from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv, totals_csv
 
 from experiment_copilot.analysis import analyze
 from experiment_copilot.data import check_quality, load_csv
+from experiment_copilot.models import QueryRecord
 
 YES = {f"U0{i}": "yes" for i in range(1, 5)}
 
@@ -197,3 +200,86 @@ def test_s14_u05_counts_like_the_other_questions(tmp_path, spec_data, answer, va
 def test_u05_is_only_asked_for_totals(tmp_path, spec_data):
     with pytest.raises(ValueError, match="unexpected answers"):
         run(tmp_path, spec_data, SCENARIO_B, YES | {"U05": "yes"})
+
+
+def run_fetched(tmp_path, spec, fetched_at, extra_rows=()):
+    """SCENARIO_B as a copy fetched from a database at fetched_at, every question "yes"."""
+    path = results_csv(tmp_path / "results-0a1b2c3d.csv", SCENARIO_B, extra_rows)
+    record = QueryRecord(
+        query="SELECT 1", query_sha256="0" * 64, fetched_at=fetched_at, database="db", rows=0
+    )
+    path.with_suffix(".fetch.json").write_text(record.model_dump_json(), encoding="utf-8")
+    loaded = load_csv(path)
+    return analyze(spec, loaded, check_quality(loaded, spec), YES, ANALYZED_AT)
+
+
+@pytest.mark.parametrize(
+    ("moment", "v03", "code"),
+    [
+        ("due", "pass", "LAUNCH_CANDIDATE"),
+        ("a second early", "fail", "HOLD"),
+        ("before confirmation", "fail", "HOLD"),
+    ],
+)
+def test_s19_results_fetched_before_the_recommended_duration_are_on_hold(
+    tmp_path, spec_data, moment, v03, code
+):
+    spec = designed_spec(spec_data)  # confirmed at ANALYZED_AT
+    due = spec.confirmed_at + timedelta(days=spec.plan.recommended_days)
+    fetched_at = {
+        "due": due,
+        "a second early": due - timedelta(seconds=1),
+        "before confirmation": spec.confirmed_at - timedelta(days=1),
+    }[moment]
+
+    result = run_fetched(tmp_path, spec, fetched_at)
+
+    assert status(result, "V03") == v03
+    assert result.decision.code == code
+    assert status(result, "U01") == "pass"  # the "yes" is kept as the user's statement
+
+
+def test_s19_an_early_fetch_says_why_and_what_to_do(tmp_path, spec_data):
+    spec = designed_spec(spec_data)
+
+    result = run_fetched(tmp_path, spec, ANALYZED_AT + timedelta(days=5))
+
+    v03 = next(c for c in result.validity.checks if c.code == "V03")
+    assert (v03.kind, v03.effect) == ("data", "incomplete")
+    assert "at least 21 days" in v03.message
+    assert "Confirmed 2026-11-20 09:00 UTC, fetched 2026-11-25 09:00 UTC" in v03.message
+    assert result.validity.status == "incomplete"
+    assert result.decision.reasons[0].endswith("since the design was confirmed (V03).")
+    assert "fetch the results again" in result.decision.next_actions[0]
+    assert result.decision.provisional.direction == "improvement"  # D-42, not a decision
+    assert result.decision.provisional.sample_progress >= 1
+
+
+def test_s19_only_a_fetched_copy_has_v03(tmp_path, spec_data):
+    result = run(tmp_path, spec_data, SCENARIO_B)
+
+    assert "V03" not in [c.code for c in result.validity.checks]
+    assert result.decision.code == "LAUNCH_CANDIDATE"
+
+
+def test_s19_v03_is_checked_even_when_the_data_checks_fail(tmp_path, spec_data):
+    spec = designed_spec(spec_data)
+
+    result = run_fetched(tmp_path, spec, ANALYZED_AT, extra_rows=["A000001,B,0,0"])
+
+    assert status(result, "Q06") == "fail"
+    assert (status(result, "V02"), status(result, "V03")) == ("skipped", "fail")
+    assert result.validity.status == "invalid"
+    assert any("(V03)" in reason for reason in result.decision.reasons)
+
+
+def test_s19_a_design_without_a_confirmation_time_is_not_checked(tmp_path, spec_data):
+    spec = designed_spec(spec_data).model_copy(update={"confirmed_at": None})
+
+    result = run_fetched(tmp_path, spec, ANALYZED_AT)
+
+    assert status(result, "V03") == "skipped"
+    assert "no confirmation time" in next(
+        c.message for c in result.validity.checks if c.code == "V03"
+    )
+    assert result.decision.code == "LAUNCH_CANDIDATE"

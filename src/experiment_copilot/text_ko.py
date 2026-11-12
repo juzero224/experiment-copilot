@@ -1269,4 +1269,89 @@ KO: dict[str, str] = {
         "기준 비율은 측정값이 아니라 가정값입니다. 실제 비율이 다르면 이 표본으로 감지할 수 있는 "
         "효과도 달라집니다. 분석할 때 대조군의 관측 비율과 비교하세요."
     ),
+    # Fetching from the user's database (D-61)
+    "Run a SQL file on the database in EXPCOPILOT_DB_URL and keep the rows as a CSV copy "
+    "in the experiment's data folder: the results of a confirmed design, or past data "
+    "for a draft.": (
+        "EXPCOPILOT_DB_URL의 데이터베이스에서 SQL 파일을 실행하고, 받은 행을 실험의 data 폴더에 "
+        "CSV 사본으로 남깁니다. 확정된 설계는 실험 결과를, 초안은 과거 데이터를 가져옵니다."
+    ),
+    "The design (spec.json).": "설계 (spec.json).",
+    "SQL file to run (default: queries/results.sql for a confirmed design, "
+    "queries/baseline.sql for a draft).": (
+        "실행할 SQL 파일 (기본값: 확정된 설계는 queries/results.sql, 초안은 queries/baseline.sql)."
+    ),
+    "Saved {rows} rows from {database} to {path}.": (
+        "{database}에서 {rows}행을 받아 {path}에 저장했습니다."
+    ),
+    "Next: expcopilot {step} {path} --spec {spec}": "다음: expcopilot {step} {path} --spec {spec}",
+    "Set {env} to your database's SQLAlchemy URL, for example "
+    "postgresql+psycopg://user:password@host/db.": (
+        "환경 변수 {env}에 데이터베이스의 SQLAlchemy URL을 설정하세요. 예: "
+        "postgresql+psycopg://user:password@host/db."
+    ),
+    "Fetching needs SQLAlchemy: install experiment-copilot[db] and your database's driver.": (
+        "가져오기에는 SQLAlchemy가 필요합니다. experiment-copilot[db]와 사용하는 데이터베이스의 "
+        "드라이버를 설치하세요."
+    ),
+    "{path} is empty: write the query first.": (
+        "{path} 파일이 비어 있습니다. 먼저 쿼리를 작성하세요."
+    ),
+    "Cannot connect with {url}: {error}": "{url} 연결에 실패했습니다: {error}",
+    "The query returned no rows to save; it must be a SELECT.": (
+        "쿼리가 저장할 행을 돌려주지 않았습니다. SELECT 쿼리여야 합니다."
+    ),
+    "The database refused the query: {error}": "데이터베이스가 쿼리를 거부했습니다: {error}",
+    "The design was confirmed {days} days ago and the recommended duration is "
+    "{recommended} days, so the experiment cannot have ended yet. Looking at results "
+    "before the planned end is peeking, and an analysis of this copy is put on hold "
+    "(V03).": (
+        "설계를 확정한 지 {days}일이 지났고 권장 기간은 {recommended}일이므로 실험이 아직 "
+        "끝났을 수 없습니다. 계획한 종료 전에 결과를 보면 peeking이 되고, 이 사본의 분석은 "
+        "판단 보류가 됩니다(V03)."
+    ),
+    "- Fetched {time} from {database} with a query (SHA-256 {sha256}), "
+    "kept beside the input as .fetch.json": (
+        "- {time}에 {database}에서 쿼리로 가져옴 (쿼리 SHA-256 {sha256}). 쿼리 기록은 입력 "
+        "파일 옆 .fetch.json에 있습니다"
+    ),
+    "From the database": "DB에서 가져오기",
+    "Query": "쿼리",
+    "Write the query in this file in the experiment's folder. It runs as written, so use a "
+    "read-only account, and name the columns as the design document lists them.": (
+        "실험 폴더의 이 파일에 쿼리를 작성하세요. 쿼리는 쓴 그대로 실행되니 읽기 전용 계정을 "
+        "쓰고, 열 이름은 설계서에 적힌 대로 맞추세요."
+    ),
+    "Database": "데이터베이스",
+    "Set EXPCOPILOT_DB_URL to your database's SQLAlchemy URL before starting the screen.": (
+        "화면을 시작하기 전에 EXPCOPILOT_DB_URL에 데이터베이스의 SQLAlchemy URL을 설정하세요."
+    ),
+    "Fetch from the database": "DB에서 가져오기",
+    "Fetching from the database...": "DB에서 가져오는 중...",
+    "To fetch it from your database with `expcopilot fetch`, write a query that returns "
+    "these columns in `queries/results.sql` beside spec.json, and run it once, after the "
+    "stopping rule is met.": (
+        "`expcopilot fetch`로 DB에서 가져오려면 이 열을 돌려주는 쿼리를 spec.json 옆 "
+        "`queries/results.sql`에 쓰고, 종료 기준을 채운 뒤 한 번 실행하세요."
+    ),
+    # Results fetched before the recommended duration (D-62)
+    "The results were fetched at least {days} days (the recommended duration) after the "
+    "design was confirmed.": "설계를 확정하고 권장 기간({days}일)이 지난 뒤에 결과를 가져왔다.",
+    "Not checked because the design has no confirmation time.": (
+        "설계에 확정 시각이 없어 검사하지 않았습니다."
+    ),
+    "Confirmed {confirmed}, fetched {fetched}: the experiment cannot have run that long.": (
+        "확정 {confirmed}, 가져온 시각 {fetched}: 실험이 그만큼 운영됐을 수 없습니다."
+    ),
+    "The results were fetched before the recommended duration had passed since "
+    "the design was confirmed (V03).": (
+        "설계를 확정하고 권장 기간이 지나기 전에 가져온 결과입니다 (V03)."
+    ),
+    "Keep the experiment running until the recommended duration has passed, then "
+    "fetch the results again and analyze them. Do not draw conclusions from results seen "
+    "earlier (peeking).": (
+        "권장 기간이 지날 때까지 실험을 계속한 뒤 결과를 다시 가져와 분석하세요. 그 전에 본 "
+        "결과로 결론을 내리지 마세요(peeking)."
+    ),
+    "(Only with results fetched by `expcopilot fetch`)": "(`expcopilot fetch`로 가져온 결과만)",
 }
