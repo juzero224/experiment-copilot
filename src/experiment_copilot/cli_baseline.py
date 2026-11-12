@@ -92,21 +92,13 @@ def baseline_command(
     table = Table()
     table.add_column(t("Input"))
     table.add_column(t("Value"), justify="right")
-    for name, value in summary.values.items():
-        table.add_row(t(LABELS[name]), shown(name, value))
+    for key, value in computed(summary):
+        table.add_row(label(key, t), shown(key, value))
     console.print(table)
-    console.print(
-        Text(
-            t(
-                "From {rows} units of {file}, for the primary metric `{metric}`.",
-                rows=report.count(summary.rows),
-                file=data_path.name,
-                metric=summary.metric.name,
-            )
-        )
-    )
+    for line in summary_lines(summary, data_path.name, t):
+        console.print(Text(line))
     if replaced:
-        names = ", ".join(t(LABELS[name]) for name in replaced)
+        names = ", ".join(label(key, t) for key in replaced)
         console.print(Text(t("Replaced the earlier values of: {names}.", names=names)))
     for issue in updated.validation:
         if issue.code == "D023":
@@ -122,8 +114,48 @@ def baseline_command(
     )
 
 
-def shown(name: str, value: float) -> str:
+def computed(summary) -> list[tuple[str, float]]:
+    """Every computed input: the primary's by name, then each guardrail's as
+    "metric.name" (D-63)."""
+    return [
+        *summary.values.items(),
+        *(
+            (f"{metric}.{name}", value)
+            for metric, values in summary.guardrails.items()
+            for name, value in values.items()
+        ),
+    ]
+
+
+def label(key: str, t) -> str:
+    """'Baseline rate', or '`had_error`: Baseline rate' for a guardrail's input."""
+    metric, _, name = key.rpartition(".")
+    return f"`{metric}`: {t(LABELS[name])}" if metric else t(LABELS[name])
+
+
+def summary_lines(summary, file: str, t) -> list[str]:
+    """What the values were computed from, and the guardrails left out and why."""
+    lines = [
+        t(
+            "From {rows} units of {file}, for the primary metric `{metric}`.",
+            rows=report.count(summary.rows),
+            file=file,
+            metric=summary.metric.name,
+        )
+    ]
+    if summary.guardrails:
+        names = ", ".join(f"`{name}`" for name in summary.guardrails)
+        lines.append(t("Also for the guardrails {names}.", names=names))
+    lines += [
+        t("Guardrail `{name}` was not computed: {reason}", name=name, reason=reason)
+        for name, reason in summary.skipped.items()
+    ]
+    return lines
+
+
+def shown(key: str, value: float) -> str:
     """A computed baseline as the terminal and the screen show it."""
+    name = key.rpartition(".")[2]
     if name == "baseline_rate":
         return report.rate(value)
     return f"{value:.2f}" if name == "baseline_skewness" else report.number(value)

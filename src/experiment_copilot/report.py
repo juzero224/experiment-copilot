@@ -6,10 +6,11 @@ design_report.py and report.md by analysis_report.py, each a pure function of it
 in the language of the request (D-41).
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from experiment_copilot import text
-from experiment_copilot.models import VOLUME_FIELDS, DesignInputs, ExperimentSpec
+from experiment_copilot.models import VOLUME_FIELDS, DesignInputs, ExperimentSpec, Sourced
 
 SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 
@@ -134,3 +135,13 @@ def timestamp(moment: datetime | None, lang: str = "en") -> str:
     if moment is None:
         return text.tr(lang, "not confirmed")
     return f"{moment.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+
+
+def input_row(label: str, value: Sourced | None, fmt: Callable, lang: str) -> str:
+    """A design input as a table row: label, value, and where it came from."""
+    if value is None:
+        return f"| {label} | - | {text.tr(lang, 'not given')} |"
+    source = text.tr(lang, str(value.source))
+    if value.evidence:
+        source += f': "{cell(value.evidence)}"'
+    return f"| {label} | {fmt(value.value)} | {source} |"

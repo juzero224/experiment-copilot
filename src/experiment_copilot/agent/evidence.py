@@ -6,7 +6,15 @@ import math
 import re
 import unicodedata
 
-RATE_FIELDS = {"baseline_rate", "mde", "alpha", "power", "treatment_share", "traffic_fraction"}
+RATE_FIELDS = {
+    "baseline_rate",
+    "mde",
+    "margin",  # a guardrail's acceptable worsening, read like the MDE (D-63)
+    "alpha",
+    "power",
+    "treatment_share",
+    "traffic_fraction",
+}
 
 # A number, then an optional unit: Korean multipliers or percent words, or an attached "k".
 NUMBER = re.compile(r"(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*(%p|%|퍼센트|프로|천|만)|(k)(?![a-z]))?")
@@ -35,7 +43,7 @@ def evidence_problem(
         if cut:
             return "The quote cuts a number in the user's words. Quote the whole number."
         return "The evidence is not a quote of the user's words. Ask the user and quote the reply."
-    if field == "mde_type":
+    if field in ("mde_type", "margin_type"):
         return None
     if not _states_number(quote, float(value), field in RATE_FIELDS):
         return "The quote does not state this number. Ask the user to state it in digits."

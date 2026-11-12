@@ -11,8 +11,8 @@ from typer.testing import CliRunner
 
 from experiment_copilot import cli
 from experiment_copilot.agent.client import MissingApiKeyError
-from experiment_copilot.analysis import DECISION_LABELS
 from experiment_copilot.cli import app
+from experiment_copilot.decision import DECISION_LABELS
 
 runner = CliRunner()
 # Typer and Rich may color output on CI, so text is compared with ANSI styles removed.

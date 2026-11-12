@@ -1,7 +1,8 @@
 """Design agent tools (docs/IMPLEMENTATION_PLAN.md §5.2): the tool list, execute(), and the
-tools that change the spec or end the conversation. Argument models and ToolOutcome are
-in agent/tool_types.py, the tools that compute a table in agent/compute_tools.py, and
-evidence checks in agent/evidence.py (§5.3).
+tools that change the spec or end the conversation. Argument models, ToolOutcome and the
+shared result are in agent/tool_types.py, record_inputs in agent/input_tools.py, the
+tools that compute a table in agent/compute_tools.py, and evidence checks in
+agent/evidence.py (§5.3).
 
 Tools are pure: each takes the current spec and returns a recomputed spec plus the
 result sent back to the LLM, and sometimes a table the user is shown as it is (D-45).
@@ -16,11 +17,10 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from experiment_copilot import design, validation
-from experiment_copilot.agent import compute_tools, tables
-from experiment_copilot.agent.evidence import evidence_problem, quotes, unsaid_reason
+from experiment_copilot import design, validation_guardrails
+from experiment_copilot.agent import compute_tools, input_tools
+from experiment_copilot.agent.evidence import quotes, unsaid_reason
 from experiment_copilot.agent.tool_types import (
-    InputItem,
     NoArgs,
     PauseArgs,
     RecordInputsArgs,
@@ -28,11 +28,11 @@ from experiment_copilot.agent.tool_types import (
     ToolArgs,
     ToolOutcome,
     UpdateExperimentArgs,
+    changed,
     error_result,
+    state,
 )
 from experiment_copilot.models import (
-    VOLUME_FIELDS,
-    DesignInputs,
     ExperimentContext,
     ExperimentSpec,
     Hypothesis,
@@ -91,49 +91,6 @@ def execute(
         "rejected": [*outcome.result["rejected"], {"field": "slug", "reason": reason}],
     }
     return ToolOutcome(outcome.spec, result)
-
-
-def _state(spec: ExperimentSpec) -> dict:
-    """What the LLM needs to know about the recomputed spec."""
-    inputs, plan = spec.inputs, spec.plan
-    primary = design.primary_metric(spec)
-    # A 0/1 primary has a target rate; a continuous or ratio one a target value (D-56).
-    target = "target_rate" if primary is None or primary.type == "binary" else "target_value"
-    return {
-        "missing_inputs": design.missing_inputs(inputs, primary),
-        "plan": None
-        if plan is None
-        else {
-            target: plan.p_treatment,
-            "n_control": plan.n_control,
-            "n_treatment": plan.n_treatment,
-            "n_total": plan.n_total,
-            "required_days": plan.required_days,
-            "recommended_days": plan.recommended_days,
-        },
-        "issues": [
-            {"code": i.code, "severity": i.severity, "message": i.message} for i in spec.validation
-        ],
-    }
-
-
-def _changed(
-    spec: ExperimentSpec,
-    updates: dict,
-    applied: list[str],
-    rejected: list[dict],
-    replaced: list[str] | None = None,
-) -> ToolOutcome:
-    new_spec = design.recompute(spec.model_copy(update=updates))
-    result = {"ok": not rejected, "applied": applied, "rejected": rejected}
-    if replaced:
-        result["replaced"] = replaced
-    result |= _state(new_spec)
-    # A new or changed plan is shown to the user as the code computed it (D-45).
-    shown = None
-    if new_spec.plan is not None and tables.plan_numbers(new_spec) != tables.plan_numbers(spec):
-        shown = tables.plan_table(new_spec)
-    return ToolOutcome(new_spec, result, shown=shown)
 
 
 def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, messages) -> ToolOutcome:
@@ -196,7 +153,7 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
         if value is not None and (name not in checked or numbers_said(name, checked[name])):
             updates[name] = value
             applied.append(name)
-    return _changed(spec, updates, applied, rejected)
+    return changed(spec, updates, applied, rejected)
 
 
 def _set_metrics(spec: ExperimentSpec, args: SetMetricsArgs, messages) -> ToolOutcome:
@@ -208,8 +165,25 @@ def _set_metrics(spec: ExperimentSpec, args: SetMetricsArgs, messages) -> ToolOu
     if reason is not None:
         problems.append(reason)
     if problems:
-        return _changed(spec, {}, [], [{"field": "metrics", "reason": " ".join(problems)}])
-    return _changed(spec, {"metrics": args.metrics}, ["metrics"], [])
+        return changed(spec, {}, [], [{"field": "metrics", "reason": " ".join(problems)}])
+    # D-63: a guardrail's inputs go with it when it is removed or changes type.
+    before = {m.name: m.type for m in spec.metrics}
+    after = validation_guardrails.analyzed_guardrails(
+        spec.model_copy(update={"metrics": args.metrics})
+    )
+    kept = {
+        name: entry
+        for name, entry in spec.inputs.guardrails.items()
+        if name in after and before.get(name) == after[name].type
+    }
+    cleared = [name for name in spec.inputs.guardrails if name not in kept]
+    updates = {"metrics": args.metrics}
+    if cleared:
+        updates["inputs"] = spec.inputs.model_copy(update={"guardrails": kept})
+    outcome = changed(spec, updates, ["metrics"], [])
+    if cleared:
+        outcome.result["cleared"] = [f"guardrail inputs of {name}" for name in cleared]
+    return outcome
 
 
 def _metric_problems(metric, messages) -> list[str]:
@@ -239,58 +213,14 @@ def _said(text: str, messages) -> bool:
     return any(quotes(message, text) for message in messages)
 
 
-def _record_inputs(spec: ExperimentSpec, args: RecordInputsArgs, messages) -> ToolOutcome:
-    values = spec.inputs.model_dump()
-    applied, rejected, replaced = [], [], []
-    for item in args.items:
-        value, problem = _typed_value(item)
-        if problem is None and item.assumed and item.field != "baseline_rate":
-            problem = "Only baseline_rate can be recorded as an assumption."
-        if problem is None:
-            problem = evidence_problem(item.field, value, item.evidence, messages)
-        if problem is None and item.field != "mde_type":
-            rule = validation.out_of_range(item.field, value)
-            if rule is not None:
-                problem = f"{value:g} is outside the allowed range {rule}."
-        if problem is not None:
-            rejected.append({"field": item.field, "value": item.value, "reason": problem})
-            continue
-        source = "assumed" if item.assumed else "user"  # D-49
-        values[item.field] = {"value": value, "source": source, "evidence": item.evidence}
-        applied.append(item.field)
-        if item.field in VOLUME_FIELDS:  # one period at a time (D-43)
-            for other in VOLUME_FIELDS:
-                if other != item.field and values[other] is not None:
-                    values[other] = None
-                    replaced.append(other)
-    inputs = DesignInputs.model_validate(values)
-    return _changed(spec, {"inputs": inputs}, applied, rejected, replaced)
-
-
-def _typed_value(item: InputItem) -> tuple[float | int | str | None, str | None]:
-    if item.field == "mde_type":
-        if item.value in ("relative", "absolute"):
-            return item.value, None
-        return None, "mde_type must be 'relative' or 'absolute'."
-    try:
-        value = float(item.value)
-    except ValueError:
-        return None, f"{item.field} must be a number."
-    if item.field in VOLUME_FIELDS:
-        if not value.is_integer():
-            return None, f"{item.field} must be a whole number."
-        return int(value), None
-    return value, None
-
-
 def _finalize_design(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
     spec = design.recompute(spec)
     if any(issue.severity == "error" for issue in spec.validation):
         return ToolOutcome(
-            spec, {"ok": False, "error": "Fix the errors before finalizing.", **_state(spec)}
+            spec, {"ok": False, "error": "Fix the errors before finalizing.", **state(spec)}
         )
     result = {"ok": True, "next": "The user is shown the design and asked to confirm it."}
-    return ToolOutcome(spec, {**result, **_state(spec)}, finalize=True)
+    return ToolOutcome(spec, {**result, **state(spec)}, finalize=True)
 
 
 def _pause_design(spec: ExperimentSpec, args: PauseArgs, messages) -> ToolOutcome:
@@ -333,9 +263,11 @@ _TOOLS = {
         "Set assumed=true on baseline_rate when the user chose the value as an assumption. "
         "A continuous or ratio primary needs baseline_mean and baseline_sd instead of "
         "baseline_rate. "
+        "For a guardrail, set metric to its name to record the largest worsening the user "
+        "accepts (margin, with margin_type relative or absolute) and its baseline. "
         "Record new eligible units in the period the user used (daily_eligible_users, "
         "weekly_eligible_users or monthly_eligible_users); recording one clears the others.",
-        _record_inputs,
+        input_tools.record_inputs,
     ),
     "mde_tradeoff": _Tool(
         NoArgs,

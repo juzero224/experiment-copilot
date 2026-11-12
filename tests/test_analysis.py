@@ -5,8 +5,9 @@ import itertools
 import pytest
 from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
 
-from experiment_copilot.analysis import DECISION_LABELS, NEXT_ACTIONS, analyze, decide
+from experiment_copilot.analysis import analyze
 from experiment_copilot.data import check_quality, load_csv
+from experiment_copilot.decision import DECISION_LABELS, NEXT_ACTIONS, decide
 from experiment_copilot.models import Check, GroupStats, MetricResult, Validity
 
 VALIDITY = {
@@ -17,7 +18,15 @@ VALIDITY = {
     "invalid": Check(code="V01", kind="data", status="fail", effect="invalid", message="srm"),
 }
 OUTCOMES = ("improvement", "degradation", "not_significant", "not_testable")
-GUARDRAILS = ("none", "no_degradation", "degradation", "not_testable")
+# D-63 adds a guardrail with an acceptable worsening: shown inside it, or not shown.
+GUARDRAILS = (
+    "none",
+    "no_degradation",
+    "degradation",
+    "not_testable",
+    "margin_shown",
+    "margin_unshown",
+)
 
 
 def metric(role, outcome, worst=None, ci=(-0.002, 0.004)):
@@ -42,7 +51,12 @@ def metric(role, outcome, worst=None, ci=(-0.002, 0.004)):
 
 def metrics_for(primary, guardrail):
     results = [metric("primary", primary)]
-    if guardrail != "none":
+    if guardrail.startswith("margin"):
+        shown = guardrail == "margin_shown"
+        result = metric("guardrail", "not_significant", worst=0.002)
+        update = {"margin": 0.005, "margin_type": "absolute", "non_inferior": shown}
+        results.append(result.model_copy(update=update))
+    elif guardrail != "none":
         outcome = "not_significant" if guardrail == "no_degradation" else guardrail
         worst = 0.002 if guardrail == "no_degradation" else None
         results.append(metric("guardrail", outcome, worst=worst))
@@ -55,6 +69,8 @@ def expected_code(validity, primary, guardrail):
         return "HOLD"
     if primary == "degradation" or guardrail == "degradation":
         return "DO_NOT_LAUNCH"
+    if primary == "improvement" and guardrail == "margin_unshown":
+        return "HOLD"  # rule 3 (D-63)
     return "LAUNCH_CANDIDATE" if primary == "improvement" else "NO_CLEAR_BENEFIT"
 
 
@@ -71,7 +87,7 @@ def test_every_combination_follows_the_decision_table(spec_data, validity, prima
     assert decision.reasons and decision.next_actions
     if decision.code == "LAUNCH_CANDIDATE":
         assert validity == "valid" and primary == "improvement"
-        assert guardrail != "degradation"
+        assert guardrail not in ("degradation", "margin_unshown")
         assert decision.before_launch
     else:
         assert decision.before_launch == []
@@ -84,8 +100,36 @@ def test_every_combination_follows_the_decision_table(spec_data, validity, prima
         assert decision.provisional is None
 
 
-def test_the_combination_table_has_48_rows():
-    assert len(list(itertools.product(VALIDITY, OUTCOMES, GUARDRAILS))) == 48
+def test_the_combination_table_has_72_rows():
+    assert len(list(itertools.product(VALIDITY, OUTCOMES, GUARDRAILS))) == 72
+
+
+def test_a_guardrail_not_shown_inside_its_margin_holds_an_improvement(spec_data):
+    spec = designed_spec(spec_data)
+    valid = Validity(status="valid", checks=[VALIDITY["valid"]])
+
+    decision = decide(spec, valid, metrics_for("improvement", "margin_unshown"))
+
+    assert decision.code == "HOLD"
+    assert decision.reasons == [
+        "The primary metric improved significantly.",
+        "Guardrail `guardrail_metric` was not shown to stay within its acceptable worsening "
+        "(non-inferiority).",
+    ]
+    assert decision.next_actions == [NEXT_ACTIONS["not_non_inferior"]]
+    assert decision.provisional.direction == "improvement"
+
+
+def test_a_guardrail_shown_inside_its_margin_leaves_no_worst_case_to_review(spec_data):
+    spec = designed_spec(spec_data)
+    valid = Validity(status="valid", checks=[VALIDITY["valid"]])
+
+    decision = decide(spec, valid, metrics_for("improvement", "margin_shown"))
+
+    assert decision.code == "LAUNCH_CANDIDATE"
+    assert any("non-inferiority shown): `guardrail_metric`" in r for r in decision.reasons)
+    assert not any("No guardrail got significantly worse" in r for r in decision.reasons)
+    assert not any("guardrail_metric" in item for item in decision.before_launch)
 
 
 def test_before_launch_lists_untestable_and_unanalyzed_guardrails(spec_data):

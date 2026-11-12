@@ -14,8 +14,8 @@ from fakes import FakeLLMClient, call, calls, text, unsourced
 from typer.testing import CliRunner
 
 from experiment_copilot import cli
-from experiment_copilot.analysis import DECISION_LABELS
 from experiment_copilot.cli import app
+from experiment_copilot.decision import DECISION_LABELS
 from experiment_copilot.text import tr
 
 runner = CliRunner()
@@ -104,7 +104,8 @@ def test_signup_scenario_from_conversation_to_report(tmp_path, monkeypatch, spec
 
     validated, validate_out = invoke("validate", spec_path)
     assert validated.exit_code == 0, validate_out
-    assert "검증: 문제 없음." in validate_out
+    # The fixture's guardrail has no acceptable worsening (D-63).
+    assert re.findall(r"\bD\d{3}\b", validate_out) == ["D028"]
 
     data = results_csv(tmp_path / "results.csv", SCENARIO_B)
     analyzed, analyze_out = invoke("analyze", data, "--spec", spec_path, input="y\ny\ny\ny\n")

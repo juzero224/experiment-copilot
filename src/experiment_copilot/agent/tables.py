@@ -70,7 +70,20 @@ def plan_table(spec: ExperimentSpec) -> Shown:
         ),
     )
     title = t("Computed by code: sample size and duration")
-    return Shown(title, (t("Item"), t("Value")), rows)
+    notes = []
+    if plan.needs:  # D-63: a guardrail's non-inferiority test is sized too
+        notes.append(t("The plan uses the largest sample any test needs:"))
+        for need in plan.needs:
+            label = (
+                t("Primary `{name}`", name=need.metric)
+                if need.role == "primary"
+                else t("Guardrail `{name}` (non-inferiority)", name=need.metric)
+            )
+            notes.append(
+                f"{label}: {report.amount(need.n_control, unit, lang)} / "
+                f"{report.amount(need.n_treatment, unit, lang)}"
+            )
+    return Shown(title, (t("Item"), t("Value")), rows, tuple(notes))
 
 
 def tradeoff_table(spec: ExperimentSpec, options: list[MdeOption]) -> Shown:

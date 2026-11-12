@@ -19,9 +19,9 @@ from typer.testing import CliRunner
 
 from experiment_copilot import cli, cli_analyze, cli_ui_analysis, config, storage
 from experiment_copilot.agent.client import MissingApiKeyError
-from experiment_copilot.analysis import DECISION_LABELS
 from experiment_copilot.cli import app
 from experiment_copilot.cli_ui import LocalServer
+from experiment_copilot.decision import DECISION_LABELS
 
 NAME = "20261111-signup-button"
 

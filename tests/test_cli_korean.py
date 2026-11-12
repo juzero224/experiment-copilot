@@ -52,7 +52,8 @@ def test_validate_shows_a_korean_design_in_korean(korean_spec):
     assert "배정 단위: 사용자" in out
     assert "14,749명" in out and "21일" in out
     assert "종료 기준: 두 그룹이 계획 표본" in out
-    assert "검증: 문제 없음." in out
+    # The fixture's guardrail has no acceptable worsening (D-63).
+    assert re.findall(r"\bD\d{3}\b", out) == ["D028"]
     assert "설계 입력값" in out and "사용자 (전환율은 10% 정도)" in out
     assert "확정했습니다." in out
     design_md = (korean_spec.parent / "design.md").read_text(encoding="utf-8")

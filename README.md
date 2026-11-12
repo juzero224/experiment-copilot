@@ -136,6 +136,16 @@ Korean) and the design it produced.
   each metric are recorded, and `design.md` has a "Results data to collect" section:
   the records to set up before the experiment starts, the CSV columns and its first
   line, and the totals alternative.
+- **How much worse may a guardrail get? (v0.5)** For each guardrail the agent asks the
+  largest worsening you could accept, in percentage points or the metric's units
+  ("errors must not rise more than 0.5 pp") or in % ("revenue must not fall more than
+  3%"), and its current level. With a limit, the analysis checks that the guardrail
+  stayed inside it (non-inferiority), and a launch candidate needs every such guardrail
+  inside. With its current level too, the code sizes the experiment for that check: the
+  plan is the largest sample the primary metric or any guardrail needs, and `design.md`
+  lists each. The limit is set before the experiment, never after seeing results.
+  `expcopilot baseline` computes a guardrail's current level from past data when its
+  column is in the file.
 
 - Type `/show` to see the design so far, or `/quit` to stop; the draft is already saved.
 - Files go to `experiments/<date>-<name>/` after every change. The conversation is kept
@@ -334,25 +344,35 @@ Everything except the design conversation works offline:
 - **Decision guidance:** on hold if the experiment is not fully valid (a failed check, a
   planned sample not reached, or a question answered no or don't know) or the primary
   metric could not be tested; launch not recommended if the primary or any guardrail got
-  significantly worse; candidate for launch review if the primary improved
+  significantly worse; on hold if the primary improved but a guardrail with a limit was
+  not shown to stay inside it; candidate for launch review if the primary improved
   significantly; otherwise no evidence of improvement.
 - **Guardrails** are not corrected for multiple comparisons; each one shows the worst
   change its interval allows, because "not significant" is not "safe". Secondary
   metrics are exploratory and never affect the decision.
+- **Guardrail limits (v0.5, non-inferiority):** a guardrail is inside its limit when the
+  harmful end of the same two-sided (1 − α) interval stays inside it, the same as a
+  one-sided test at α/2; a relative limit is compared with the relative interval. Its
+  sample: n_c = (z₁₋α/₂ + z₁₋β)² · v · (1 + 1/k) / m², with v = σ² and m = the limit
+  (absolute), or v = (σ/μ)² and m = −ln(1 − limit) or ln(1 + limit) (relative), assuming
+  the change leaves the guardrail as it is. A small but significant worsening inside the
+  limit is still "launch not recommended".
 - **How it is tested:** reference values, cross-checks against statsmodels, and
   20,000-run simulations of the type I error rate, power and interval coverage.
 
 ## Limitations
 
 - Two groups, one randomized unit (users, or for example customer accounts) analyzed as
-  randomized with one row per unit, a fixed sample analyzed once, two-sided tests only.
+  randomized with one row per unit, a fixed sample analyzed once, two-sided tests only
+  (a guardrail's limit uses the harmful end of the same two-sided interval).
 - Metrics (v0.3): 0/1 per unit, a number per unit (its mean, Welch t-test, such as
   revenue per user), or a numerator and a denominator per unit (their ratio of sums with
   the delta method, such as clicks per session), each as primary, guardrail or
   secondary. Means and ratios are not tested when the groups are too small for how
   skewed the values are (at least 25 x skewness squared units per group, and 30).
-- Not supported: medians and other quantiles, A/B/n tests, sequential, Bayesian or CUPED analysis, one-sided and
-  non-inferiority tests, multiple-comparison correction, segment analysis, session
+- Not supported: medians and other quantiles, A/B/n tests, sequential, Bayesian or CUPED analysis, one-sided
+  tests and non-inferiority for primary or secondary metrics (guardrails have it, v0.5),
+  multiple-comparison correction, segment analysis, session
   randomization, randomizing one unit but analyzing another (for example accounts
   assigned, users analyzed), and analysis without a prior design.
 - Not checked, and listed as such in every report: whether assignment was truly random,

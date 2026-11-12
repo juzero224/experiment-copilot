@@ -2,7 +2,8 @@
 
 The argument models are the source of the JSON Schemas sent to the LLM, and the
 arguments it sends are validated with the same models. ToolOutcome is what every tool
-returns. Split from tools.py when it passed 400 lines (§2.3).
+returns; `changed` builds it, with `state`, for the tools that change
+the spec. Split from tools.py when it passed 400 lines (§2.3).
 """
 
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from experiment_copilot import design
 from experiment_copilot.agent import tables
 from experiment_copilot.models import ExperimentSpec, Metric, Variant
 
@@ -26,6 +28,8 @@ InputField = Literal[
     "weekly_eligible_users",
     "monthly_eligible_users",
     "traffic_fraction",
+    "margin",
+    "margin_type",
 ]
 
 
@@ -90,7 +94,7 @@ class InputItem(ToolArgs):
     field: InputField
     value: float | str = Field(
         description="A number (rates as fractions: 0.1 for 10%), or 'relative'/'absolute' "
-        "for mde_type."
+        "for mde_type and margin_type."
     )
     evidence: str = Field(
         description="The user's exact words that state this value, copied from their message."
@@ -99,6 +103,13 @@ class InputItem(ToolArgs):
         False,
         description="Only for baseline_rate: true when the user said the value is their "
         "assumption or guess, not a known rate.",
+    )
+    metric: str | None = Field(
+        None,
+        description="Only for a guardrail's inputs: the guardrail metric's name. With it, "
+        "field is margin (the largest worsening the user accepts, a positive number), "
+        "margin_type ('relative' or 'absolute'), or that guardrail's baseline_rate, "
+        "baseline_mean or baseline_sd.",
     )
 
 
@@ -128,3 +139,46 @@ class ToolOutcome:
 
 def error_result(message: str) -> dict:
     return {"ok": False, "error": message}
+
+
+def state(spec: ExperimentSpec) -> dict:
+    """What the LLM needs to know about the recomputed spec."""
+    inputs, plan = spec.inputs, spec.plan
+    primary = design.primary_metric(spec)
+    # A 0/1 primary has a target rate; a continuous or ratio one a target value (D-56).
+    target = "target_rate" if primary is None or primary.type == "binary" else "target_value"
+    return {
+        "missing_inputs": design.missing_inputs(inputs, primary),
+        "plan": None
+        if plan is None
+        else {
+            target: plan.p_treatment,
+            "n_control": plan.n_control,
+            "n_treatment": plan.n_treatment,
+            "n_total": plan.n_total,
+            "required_days": plan.required_days,
+            "recommended_days": plan.recommended_days,
+        },
+        "issues": [
+            {"code": i.code, "severity": i.severity, "message": i.message} for i in spec.validation
+        ],
+    }
+
+
+def changed(
+    spec: ExperimentSpec,
+    updates: dict,
+    applied: list[str],
+    rejected: list[dict],
+    replaced: list[str] | None = None,
+) -> ToolOutcome:
+    new_spec = design.recompute(spec.model_copy(update=updates))
+    result = {"ok": not rejected, "applied": applied, "rejected": rejected}
+    if replaced:
+        result["replaced"] = replaced
+    result |= state(new_spec)
+    # A new or changed plan is shown to the user as the code computed it (D-45).
+    shown = None
+    if new_spec.plan is not None and tables.plan_numbers(new_spec) != tables.plan_numbers(spec):
+        shown = tables.plan_table(new_spec)
+    return ToolOutcome(new_spec, result, shown=shown)

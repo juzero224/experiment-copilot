@@ -41,7 +41,13 @@ at least one guardrail that must not get worse: a harm the change could cause th
 primary metric would not show, such as errors, complaints or cancellations; never the \
 opposite of the primary metric. Most guardrails are 0/1 per unit as well (did the unit \
 hit an error, did it ask to cancel): make them binary and ask where that is recorded and \
-whether it can be exported. A number per unit such as revenue or time is "continuous" \
+whether it can be exported. For each guardrail, ask the largest worsening the user could \
+accept (absolute, in percentage points or the metric's units, or relative, in %) and its \
+current level (a rate, or a mean and a standard deviation, which `expcopilot baseline` can \
+compute from past data), and record them with record_inputs with metric set to the \
+guardrail's name. If the user cannot set a limit, do not press; explain that without one a \
+guardrail that is not significantly worse cannot be called safe, and without its current \
+level the plan is not sized for it. A number per unit such as revenue or time is "continuous" \
 (its mean is compared), and something counted over another count per unit such as clicks \
 per session is "ratio" (its numerator column and denominator_column). These can be the \
 primary metric too. Use "unsupported" only for what none of these fits, with a note \

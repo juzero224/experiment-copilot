@@ -103,7 +103,8 @@
       "value": 1.0,
       "source": "default",
       "evidence": null
-    }
+    },
+    "guardrails": {}
   },
   "baseline_data": null,
   "plan": {
@@ -124,9 +125,17 @@
       "Fixed sample: analyze once, after both groups reach the planned size.",
       "Daily eligible users means new unique users per day; returning users make the real duration longer."
     ],
-    "computed_with": "experiment-copilot 0.1.0"
+    "computed_with": "experiment-copilot 0.1.0",
+    "needs": []
   },
-  "validation": [],
+  "validation": [
+    {
+      "code": "D028",
+      "severity": "info",
+      "message": "No acceptable worsening for: `had_error`. A result that is not significant will not mean these are safe, and they do not count toward launch. Set the largest worsening you could accept to have it checked.",
+      "field": "inputs.guardrails"
+    }
+  ],
   "risks": [
     "Returning visitors could see both buttons; assignment is stored per visitor",
     "A release during the test could change the page; no other signup changes ship"

@@ -51,3 +51,8 @@ def test_stats_uses_only_models_and_config_from_the_project():
 def test_stats_means_uses_only_models_config_and_stats():
     """Continuous and ratio statistics (D-56) stay as pure as stats.py."""
     assert project_modules(PACKAGE / "stats_means.py") <= {"config", "models", "stats"}
+
+
+def test_stats_noninferiority_uses_only_models_config_and_stats():
+    """Guardrail non-inferiority (D-63) stays as pure as stats.py."""
+    assert project_modules(PACKAGE / "stats_noninferiority.py") <= {"config", "models", "stats"}

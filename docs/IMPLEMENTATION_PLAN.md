@@ -1,6 +1,6 @@
 # Experiment Copilot — 구현 계획
 
-> **문서 성격: 구현 계획 (살아 있는 문서)** · 대상 버전: v0.1 MVP · 최종 갱신: 2026-11-11
+> **문서 성격: 구현 계획 (살아 있는 문서)** · 대상 버전: v0.1 MVP · 최종 갱신: 2026-11-12
 > 관련 문서: [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) (기준 문서: 목표·범위·원칙) · [CLAUDE.md](../CLAUDE.md) (작업 규칙과 문서 지도)
 >
 > 구현 방법(공식, 기본값, 임계값, 판단 규칙, 명령 인터페이스, 일정)의 기준이다. 구현하면서 계속 고친다.
@@ -68,7 +68,7 @@
 | D-04 | α·검정력 기본값이 "임의 생성"에 해당하는가 | α=0.05, 검정력=0.80, 배정 50:50, 트래픽 포함 비율 100%는 **시스템 기본값**이다. `source=default`로 표기해 사용자에게 보여 준다. LLM은 사용자 발화 인용 없이 바꿀 수 없다 | 업계 관례값을 투명하게 사용 |
 | D-05 | MDE가 상대값인지 절대값인지 모호 | `mde_type`(`relative`/`absolute`)은 필수이며 기본값이 없다. 출력할 때는 항상 두 표현을 함께 보여 준다 | 가장 흔한 입력 오류 |
 | D-06 | 검정 방법이 정해지지 않음 | 양측 **2-비율 z-검정(비합동 분산, unpooled)** + 같은 표준오차를 쓰는 **Wald 신뢰구간**. 표본 크기 공식도 같은 분산 가정을 쓴다 | 설계·검정·신뢰구간이 일관된다. "p<α인데 CI가 0을 포함" 같은 모순이 생기지 않아 초보자가 덜 혼란스럽다. 대표본에서 합동 분산 방식과 차이는 무시할 만하다(예: 14,749 vs 14,751) |
-| D-07 | "양측 검정을 기본값"이 단측 검정 허용을 뜻하는가 | v0.1은 양측만 지원한다 | 결과를 본 뒤 단측으로 바꾸는 오남용 방지, 범위 축소 |
+| D-07 | [일부 대체됨 → D-63] "양측 검정을 기본값"이 단측 검정 허용을 뜻하는가 | v0.1은 양측만 지원한다 | 결과를 본 뒤 단측으로 바꾸는 오남용 방지, 범위 축소 |
 | D-08 | [Guardrail 처리 대체됨 → D-22] 지표가 여러 개일 때 표본 크기와 의사결정 | 표본 크기는 Primary 기준으로만 계산한다. 의사결정도 Primary로만 한다. Secondary는 "탐색적(다중 비교 보정 없음)"으로 표기하고, Guardrail은 바람직하지 않은 방향으로 유의하게 변하면 플래그를 단다 | 다중 비교 문제를 단순한 규칙으로 통제 |
 | D-09 | Secondary/Guardrail로 연속형 지표를 추천할 수 있음 | 설계서에 기록은 하되 `type=unsupported`(v0.1 분석 미지원, 수동 확인 필요)로 표시한다. Primary는 반드시 `binary` | 추천 범위와 분석 범위의 불일치 해소 |
 | D-10 | CSV 형식이 정해지지 않음 | 정본은 **사용자 단위 행**(`user_id, variant, <지표 컬럼…>`). 보조로 **그룹별 집계형**(`variant, users, <지표 컬럼…>`)을 지원한다(Should). 컬럼 매핑은 CLI 옵션과 spec으로 하며 LLM을 쓰지 않는다 | 품질 검증은 사용자 단위 데이터에서만 가능. 집계 수치만 가진 마케터도 지원 |
@@ -124,6 +124,7 @@
 | D-60 | 큰 CSV의 메모리와 시간 | 판단과 결과는 그대로 두고 읽기·검사만 바꾼다. (1) 파일을 통째로 바이트로 읽고 다시 문자열로 디코딩하지 않는다. pandas가 파일에서 인코딩대로 직접 읽고(`utf-8-sig` 실패 시 `cp949` 재시도는 그대로), SHA-256은 `hashlib.file_digest`로 파일을 흘려 읽으며 계산한다. (2) 설계에 필요한 열만 읽는다(`data.needed_columns`: ID·변형·`users`, 지표 열, 집계형 연속형 열. 형식 판별은 머리줄 전체로 한다). (3) 같은 그룹 안의 중복(Q05)과 교차 배정(Q06)은 ID 열 한 번의 중복 표시로 후보를 고른 뒤 그 안에서만 나눈다. 그룹별 ID 집합을 만들지 않는다. (4) 0/1 값 검사와 전환 세기는 열의 고유값으로 한다. 새 의존성은 없다 | 사용자 결정 (2026-11-12, "큰 CSV 메모리 줄이기 진행"). 2026-11-12 측정(300만 행 51MB, pandas 3.1, pyarrow 없음): 읽기 최대 0.60GB, 검사 0.65GB·12초, 분석 0.50GB. 원본 바이트·디코딩 사본과 ID 집합이 최대치를 키웠다 |
 | D-61 | DB에서 데이터 가져오기 (v0.4, 기준 문서 1.5) | 새 명령 `expcopilot fetch --spec SPEC [--sql FILE]`이 SQLAlchemy로 환경 변수 `EXPCOPILOT_DB_URL`의 DB에 접속해 SQL 파일을 한 번 실행하고, 행을 `FETCH_CHUNK_ROWS`씩 받아 `<실험>/data/<SQL 이름>-<SHA-256 앞 8자>.csv`로 쓴다. 같은 이름의 `.fetch.json`에 쿼리 원문, 쿼리 SHA-256, 실행 시각, 비밀번호를 가린 연결 정보, 행 수를 남긴다. SQL 기본 위치는 확정된 설계면 `queries/results.sql`(실험 결과), 초안이면 `queries/baseline.sql`(과거 데이터)이고, 가져온 뒤는 `analyze`·`baseline`과 같다(리포트의 재현 정보에 쿼리 기록). 확정된 설계를 "확정 시각 + 권장 기간"보다 먼저 가져오면 peeking 경고를 낸다(그 사본의 분석은 V03으로 보류, D-62). 연결은 커밋하지 않고 닫는다(쓰기 쿼리는 되돌리지만 DB에 따라 바로 반영될 수 있어 읽기 전용 계정을 권한다). 값은 그대로 글자로 쓰고 NULL은 빈칸이다(Q02가 알린다). 화면은 실험 폴더의 SQL 파일만 보여 주고 실행한다. SQLAlchemy는 선택 의존성(`[db]`)이고 드라이버는 사용자가 설치한다 | 사용자 결정 (2026-11-12): 기준 문서 변경 승인, SQLAlchemy 연결 URL, CLI와 화면 모두, 실험 결과와 과거 데이터 모두. 오픈소스로 여러 DB를 지원하려면 DB마다 연결을 만드는 대신 SQLAlchemy 방언에 맡긴다. `text()`는 `:이름`을 바인드 변수로 읽어 `::date` 같은 SQL을 깨뜨리므로 `exec_driver_sql`로 원문을 보낸다 |
 | D-62 | 권장 기간 전에 가져온 결과는 판단 보류 | DB에서 가져온 사본(`.fetch.json`이 있는 입력)이면 데이터로 확인하는 항목 V03을 더한다: 가져온 시각 ≥ 설계 확정 시각 + 권장 기간(spec의 `recommended_days`, 없으면 U01처럼 `MIN_DURATION_DAYS`). 실패하면 미완료라 사용자 답과 상관없이 `HOLD`이고, 근거와 다음 행동(권장 기간이 지난 뒤 다시 가져와 분석, peeking)을 넣는다. 데이터 품질 검사가 실패해도 V03은 데이터를 읽지 않으므로 검사한다. 확정 시각이 없는 spec은 `skipped`다. 직접 올린 CSV에는 가져온 시각이 없어 V03이 없고 U01(사용자 진술)만 남는다. `fetch`의 peeking 경고는 같은 기준을 쓰고, 분석이 V03으로 보류된다고 알린다 | 사용자 결정 (2026-11-12, "권장안대로"). 실험은 확정한 뒤에 시작하므로, 확정 5일 뒤에 가져온 데이터는 5일보다 길게 운영됐을 수 없다. 이 기록과 U01 "예"가 어긋나면 데이터로 확인한 사실을 따른다(CLAUDE.md 규칙 5·6). 실패는 무효가 아니라 미완료다: 실험이 아직 진행 중일 수 있어 기간을 채운 뒤 다시 가져오면 된다(V02와 같다). 실험을 먼저 돌리고 설계를 나중에 확정했다면 잘못 보류되지만, 설계를 데이터보다 먼저 확정하는 것이 이 도구의 전제다 |
+| D-63 | Guardrail 비열등성 (v0.5, 기준 문서 1.6) | Guardrail마다 허용 한도(받아들일 수 있는 최대 악화 폭, 양수)와 그 종류(`absolute`: 이항은 비율의 차이, 연속형·비율은 지표 단위 / `relative`: 대조군 대비 비)를 `DesignInputs.guardrails[지표 이름]`에 출처·근거와 함께 기록한다. 분석은 지금의 양측 (1−α) 신뢰구간(절대 한도는 차이의, 상대 한도는 상대 변화의 신뢰구간)의 악화 쪽 끝이 한도 안이면(경계는 미포함) 비열등이다(§6.5.4). 단측 α/2 검정과 같고 새 유의수준이나 p-value를 두지 않는다. 판단표 규칙 3: Primary가 `improvement`여도 허용 한도를 정한 Guardrail 중 비열등을 확인하지 못한 것(검정 불가 포함)이 있으면 `HOLD`다(§6.7.3). 유의한 악화는 한도 안이어도 지금처럼 `DO_NOT_LAUNCH`다(기준 문서 §9 단정 금지). Guardrail의 기준값(이항: 전환율, 연속형·비율: 평균·표준편차)이 있으면 비열등 검정에 필요한 표본(§6.2.2)을 계산하고, 계획 표본은 Primary와 각 Guardrail 중 가장 큰 값이다(`SampleSizePlan.needs`). 기준값은 사용자 발화(evidence 검증, `record_inputs`의 `metric`)나 과거 데이터(`baseline` 명령이 파일에 열이 있는 Guardrail에서 계산)에서만 온다. 허용 한도가 없는 Guardrail은 지금과 같다(D028 참고) | 사용자 결정 (2026-11-12): 기준 문서 변경 승인, "출시 조건으로"(판단 보류), "계획 표본에 반영", "절대·상대 중 선택". Guardrail이 유의하지 않아도 안전하다고 말할 수 없는 한계(§6.7.4)를 미리 정한 한도로 넘는다. 양측 신뢰구간의 끝과 비교하면 리포트의 최대 악화 폭과 같은 수로 판정해 따라가기 쉽고, 결과를 본 뒤 단측으로 바꾸는 오남용(D-07)은 한도를 확정 전에만 정하게 해 막는다. 표본에 반영하지 않으면 Guardrail의 검정력이 낮아 판단 보류가 잦다. 한도 안의 유의한 악화를 출시 비권장으로 두는 것은 보수적이며, 바꾸려면 기준 문서 §9를 바꿔야 한다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -245,15 +246,19 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── models.py
 │   ├── stats.py
 │   ├── stats_means.py        # 연속형·비율 지표의 검정·표본 크기 (D-56, stats.py가 410줄이라 따로 둠)
+│   ├── stats_noninferiority.py # Guardrail 비열등 판정과 표본 크기 (D-63, stats.py가 420줄이라 따로 둠)
 │   ├── design.py
 │   ├── validation.py         # 설계 검증 규칙 D001~D021 (2026-11-10 design.py에서 나눔)
+│   ├── validation_guardrails.py # Guardrail 입력 검증 D025~D030 (D-63, validation.py가 465줄이라 따로 둠)
 │   ├── data.py
 │   ├── data_totals.py        # 집계형 CSV의 검사와 그룹 값 (D-53, D-58, data.py가 400줄을 넘을 때 나눔)
 │   ├── analysis.py
+│   ├── decision.py           # 의사결정 가이드와 기본 다음 행동 (D-63에서 analysis.py가 400줄을 넘어 나눔)
 │   ├── checks.py             # 확인 항목·질문 문구와 Check (2026-11-10 analysis.py에서 나눔)
 │   ├── report.py
 │   ├── design_report.py      # design.md (결과 데이터 준비 섹션을 더하며 report.py에서 나눔, D-55)
 │   ├── design_data.py        # design.md의 결과 데이터 준비 섹션 (연속형·비율 열을 더하며 나눔, D-56)
+│   ├── design_guardrails.py  # design.md의 Guardrail 허용 한도·기준값 행과 검정별 필요 표본 표 (D-63, design_report.py가 400줄을 넘어 나눔)
 │   ├── past_data.py          # 과거 데이터의 기준값 계산과 기록 (D-57)
 │   ├── fetch.py              # SQL 파일 실행, CSV 사본과 쿼리 기록 (D-61)
 │   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
@@ -268,6 +273,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │       ├── prompts.py
 │       ├── tools.py
 │       ├── tool_types.py     # 도구 인자 모델과 ToolOutcome (2026-11-10 tools.py에서 나눔)
+│       ├── input_tools.py    # record_inputs 도구 (D-63에서 tools.py가 400줄을 넘어 나눔)
 │       ├── compute_tools.py  # 표를 계산하는 도구 mde_tradeoff·feasibility (2026-11-10 tools.py에서 나눔)
 │       ├── evidence.py       # evidence 검증 (P4에서 tools.py가 400줄을 넘어 나눔)
 │       ├── tables.py         # 사용자에게 바로 보여 줄 코드 계산 표 (D-45)
@@ -299,15 +305,19 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
 | `stats_means.py` | 연속형·비율 지표의 순수 통계 함수(D-56): 단위별 값·분자분모에서 그룹 통계(평균·표준편차·왜도, 선형화), Welch 검정, delta method 검정, 로그 척도 상대 신뢰구간, 근사 조건, 표본 크기, 최소 감지 효과, MDE 표, 실현 가능성. `stats.py`의 `outcome`·`worst_case_degradation`·`duration`·`feasibility_horizons`를 같이 쓴다 | I/O, spec 접근, LLM |
+| `stats_noninferiority.py` | Guardrail 비열등의 순수 통계 함수(D-63): 신뢰구간의 악화 쪽 끝과 허용 한도 비교(`non_inferior`, §6.5.4), 비열등 검정의 그룹별 필요 표본(`noninferiority_sample_size`, §6.2.2). `stats.py`가 420줄이라 따로 둔다 | I/O, spec 접근, LLM |
 | `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙을 입력에서 계산한 계획과 함께 실행), `primary_metric(spec)`, `missing_inputs(inputs)` | LLM 호출, 파일 저장 |
 | `validation.py` | §7 설계 검증 규칙을 묶음별 함수로(변형, 지표, 입력, 계획, 맥락), `out_of_range(field, value)`(입력 허용 범위, 도구와 공유). `design.py`가 455줄이 되어 2026-11-10에 나눴다(§2.3 규칙 5) | 계획 계산, LLM 호출 |
+| `validation_guardrails.py` | Guardrail 입력 검증 D025~D030(D-63)과 계획 표본에 넣을 수 있는 Guardrail 고르기. `validation.py`가 465줄이라 따로 둔다 | 계획 계산, LLM 호출 |
 | `data.py` | CSV 로딩(인코딩, 형식 판별, 컬럼 매핑), 품질 검사(§8), 그룹별 집계, 지표 유형별 그룹 값(`metric_groups`, D-56) | 통계 검정 |
 | `data_totals.py` | 집계형 CSV의 품질 검사(Q01·Q03·Q04·Q07, 연속형 `_mean`·`_sd`·`_skew`, 비율 거부)와 그룹 값. 연속형 집계형(D-58)을 더하며 `data.py`에서 나눴다 | 통계 검정 |
-| `analysis.py` | 통계 결과 → 실험 타당성 → 의사결정 가이드(§6.7), 판단 표시 문구·기본 다음 행동 문구의 정본, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
+| `analysis.py` | 통계 결과(허용 한도가 있는 Guardrail의 비열등 판정 포함, D-63) → 실험 타당성 → `decision.decide`, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
+| `decision.py` | 의사결정 가이드(§6.7.3 `decide`), 판단 표시 문구(`DECISION_LABELS`)·기본 다음 행동(`NEXT_ACTIONS`) 문구의 정본, 판단 보류의 근거, 현재까지의 방향(D-42), 출시 전 확인 목록. D-63에서 `analysis.py`가 400줄을 넘어 나눴다(§2.3 규칙 5) | 렌더링, 입력 받기, LLM |
 | `checks.py` | 확인 항목(Q01~Q07, V01, V02, DB에서 가져온 결과의 V03(D-62), N01~N06)과 사용자 확인 질문(U01~U05, U05는 집계형 입력만) 문구의 정본(`design.md`와 `analyze`가 같이 쓴다), 확인 결과 `Check` 만들기와 타당성 상태, 권장 기간 전인지(`too_early`, `fetch`의 경고와 V03이 같이 쓴다). `analysis.py`가 455줄이 되어 2026-11-10에 나눴다 | 판단, 입력 받기 |
 | `report.py` | 숫자 서식(§10.3), 두 문서가 함께 쓰는 Markdown 도우미 | 계산, LLM |
 | `design_report.py` | `design.md` 렌더링(Python 문자열 템플릿, §10.1). `report.py`가 384줄이라 결과 데이터 준비 섹션(D-55)을 더하며 나눴다(§2.3 규칙 5) | 계산, LLM |
 | `design_data.py` | `design.md`의 결과 데이터 준비 섹션: 기록 표, 지표 유형별 CSV 열, 집계형 대안, U05·U06 줄. 연속형·비율 열(D-56)을 더하며 `design_report.py`에서 나눴다 | 계산, LLM |
+| `design_guardrails.py` | `design.md`의 Guardrail 부분(D-63): 분석하는 Guardrail마다 허용 한도·기준값 행(`input_rows`), 검정별 필요 표본 표(`needs_table`), 악화 쪽 부호를 붙인 한도 문자열(`margin_text`)과 기준값 필드(`baseline_fields`, 확정 화면도 쓴다). `design_report.py`가 415줄이 되어 나눴다. 입력 행 하나는 `report.input_row`가 만든다 | 계산, LLM |
 | `past_data.py` | 과거 데이터(배정 단위 하나당 한 행)에서 Primary 지표의 기준값 계산(`summarize`, 문제는 모두 모아 `DataError`)과 spec 기록(`record`, `Source.DATA`, `baseline_data`, 다시 계산) (D-57) | LLM 호출, 파일 저장 |
 | `cli_baseline.py` | `baseline` 명령: 초안 spec만 받고, 계산 결과를 "코드 계산" 표로 보여 주고, `spec.json`·`design.md`를 저장 | 계산 |
 | `fetch.py` | DB에서 가져오기(D-61): 기본 SQL 위치(`default_sql`), 연결 URL 읽기·가리기(`database_url`, `redacted`), SQL 파일을 한 번 실행해 행을 조금씩 CSV 사본에 쓰고 `.fetch.json`을 남기기(`fetch`), peeking 경고(`early_warning`). SQLAlchemy는 실행할 때만 불러온다 | 품질 검사, 분석, LLM |
@@ -322,21 +332,22 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `agent/prompts.py` | 설계·해석 시스템 프롬프트 문자열 | 로직 |
 | `agent/tools.py` | 도구 목록과 JSON Schema(인자 모델에서 생성), `execute`, spec을 바꾸는 도구와 `finalize_design`·`pause_design` 핸들러 | 대화 흐름 제어 |
 | `agent/tool_types.py` | 도구 인자 모델(Pydantic, 알 수 없는 필드 거부)과 도구 반환값 `ToolOutcome`. `tools.py`가 515줄이 되어 2026-11-10에 나눴다 | 도구 실행 |
+| `agent/input_tools.py` | `record_inputs` 도구: evidence·범위 검사, `metric`이 있으면 그 Guardrail의 입력으로 기록(D-63). `tools.py`가 437줄이 되어 나눴고, 상태를 바꾸는 도구가 같이 쓰는 `changed`·`state`는 `tool_types.py`로 옮겼다 | 대화 흐름 제어 |
 | `agent/compute_tools.py` | 표를 계산하는 도구 `mde_tradeoff`·`feasibility`(인자 없음, spec을 바꾸지 않음). 같은 때 `tools.py`에서 나눴다 | spec 변경 |
 | `agent/evidence.py` | evidence 검증(§5.3)과 자유 텍스트의 숫자 검사. P4에서 `tools.py`가 566줄이 되어 나눴다(§2.3 규칙 5) | 도구 실행 |
 | `agent/tables.py` | 도구가 사용자에게 바로 보여 줄 코드 계산 표(계획, MDE 후보, 실현 가능성)를 요청 언어 문자열로 만든다(D-45). 화면 출력은 CLI가 한다 | 계산, Rich 출력 |
 | `agent/design_agent.py` | 대화 루프, 반복 한도, draft 저장·재개, 확정 단계 연결, 답변 문자 검사(D-46) | 통계 계산 |
 | `agent/interpret.py` | 해석 호출, 출력 스키마 검증, 판단 일치·숫자 금지 검사(§5.6) | 판단 결정 |
 
-기본 다음 행동 문구는 `Decision.next_actions`(§3.3)에 담겨 `analysis.json`에도 남아야 해서 `analysis.py`에 둔다(W3-5). `analysis_report.py`가 `analysis.py`를 import하므로 반대로 두면 순환 import가 된다.
+기본 다음 행동 문구는 `Decision.next_actions`(§3.3)에 담겨 `analysis.json`에도 남아야 해서 판단 모듈에 둔다(W3-5에는 `analysis.py`, D-63부터 `decision.py`). `analysis_report.py`가 `decision.py`를 import하므로 반대로 두면 순환 import가 된다.
 
-Core 안의 import 방향은 `design` → `validation` → `report`, `design_report` → `report`·`checks`, `analysis` → `checks`, `analysis_report` → `analysis`·`report_results`·`report`, `report_results` → `report`다. `design`·`validation`이 `report`의 숫자 서식을 쓰므로 `report`·`design_report`와 `checks`는 `design`·`validation`·`analysis`를 import하지 않는다(하면 순환한다).
+Core 안의 import 방향은 `design` → `validation`·`validation_guardrails` → `report`, `design_report` → `report`·`checks`, `analysis` → `checks`·`decision`·`stats_noninferiority`, `analysis_report` → `decision`·`report_results`·`report`, `report_results` → `report`다. `design`·`validation`이 `report`의 숫자 서식을 쓰므로 `report`·`design_report`와 `checks`는 `design`·`validation`·`analysis`를 import하지 않는다(하면 순환한다).
 
 ### 2.3 의존성 규칙
 
-1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만, `stats_means.py`는 거기에 `stats.py`만 더해 import한다.
+1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만, `stats_means.py`와 `stats_noninferiority.py`(D-63)는 거기에 `stats.py`만 더해 import한다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `config`, `stats`, `design`, `validation`, `data`, `analysis`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -399,6 +410,14 @@ class Hypothesis(BaseModel):
     null_hypothesis: str
     alternative_hypothesis: str   # v0.1은 양측
 
+class GuardrailInputs(BaseModel):          # 한 Guardrail의 비열등 입력 (D-63)
+    margin: Sourced[float] | None          # 허용 한도: 받아들일 수 있는 최대 악화 폭 (> 0)
+    margin_type: Sourced[Literal["relative", "absolute"]] | None
+    baseline_rate: Sourced[float] | None   # 이항 Guardrail의 기준 전환율
+    baseline_mean: Sourced[float] | None   # 연속형·비율 Guardrail의 기준 평균(또는 비)
+    baseline_sd: Sourced[float] | None
+    baseline_skewness: Sourced[float] | None  # 과거 데이터에서만
+
 class DesignInputs(BaseModel):
     baseline_rate: Sourced[float] | None    # 이항 Primary
     baseline_mean: Sourced[float] | None    # 연속형·비율 Primary의 기준 평균(또는 비), D-56
@@ -411,6 +430,14 @@ class DesignInputs(BaseModel):
     treatment_share: Sourced[float]         # 기본 0.5
     daily_eligible_users: Sourced[int] | None
     traffic_fraction: Sourced[float]        # 기본 1.0
+    guardrails: dict[str, GuardrailInputs]  # Guardrail 지표 이름 → 허용 한도·기준값 (D-63)
+
+class SampleNeed(BaseModel):                # 한 검정에 필요한 그룹별 표본 (D-63)
+    metric: str
+    role: Literal["primary", "guardrail"]
+    method: str
+    n_control: int
+    n_treatment: int
 
 class SampleSizePlan(BaseModel):            # 파생값 — recompute()만 쓴다
     method: str            # "two-sided two-proportion z-test, unpooled variance"
@@ -426,6 +453,7 @@ class SampleSizePlan(BaseModel):            # 파생값 — recompute()만 쓴�
     stopping_rule: str
     assumptions: list[str]
     computed_with: str     # "experiment-copilot 0.1.0"
+    needs: list[SampleNeed]  # Primary와 표본을 계산한 Guardrail마다. n_*는 그중 가장 큰 값 (D-63)
 
 class ValidationIssue(BaseModel):
     code: str              # "D001" … (§7)
@@ -483,6 +511,9 @@ class MetricResult(BaseModel):              # ① 통계 결과 (§6.7.1)
     alpha: float
     outcome: Literal["improvement", "degradation", "not_significant", "not_testable"]
     worst_case_degradation: float | None    # Guardrail: 배제할 수 없는 최대 악화 폭 (§6.5)
+    margin: float | None                    # Guardrail 허용 한도, 설계 입력 그대로 (D-63)
+    margin_type: Literal["relative", "absolute"] | None
+    non_inferior: bool | None               # 한도가 있을 때 비열등인지, 확인할 수 없으면 None (§6.5.4)
     method: str
 
 class SRMResult(BaseModel):
@@ -828,13 +859,13 @@ for turn in 1..AGENT_MAX_TURNS:
 |---|---|---|---|
 | `update_experiment` | `title?`, `slug?`, `context?`, `hypothesis?`, `variants?`, `randomization_unit?`, `measurement_window?`, `assignment_source?`(D-55), `risks?`, `open_questions?`, `assumptions?` | 텍스트 필드 갱신 | Must |
 | `set_metrics` | `metrics[]` (`name, role, type, definition, desired_direction, column?, data_source?, note?`, `data_source`는 D-55) | 지표 목록 교체 | Must |
-| `record_inputs` | `items[]` (`field, value, evidence`) | 수치·범주 입력 기록. 항목별 evidence 검증(§5.3) | Must |
+| `record_inputs` | `items[]` (`field, value, evidence, assumed?, metric?`) | 수치·범주 입력 기록. 항목별 evidence 검증(§5.3). `metric`이 있으면 그 Guardrail의 입력(D-63) | Must |
 | `mde_tradeoff` | 없음 | 현재 baseline·트래픽으로 MDE 후보 표 계산(§6.4) | Should |
 | `feasibility` | 없음 | 기준 비율(없으면 후보 여러 개) × 코드가 고른 기간별 최소 감지 효과 표(§6.4.1, D-44) | P4 |
 | `pause_design` | `user_agreed` | 사용자가 동의하면 설계를 멈추고 대화를 끝냄. 인자는 마지막 사용자 메시지에서 인용한 동의의 말(D-47) | P4 |
 | `finalize_design` | 없음 | 검증 후 ERROR가 없으면 CLI 확인 단계로 넘김 | Must |
 
-`record_inputs`의 `field`는 `baseline_rate, mde, mde_type, alpha, power, treatment_share, daily_eligible_users, weekly_eligible_users, monthly_eligible_users, traffic_fraction` 중 하나다. 신규 대상 수 세 필드는 정수이고 하나만 남는다(D-43).
+`record_inputs`의 `field`는 `baseline_rate, baseline_mean, baseline_sd, mde, mde_type, alpha, power, treatment_share, daily_eligible_users, weekly_eligible_users, monthly_eligible_users, traffic_fraction, margin, margin_type` 중 하나다(`margin`·`margin_type`은 `metric`과 함께만). 신규 대상 수 세 필드는 정수이고 하나만 남는다(D-43).
 인자 스키마는 Pydantic 모델에서 생성하고, 받은 인자도 같은 모델로 검증한다.
 
 구현 세부 (W2-4, `agent/tools.py`. 인자 모델과 `ToolOutcome`은 `agent/tool_types.py`, `mde_tradeoff`·`feasibility`는 `agent/compute_tools.py`):
@@ -848,6 +879,7 @@ for turn in 1..AGENT_MAX_TURNS:
 - `feasibility`: spec을 바꾸지 않고 `{ok, direction, baseline_known, periods, rows, note}`를 돌려준다. `periods`는 기간마다 일수·이름·그룹별 수·합계, `rows`는 기준 비율마다 기간별 최소 감지 비율과 정규 근사 주의 표시다. Primary 지표와 신규 대상 수가 없으면 무엇이 필요한지 알려 준다. 같은 내용을 표로 사용자에게 보여 준다(D-45).
 - `pause_design`: `user_agreed`가 마지막 사용자 메시지에 들어 있으면(evidence와 같은 정규화) spec을 바꾸지 않고 대화를 끝낸다는 표시(`pause`)를 돌려준다. 없으면 먼저 멈출지 물으라는 오류를 돌려준다(D-47).
 - `record_inputs`의 항목에 `assumed: true`를 주면 출처가 `assumed`가 된다. `baseline_rate`에만 허용한다(D-49).
+- (D-63) `record_inputs`의 항목에 `metric`(Guardrail 지표 이름)을 주면 그 Guardrail의 입력이다. `field`는 `margin`(허용 한도, 양수)·`margin_type`(`relative`/`absolute`)·`baseline_rate`·`baseline_mean`·`baseline_sd`만 되고, `margin`·`margin_type`은 `metric` 없이 쓸 수 없다. 이름이 분석하는 Guardrail이 아니거나 `assumed`를 주면 거부한다. evidence 검증은 같다(`margin`은 비율처럼 `%`·`%p`를 읽는다). `set_metrics`가 Guardrail을 빼거나 그 유형을 바꾸면 그 입력을 지우고 결과의 `cleared`에 이름을 적는다.
 - 보여 줄 표(D-45): `mde_tradeoff`·`feasibility`는 항상, 상태를 바꾸는 도구는 계획의 숫자(표본, 필요·권장 기간)가 새로 생기거나 바뀐 때 `ToolOutcome.shown`에 제목·열·행(요청 언어 문자열)을 담는다.
 - 없는 도구, 깨진 JSON, 스키마에 맞지 않는 인자는 spec을 바꾸지 않고 `{ok: false, error}`로 무엇이 틀렸는지 알려 준다. 계산 도구에 인자를 넘겨도 거부된다.
 
@@ -900,6 +932,7 @@ W2-6 실제 모델 시험에서 더한 원칙(`agent/prompts.py`, 도구 설명)
 
 - 사용자의 언어로만 답한다. 제목·가설·지표 정의도 그 언어로 쓰고 slug만 영어다. 다른 언어가 섞이는 일이 있었다.
 - Guardrail은 Primary가 보여 주지 않는 피해(오류, 문의, 환불 등)다. Primary의 반대(예: 가입 미완료)는 Guardrail이 아니다.
+- (D-63) Guardrail마다 받아들일 수 있는 최대 악화 폭(허용 한도)을 묻고, 절대(%p·지표 단위)인지 상대(%)인지 확인한다. 그 Guardrail의 현재 수준(전환율, 또는 평균·표준편차)도 묻는다. `record_inputs`에 `metric`을 붙여 기록한다. 정하지 못하면 강요하지 않되, 한도가 없으면 유의하지 않아도 안전하다고 말할 수 없고 기준값이 없으면 계획 표본에 반영되지 않는다고 설명한다.
 - 사용자에게 글을 쓰면 턴이 끝난다. 필요한 도구를 먼저 부르고, 질문할 때는 질문 내용을 빠짐없이 쓴다("두 가지를 알려주세요"만 쓰지 않는다).
 - 숫자는 사용자가 이 대화에서 말한 뒤에만 기록한다. 질문하는 응답에서 그 답을 기록하지 않는다.
 - `mde_tradeoff`는 기준 전환율이 기록되고 사용자가 MDE를 모를 때만 부른다.
@@ -997,6 +1030,25 @@ n_c  = ⌈ n_c* ⌉,   n_t = ⌈ k · n_c* ⌉
 - 기준값: μ=50, σ=100, 상대 MDE 10%, α=0.05, 검정력 0.80, 50:50 → Δ=5, **n_c = n_t = 6,280** (`statsmodels.NormalIndPower`와 같은 값).
 - 시그니처 (`stats_means.py`): `mean_sample_size(mean, sd, mde, mde_type, direction, alpha, power, treatment_share) -> SampleSize`. `SampleSize`의 `p_control`·`p_treatment`는 지표 유형과 상관없이 기준값과 목표값이다(이름은 이항에서 왔다).
 - 왜도(과거 데이터)가 있으면 계획 표본이 근사 조건(§6.5.3)보다 작은지 검증(D023)이 본다.
+
+#### 6.2.2 Guardrail 비열등 검정의 표본 크기 (D-63)
+
+```text
+δ = 허용 한도 (> 0),  k = r / (1 − r)
+절대 한도:  v = σ²,       m = δ
+상대 한도:  v = (σ / μ)², m = −ln(1 − δ)  (increase 지표: 악화 = 감소, δ < 1)
+                          m =  ln(1 + δ)  (decrease 지표: 악화 = 증가)
+이항:       σ² = p(1 − p),  (σ / μ)² = (1 − p) / p   (p = 기준 전환율)
+n_c* = (z_{1−α/2} + z_{1−β})² · v · (1 + 1/k) / m²
+n_c  = ⌈ n_c* ⌉,   n_t = ⌈ k · n_c* ⌉
+계획 표본: n_c, n_t는 Primary와 표본을 계산한 Guardrail 중 가장 큰 값, n_total = n_c + n_t
+```
+
+- 가정: 처리가 Guardrail을 바꾸지 않는다(실제 차이 0), 두 그룹의 분산이 같다, 정규 근사, 판정은 양측 (1−α) 신뢰구간의 악화 쪽 끝(단측 α/2, §6.5.4). 상대 한도는 분석의 로그 척도 상대 신뢰구간과 같은 분산을 쓴다.
+- α·검정력·배정 비율은 Primary와 같은 설계 입력이다. Guardrail마다 따로 검정력 1−β로 맞추므로 여러 Guardrail이 모두 비열등으로 나올 확률은 이보다 낮다(계획의 가정에 적는다).
+- 표본을 계산하는 Guardrail: 허용 한도와 종류, 기준값(이항: `baseline_rate`, 연속형·비율: `baseline_mean`·`baseline_sd`)이 모두 있고 D025~D027 오류가 없는 것. 그 밖의 Guardrail은 분석 때 판정만 한다(D029). Primary 계획을 계산할 수 없으면(D002~D005) Guardrail 표본도 계산하지 않는다.
+- 기준값: p=0.01, 절대 한도 0.5%p, α=0.05, 검정력 0.80, 50:50 → **n_c = n_t = 6,217**. 같은 조건에 배정 60:40(k=1.5) → n_c = 5,181, n_t = 7,771. 이항 p=0.01, 상대 한도 50%(decrease 지표) → **9,453**. 연속형 μ=50, σ=100, 상대 한도 5%(increase 지표) → **23,866**. 모두 `statsmodels.NormalIndPower().solve_power(effect_size = m/√v, alpha = α/2, ratio = k, alternative="larger")`와 같다.
+- 시그니처 (`stats_noninferiority.py`): `noninferiority_sample_size(baseline, sd, margin, margin_type, direction, alpha, power, treatment_share) -> tuple[int, int]`. 이항은 `sd=None`(p로 계산). 수학적으로 불가능한 입력은 `ValueError`다.
 
 ### 6.3 기간
 
@@ -1122,6 +1174,16 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 - 집계형 연속형에서 왜도 열이 없으면 데이터로는 `MIN_UNITS_FOR_MEAN`만 확인하고, 치우침은 사용자 확인 항목 U06으로 묻는다(D-58).
 - 리포트의 근사 조건 미충족 표시는 이항과 같이 "검정 불가"이고, 필요한 단위 수를 함께 적는다.
 
+#### 6.5.4 Guardrail 비열등 판정 (D-63)
+
+- 허용 한도가 있는 Guardrail만 판정한다. 악화 쪽 끝은 increase 지표면 신뢰구간 하한, decrease 지표면 상한이다.
+- 절대 한도는 차이의 신뢰구간(`abs_ci`), 상대 한도는 상대 변화의 신뢰구간(`rel_ci`)과 비교한다. increase 지표는 하한 > −δ, decrease 지표는 상한 < δ이면 비열등(`non_inferior = true`)이다. 경계와 같으면 비열등이 아니다(H0: 악화 ≥ δ).
+- 신뢰구간과 검정이 같은 표준오차(Welch는 같은 t 분위수)를 쓰므로 "비열등 ⇔ 단측 α/2 검정이 H0을 기각"이다. 새 유의수준이나 p-value를 더하지 않는다.
+- `outcome = not_testable`이거나, 상대 한도인데 `rel_ci`가 없으면(한쪽 전환 수 0) `non_inferior = None`(확인할 수 없음)이다. 판단에서는 확인하지 못한 것으로 본다.
+- 유의한 악화(`degradation`)와 비열등은 함께 나올 수 있다(작지만 유의한 악화). 판단은 §6.7.3대로 `DO_NOT_LAUNCH`다.
+- 기준값(시나리오 B Guardrail `had_error`, decrease, 95% CI −0.205%p ~ +0.251%p, 상대 −18.3% ~ +28.2%): 절대 한도 0.5%p → 비열등, 0.2%p → 확인하지 못함, 상대 한도 30% → 비열등, 20% → 확인하지 못함.
+- 시그니처: `non_inferior(result: MetricResult, margin, margin_type, direction) -> bool | None`.
+
 ### 6.6 SRM 검사
 
 - 관측값: 그룹별 사용자 수. 품질 검사(Q01~Q07)를 모두 통과한 데이터에서만 계산하므로 제외되는 사용자는 없다.
@@ -1213,12 +1275,13 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 |---|---|---|---|
 | 1 | 타당성 ≠ 충족, 또는 Primary outcome = `not_testable` | `HOLD` | 판단 보류 — 이 결과로 의사결정하지 않는다 |
 | 2 | Primary = `degradation`, 또는 binary Guardrail 중 하나라도 `degradation` | `DO_NOT_LAUNCH` | 출시 비권장 |
-| 3 | Primary = `improvement` | `LAUNCH_CANDIDATE` | 출시 검토 후보 — 최종 결정은 사용자 |
-| 4 | 그 외 (Primary = `not_significant`) | `NO_CLEAR_BENEFIT` | 개선 근거 없음 — 효과가 없다는 증명은 아니다 |
+| 3 | Primary = `improvement`이고, 허용 한도를 정한 Guardrail 중 비열등을 확인하지 못한 것(검정 불가 포함)이 있음 (D-63) | `HOLD` | 판단 보류 — 이 결과로 의사결정하지 않는다 |
+| 4 | Primary = `improvement` | `LAUNCH_CANDIDATE` | 출시 검토 후보 — 최종 결정은 사용자 |
+| 5 | 그 외 (Primary = `not_significant`) | `NO_CLEAR_BENEFIT` | 개선 근거 없음 — 효과가 없다는 증명은 아니다 |
 
 불변 조건 (§9.5 테스트로 보장):
 
-- `LAUNCH_CANDIDATE` ⇒ 타당성 충족 ∧ Primary `improvement` ∧ Guardrail `degradation` 없음
+- `LAUNCH_CANDIDATE` ⇒ 타당성 충족 ∧ Primary `improvement` ∧ Guardrail `degradation` 없음 ∧ 허용 한도를 정한 Guardrail 모두 비열등 (D-63)
 - 계획 표본 미달(V02 실패)이면 Primary 결과와 상관없이 `HOLD`
 - 권장 기간 전에 가져온 결과(V03 실패)이면 U01 답과 상관없이 `HOLD` (D-62)
 - 사용자 확인 항목에 "모름"이 하나라도 있으면 `HOLD`
@@ -1235,13 +1298,16 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | 무효일 때 | 방향보다 먼저 "무효로 판정돼 데이터가 치우쳤을 수 있고 이 방향은 틀릴 수 있다"를 쓰고, 판단하려면 원인을 바로잡고 다시 실험하라고 쓴다 |
 | 미완료이고 진행률 < 1일 때 | 방향이 개선·악화이면 "계획 표본 전에 본 결과는 우연히 유의하게 보일 확률이 유의수준보다 크다"(peeking)를 붙이고, 판단하려면 계획 표본까지 계속하거나, 계속할 수 없으면 재실험을 검토하라고 쓴다 |
 | 미완료이고 진행률 ≥ 1일 때 ("모름"이나 V03) | 방향만 쓴다. 할 일은 기본 다음 행동(§6.7.5)이 말한다 |
+| 충족일 때 (Guardrail 비열등 미확인, 규칙 3, D-63) | 방향만 쓴다. 할 일은 기본 다음 행동이 말한다 |
 
 #### 6.7.4 Guardrail 해석 원칙
 
-- **유의하지 않음 ≠ 안전함.** 표본 크기는 Primary 기준이라 Guardrail에는 충분한 검정력이 없다. 리포트는 Guardrail마다 최대 악화 폭(§6.5)을 보여 주고, 그 폭을 받아들일 수 있는지는 사용자가 판단하게 한다.
+- **유의하지 않음 ≠ 안전함.** 표본 크기를 Primary로만 정하면 Guardrail에는 충분한 검정력이 없다. 리포트는 Guardrail마다 최대 악화 폭(§6.5)을 보여 주고, 그 폭을 받아들일 수 있는지는 사용자가 판단하게 한다. 허용 한도를 정한 Guardrail은 이 판단을 설계 때 미리 한 것이다(D-63).
 - **다중 비교:** Guardrail k개를 각각 α로 검정하면, 실제 차이가 없어도 하나 이상이 우연히 유의하게 나올 확률이 최대 k×α까지 커진다. v0.1은 보정하지 않는다. 악화를 놓치는 것보다 거짓 경보가 덜 위험하므로 출시 비권장 쪽으로 기우는 것을 택한다. 리포트에 k와 k×α를 표시한다. binary Guardrail이 `GUARDRAIL_WARN_COUNT`(3)개를 넘으면 설계 단계에서 경고한다(D015).
 - **검정할 수 없는 Guardrail**(근사 조건 미충족)과 **분석 미지원 Guardrail**(`unsupported`)은 `LAUNCH_CANDIDATE`의 "출시 전 확인 필요" 목록에 올린다.
-- 비열등성 검정은 후속 버전이다(§16).
+- **허용 한도와 비열등 (D-63):** 허용 한도를 정한 Guardrail은 신뢰구간의 악화 쪽 끝이 한도 안이어야 출시 검토 후보가 된다(§6.7.3 규칙 3). 비열등은 "악화가 없다"가 아니라 "한도보다 큰 악화는 신뢰구간 밖이다"라는 뜻이다. 한도는 설계를 확정하기 전에만 정한다. 결과를 본 뒤 한도를 넓히면 판정이 의미를 잃는다.
+- 비열등을 확인한 Guardrail은 출시 전 확인 목록에 최대 악화 폭 항목을 넣지 않는다(사용자가 한도로 미리 판단했다). 한도가 없는 Guardrail은 그대로 넣는다.
+- 비열등 판정은 Guardrail이 많을수록 모두 통과하기 어려워지는 쪽(보수적)이라 α를 보정하지 않는다. 검정력은 Guardrail마다 따로 맞춘다(§6.2.2).
 
 #### 6.7.5 기본 다음 행동
 
@@ -1256,9 +1322,10 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | `HOLD` — 권장 기간 전에 가져옴 (V03) | 권장 기간이 지날 때까지 실험을 계속한 뒤 결과를 다시 가져와 분석한다. 그 전에 본 결과로 결론 내리지 않는다(peeking) |
 | `HOLD` — 사용자 확인 "모름" | 해당 항목을 확인한 뒤 다시 분석한다 |
 | `HOLD` — Primary 검정 불가 | 표본이 작아 검정을 신뢰할 수 없다. 데이터가 더 필요하다 |
+| `HOLD` — Guardrail 비열등 미확인 (D-63) | 이 결과로는 그 Guardrail이 허용 한도 안이라고 말할 수 없다. 결과를 본 뒤 한도를 넓히지 않는다. 그 Guardrail의 기준값으로 표본을 계산한 설계로 다시 실험할지 검토한다 |
 | `HOLD` + 중간 관측에서 `degradation` | 요약에 악화 신호를 강조한다. 중간 결과는 거짓 경보일 수 있지만, 피해가 우려되면 실험 중단 여부는 사용자가 판단한다 |
 | `DO_NOT_LAUNCH` | 출시하지 않는다. 원인을 분석한다. Guardrail 악화가 원인이라면 트레이드오프를 감수할지 명시적으로 결정하고 기록한다 |
-| `LAUNCH_CANDIDATE` | "출시 전 확인 필요" 목록(Guardrail 최대 악화 폭, 검정 불가·미지원 Guardrail, 확인하지 못한 항목, 신뢰구간 하한의 비즈니스적 의미)을 검토한 뒤 사용자가 결정한다 |
+| `LAUNCH_CANDIDATE` | "출시 전 확인 필요" 목록(허용 한도가 없는 Guardrail의 최대 악화 폭, 검정 불가·미지원 Guardrail, 확인하지 못한 항목, 신뢰구간 하한의 비즈니스적 의미)을 검토한 뒤 사용자가 결정한다 |
 | `NO_CLEAR_BENEFIT` | 신뢰구간 범위를 확인한다. MDE보다 작은 효과는 감지하지 못했을 수 있다. 가설을 다시 검토한다 |
 
 구현 세부 (W3-5, `analysis.py`. 확인 항목 문구와 `Check` 만들기는 `checks.py`):
@@ -1266,6 +1333,7 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 - `analyze(spec, loaded, quality, answers, analyzed_at) -> AnalysisResult`. 확정(`designed`)되고 계획이 있는 spec만 받고, 답은 U01~U04에 대한 `yes`·`no`·`unknown`이다. 빠진 답은 `unknown`, 그 밖의 코드나 값은 `ValueError`다.
 - 품질 검사가 하나라도 FAIL이면 SRM·지표를 계산하지 않고, V01·V02는 `skipped`, U 항목은 묻지 않은 것(`skipped`)으로 기록한다. V03은 데이터를 읽지 않아 그대로 검사한다(D-62).
 - `decide(spec, validity, metrics) -> Decision`은 §6.7.3 규칙만 본다. Secondary는 판단에 쓰지 않는다. `NO_CLEAR_BENEFIT`의 MDE는 계획의 절대 효과 크기 `|p_t − p_c|`다.
+- (D-63) `decide`와 근거·다음 행동·현재까지의 방향·출시 전 확인 목록은 `decision.py`로 옮겼다. `analyze`는 허용 한도가 있는 Guardrail의 비교 결과에 `margin`·`margin_type`·`non_inferior`를 채우고(§6.5.4), `decide`는 그 필드만 본다. 규칙 3의 `HOLD` 근거는 Primary 개선 한 줄과 확인하지 못한 Guardrail마다 한 줄, 다음 행동은 하나다.
 - `HOLD`의 근거와 다음 행동은 해당하는 원인마다 하나씩 넣는다(품질 FAIL, SRM, "아니요", 계획 표본 미달, 권장 기간 전에 가져옴, "모름", Primary 검정 불가). 지표가 계산됐고 Primary나 Guardrail이 `degradation`이면 `Warning:`으로 시작하는 근거와 다음 행동을 더한다(S13). 리포트 요약은 이 근거를 강조한다.
 - `before_launch`·`reasons`에는 숫자를 넣지 않는다. 숫자 서식은 리포트(§10.3)에서만 정하고, 최대 악화 폭 같은 값은 리포트의 표에서 보여 준다.
 - `data.py`(pandas)는 `analyze` 안에서 import한다(`checks.py`는 타입 표시에만 쓴다). `cli.py`가 명령을 등록하려고 `cli_analyze.py`를 import해 모든 CLI 명령이 `analysis.py`를 불러오므로, 분석하지 않는 명령이 pandas 로딩 시간(약 0.7초)을 내지 않게 한다.
@@ -1319,7 +1387,7 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 `design.validate_design(spec)`이 결정론적으로 검사한다(규칙은 `validation.py`에 묶음별 함수로 있다). ERROR가 하나라도 있으면 확정할 수 없고 `validate`는 종료 코드 1을 낸다.
 
 - `validate_design`은 spec에 들어 있는 `plan`을 믿지 않고 입력값에서 직접 계산한다. 손으로 고친 spec에 낡은 계산 결과가 남아 있어도 잘못 판정하지 않는다.
-- `design.recompute(spec)`는 `plan`과 `validation`만 다시 계산하는 순수 함수다(시각은 바꾸지 않는다). 계획은 D002~D005 오류가 없을 때만 계산한다. D001·D006은 표본 크기와 무관하므로 계획은 계산하되 확정은 막는다.
+- `design.recompute(spec)`는 `plan`과 `validation`만 다시 계산하는 순수 함수다(시각은 바꾸지 않는다). 계획은 D002~D005 오류가 없을 때만 계산한다. D001·D006은 표본 크기와 무관하므로 계획은 계산하되 확정은 막는다. D025~D027 오류가 있는 Guardrail은 계획 표본에 넣지 않는다(확정은 막힌다, D-63).
 - 메시지는 무엇이 문제이고 어떻게 고치는지를 함께 쓴다(예: D005 목표 전환율 → "Use a smaller MDE"). 문구는 D-41에 따라 요청 언어(영어·한국어)를 따른다.
 
 | 코드 | 심각도 | 조건 |
@@ -1348,6 +1416,12 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | D022 | error | 비율 지표의 분모 열(`denominator_column`)이 없음 (D-56) |
 | D023 | warning | 과거 데이터의 왜도로 본 근사 조건(§6.5.3)이 계획 표본보다 큼 → 계획대로 모아도 Primary를 검정하지 못할 수 있음 (D-57) |
 | D024 | warning | 지표 이름, `column`, `denominator_column`에 공백이나 기호가 있음 → CSV 열 이름으로 쓰기 어려움, 해당 이름을 알림 (D-59) |
+| D025 | error | `inputs.guardrails`의 이름이 분석하는 Guardrail(역할 guardrail, 유형 binary·continuous·ratio)이 아님 → 그 이름을 알림 (D-63) |
+| D026 | error | Guardrail의 허용 한도와 그 종류 중 하나만 있음 (D-63) |
+| D027 | error | Guardrail 입력 범위 위반: 허용 한도 ≤ 0, 이항의 절대 한도 ≥ 1, increase 지표의 상대 한도 ≥ 1, 기준 전환율 ∉ (0,1), 평균·표준편차 ≤ 0, 지표 유형과 맞지 않는 기준값(이항에 평균·표준편차, 연속형·비율에 전환율) (D-63) |
+| D028 | info | 허용 한도가 없는 Guardrail → 유의하지 않아도 안전하다고 말할 수 없고 출시 조건에 들지 않음. 받아들일 수 있는 최대 악화 폭을 정하면 비열등을 확인한다 (D-63) |
+| D029 | warning | 허용 한도는 있지만 기준값이 없는 Guardrail → 계획 표본에 반영하지 못해 비열등을 보일 검정력이 보장되지 않고, 판단 보류가 나오기 쉬움 (D-63) |
+| D030 | info | Guardrail 비열등 검정 때문에 계획 표본이 Primary만 볼 때보다 커짐 → 그 Guardrail과 Primary만의 그룹별 표본을 알림 (D-63) |
 
 ---
 
@@ -1422,6 +1496,7 @@ u00002,12500
 - 검사: 열이 없음, 빈 값, 이항은 0/1이 아닌 값, 연속형·비율은 숫자가 아닌 값(무한·NaN 포함), ID 중복, 행이 `MIN_UNITS_FOR_MEAN`보다 적음(연속형·비율). 하나라도 있으면 아무것도 기록하지 않고 종료 코드 1이다(추측해서 고치지 않는다).
 - 계산: 이항은 전환율, 연속형은 평균·표준편차(자유도 n−1)·왜도, 비율은 비·선형화 표준편차·선형화 값의 왜도(§6.5.2). 결과는 "코드 계산" 표로 보여 준다.
 - 기록: `inputs.baseline_rate`(이항) 또는 `baseline_mean`·`baseline_sd`·`baseline_skewness`(연속형·비율)를 `Source.DATA`로, spec의 `baseline_data`에 파일 기록을 남기고 다시 계산해 `spec.json`·`design.md`를 저장한다. 이미 있던 값을 바꾸면 무엇이 바뀌었는지 보여 준다.
+- Guardrail (D-63): 파일에 열이 모두 있는 Guardrail(분석하는 유형)도 같은 검사와 계산을 거쳐 `inputs.guardrails[이름]`의 기준값(이항: `baseline_rate`, 연속형·비율: `baseline_mean`·`baseline_sd`·`baseline_skewness`)으로 기록한다. 허용 한도는 건드리지 않는다. 열이 없는 Guardrail은 건너뛰고 이름을 알린다. Primary 열은 지금처럼 필수다. 읽는 열(`needed_columns`)에 Guardrail 열을 더한다.
 
 ---
 
@@ -1463,6 +1538,7 @@ u00002,12500
 | 가정이 다른 방법(statsmodels, 귀무가설 합동 분산)과 표본 크기 비교 | 상대 오차 2% 이내. 배정 40~60%, 상대 MDE 10% 이하에서만 적용(D-33) |
 | A/A 시뮬레이션 1종 오류율 (20,000회) | \|관측 − α\| ≤ 0.01 |
 | 계획 표본 시뮬레이션 검정력 (20,000회) | \|관측 − 목표 검정력\| ≤ 0.015 |
+| Guardrail 비열등 시뮬레이션 (D-63, 20,000회) | 실제 악화 = 허용 한도에서 비열등 판정 비율 \|관측 − α/2\| ≤ 0.01, 실제 차이 0이고 §6.2.2 표본에서 \|관측 − 목표 검정력\| ≤ 0.015 |
 | 신뢰구간 포함률 (20,000회) | \|관측 − (1−α)\| ≤ 0.01 |
 | p-value·신뢰구간 경계값 비교 | 절대 오차 1e-9 (같은 공식), 1e-6 (다른 라이브러리) |
 
@@ -1486,7 +1562,7 @@ u00002,12500
 
 ### 9.5 판단 구조 테스트
 
-**판단표 전수 테스트:** 타당성(충족·미완료·무효) × Primary outcome(4) × Guardrail 상태(Guardrail 없음·악화 없음·악화 있음·검정 불가) = 48개 조합을 모두 만든다. 그리고 §6.7.3 규칙과 불변 조건이 맞는지 확인한다.
+**판단표 전수 테스트:** 타당성(충족·미완료·무효) × Primary outcome(4) × Guardrail 상태(Guardrail 없음·악화 없음·악화 있음·검정 불가·허용 한도 안(비열등)·허용 한도 미확인) = 72개 조합(D-63에서 두 상태를 더함)을 모두 만든다. 그리고 §6.7.3 규칙과 불변 조건이 맞는지 확인한다.
 
 **시나리오 테스트:** 고정 fixture CSV와 사용자 확인 답으로 실행한다.
 
@@ -1509,6 +1585,9 @@ u00002,12500
 | S16 | 연속형 Guardrail이 매우 치우쳐 근사 조건 미충족 (D-56) | 그 지표 `not_testable`, 리포트에 필요한 단위 수, 출시 전 확인 목록에 직접 확인 |
 | S14 | 집계형 입력 (D-53) | Q02·Q05·Q06 `skipped`, U05 질문 추가, 같은 수의 사용자 단위 데이터와 통계 결과·판단이 같음 |
 | S19 | DB에서 가져온 결과, 사용자 확인 모두 "예", Primary 유의한 개선 (D-62) | 확정 + 권장 기간보다 1초 이르거나 확정 전에 가져옴: V03 실패 → 미완료, `HOLD`와 V03 근거 / 정확히 확정 + 권장 기간: V03 통과, `LAUNCH_CANDIDATE` / 직접 올린 CSV: V03 없음 / 품질 FAIL이어도 V03은 검사 / 확정 시각 없음: `skipped` |
+| S20 | 시나리오 B, Guardrail `had_error`의 허용 한도 절대 0.5%p, 사용자 확인 모두 "예" (D-63) | 비열등 → `LAUNCH_CANDIDATE`, 출시 전 확인 목록에 그 Guardrail의 최대 악화 폭 항목 없음, 리포트 Guardrail 표에 한도와 판정 |
+| S21 | 같은 데이터, 허용 한도 절대 0.2%p 또는 상대 20% (D-63) | 확인하지 못함 → `HOLD`, Guardrail 근거와 다음 행동, 현재까지의 방향은 개선 쪽 |
+| S22 | Guardrail이 작지만 유의하게 악화, 신뢰구간이 허용 한도 안 (D-63) | 비열등이어도 `DO_NOT_LAUNCH` |
 
 **리포트 표현 테스트:**
 
@@ -1531,8 +1610,8 @@ u00002,12500
 4. 가설: 변경 내용, 대상, 노출 시점, 기대 효과, H0/H1
 5. 변형(A/B) 설명, 배정 단위와 측정 기간 (D-38, D-40)
 6. 지표: 역할·유형·정의·바람직한 방향, v0.1 분석 지원 여부
-7. 설계 입력값: 값, 출처(사용자 인용 / 사용자 가정 인용(D-49) / 시스템 기본값). 신규 대상 수가 주·월 단위면 하루 평균을 파생값으로 함께 적는다(D-43)
-8. 표본 크기와 기간: 결과, 방법, 가정
+7. 설계 입력값: 값, 출처(사용자 인용 / 사용자 가정 인용(D-49) / 시스템 기본값). 분석하는 Guardrail마다 허용 한도(종류)와 기준값, 출처(D-63). 신규 대상 수가 주·월 단위면 하루 평균을 파생값으로 함께 적는다(D-43)
+8. 표본 크기와 기간: 결과, 방법, 가정. Guardrail 비열등 검정 표본이 있으면 검정마다 필요한 표본 표와 "가장 큰 값을 계획 표본으로 쓴다"(D-63)
 9. 종료 기준
 10. 결과 데이터 준비 (D-55): 실험하는 동안 남길 기록(배정: 단위 ID·변형·들어오는 시점·기록 위치, 지표: 정의·측정 기간·기록 위치), 분석용 CSV의 열(이름·내용·값)과 첫 줄, 집계형 CSV 대안과 U05, 데이터는 종료 기준을 채운 뒤 한 번 뽑는다는 안내
 11. 분석 시 확인 항목: 데이터로 확인할 항목(Q01~Q07, V01, V02, 그리고 "`expcopilot fetch`로 가져온 결과만"을 붙인 V03(D-62)), 분석 때 사용자에게 물을 질문(U01~U04, 그리고 "집계형 CSV로 분석할 때만"을 붙인 U05), v0.1이 확인하지 못하는 항목(N01~N06)
@@ -1553,7 +1632,7 @@ u00002,12500
    - 데이터로 확인한 항목 (Q01~Q07, V01, V02, DB에서 가져온 결과면 V03)
    - 사용자 진술 (U 코드, "검증 아님" 표시)
    - 이 분석이 확인하지 못한 것 (N01~N06, 항상 표시)
-4. 통계 결과: 제목은 §6.7.1 규칙을 따른다. Primary, Guardrail(최대 악화 폭, k와 k×α), Secondary("탐색적"), 분석 미지원 지표. 기준 비율이 가정값이면 Primary 표 아래에 가정과 관측 비교(D-50)
+4. 통계 결과: 제목은 §6.7.1 규칙을 따른다. Primary, Guardrail(최대 악화 폭, 허용 한도와 비열등 판정(D-63), k와 k×α), Secondary("탐색적"), 분석 미지원 지표. 기준 비율이 가정값이면 Primary 표 아래에 가정과 관측 비교(D-50)
 5. 의사결정 가이드: 코드와 표시 문구, 근거, (`LAUNCH_CANDIDATE`이면) 출시 전 확인 필요 목록, (`HOLD`이고 `provisional`이 있으면) 현재까지의 방향 (결론 아님) (D-42). 요약에도 방향 한 줄을 넣는다
 6. 방법과 가정: 검정 방법, α, 양측, 신뢰수준, 공식 요약, 고정 표본 설계의 해석 제한
 7. AI 해석 (검토 필요): LLM 출력 (`--no-llm`이거나 검사에 실패하면 생략)
@@ -1563,7 +1642,7 @@ u00002,12500
 구현 세부 (W3-6, `analysis_report.render_report(result, spec, *, spec_path, command)`. 통계 결과 섹션은 `report_results.py`):
 
 - 문구는 요청 언어(D-41)를 따른다. 아래는 영어 문구다. 판단은 `analysis.DECISION_LABELS`(§6.7.3 표시 문구), 데이터 항목은 passed/failed/not run, 사용자 진술은 yes/no/don't know/not asked("Your statements (not verified by the data)" 아래), 확인 불가 항목은 "Not checked"로 쓴다.
-- 통계 결과 표: 대조군·처리군(전환율, 전환 수/사용자 수), 차이와 신뢰구간(pp), 상대 개선과 신뢰구간, p-value, 결과. Guardrail 표에는 최대 악화 폭 열을 더하고, 검정할 수 없으면 `-`다. 품질 검사가 FAIL이면 숫자 없이 "Not computed"만 쓴다.
+- 통계 결과 표: 대조군·처리군(전환율, 전환 수/사용자 수), 차이와 신뢰구간(pp), 상대 개선과 신뢰구간, p-value, 결과. Guardrail 표에는 최대 악화 폭 열(검정할 수 없으면 `-`)과 허용 한도 열(악화 쪽 부호를 붙인 한도와 비열등·확인하지 못함·확인할 수 없음, 한도가 없으면 `-`, D-63)을 더한다. 품질 검사가 FAIL이면 숫자 없이 "Not computed"만 쓴다.
 - 요약 줄은 Primary 결과 한 줄과 `Warning:` 근거(있을 때)다.
 - 집계형 입력(D-53)으로 타당성이 충족이면, 요약과 타당성 섹션의 설명은 `VALIDITY_TEXT` 대신 `VALID_FROM_TOTALS`(합계로 할 수 있는 검사만 통과, 빈 값·중복·교차 배정은 확인 못 함, U05는 진술)다. 건너뛴 Q02·Q05·Q06은 "not run"과 이유를 적는다.
 - golden 파일은 `tests/golden/report_scenario_b.md`(시나리오 B, 입력 경로와 도구 버전은 고정값)다.
@@ -1936,6 +2015,17 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 - [x] **DB-4 이른 결과 보류 (D-62):** 가져온 시각과 확정 시각 + 권장 기간을 비교하는 V03, `HOLD` 근거와 다음 행동, `fetch` 경고 문구, 설계서의 V03 줄, 시나리오 S19.
   - 진행 메모 (2026-11-12): `checks.duration_days`(U01과 같이 쓴다)·`too_early`·`fetched_check`, `analysis.analyze`가 `InputInfo.query`가 있을 때만 V03을 더하고 `_hold`에 근거와 다음 행동(`NEXT_ACTIONS["early"]`)을 넣는다. `fetch.early_warning`은 `too_early`를 써서 권장 기간이 없으면 U01처럼 최소 7일로 보고, 분석이 V03으로 보류된다고 알린다. 설계서의 "데이터로 확인하는 항목"에 V03 줄(golden 두 개와 예제 `design.md` 갱신, 예제 리포트는 직접 올린 CSV라 그대로). 한국어 6문장. 테스트 8개 추가: S19 7개(권장 기간 정각·1초 이름·확정 전, 근거·다음 행동·시각 문장·현재까지의 방향, 직접 올린 CSV에는 V03 없음, 품질 FAIL이어도 V03 검사, 확정 시각 없음 `skipped`), 권장 기간 없는 경고 1개. 가져온 사본 분석 테스트는 권장 기간 정각에 가져오게 바꾸고 V03 통과를 확인한다. 화면 테스트는 확정 2일 뒤 가져온 사본이 "예" 답에도 `HOLD`인지 확인한다. README 두 언어의 peeking 항목과 한계 문장.
 
+### 12.11 v0.5 Guardrail 비열등성 (기준 문서 1.6, D-63)
+
+- [x] **GN-1 통계:** `stats_noninferiority.py`(판정, 표본 크기), 참조값·statsmodels 교차 검증·시뮬레이션 테스트.
+  - 진행 메모 (2026-11-12): `non_inferior`(신뢰구간의 악화 쪽 끝과 한도, 경계 미포함, 확인할 수 없으면 `None`), `harmful_margin`(악화 쪽 부호), `noninferiority_sample_size`. 테스트 `tests/test_stats_noninferiority.py` 30개: 표본 크기 기준값 6개(§6.2.2), statsmodels `NormalIndPower` 교차 검증 6개(이항·연속형, 절대·상대, 배정 비율), 시나리오 B 판정 4개(§6.5.4), 경계, increase 지표, 확인할 수 없음, 불가능한 입력 6개, decrease 지표의 100% 이상 상대 한도, 시뮬레이션 4개(20,000회, 한도와 같은 악화에서 α/2, 차이 0에서 검정력 0.80, 절대·상대).
+- [x] **GN-2 설계:** `GuardrailInputs`, 계획 표본의 `needs`, D025~D030(`validation_guardrails.py`), `record_inputs`의 `metric`, 프롬프트, `baseline` 명령의 Guardrail 열, 설계서·계획 표.
+  - 진행 메모 (2026-11-12): `needs`는 표본을 계산한 Guardrail이 있을 때만 채운다(없으면 `[]`, 예전 계획과 같은 뜻이라 예제 `spec.json`에는 빈 목록만 더해졌다). 계획 표본이 커지면 기간·종료 기준·가정도 그 값을 쓴다. 확정 화면의 설계 입력 표에 Guardrail 한도·기준값 행을 더했다(사용자가 확인하고 확정한다). 도구 거부 문구는 기존 것을 두고 Guardrail 기준값의 가정 금지 문구만 더했다. 과거 데이터에서 0%·100% 같은 쓸 수 없는 Guardrail 기준값은 그 Guardrail만 건너뛰고 이유를 보여 준다(Primary는 지금처럼 오류). 테스트: `tests/test_design_guardrails.py` 20개(계획 표본, D025~D030, 설계서·계획 표·한국어·확정 화면), `tests/test_agent_guardrails.py` 16개(기록, 거부 10가지, 0 한도, 가정 금지, 스키마, `set_metrics`의 지우기·유지), `tests/test_past_data_guardrails.py` 6개(계산과 기록, 열 없음, 0%, 빈 값, 바뀐 값, 명령). 공용 fixture의 Guardrail에 한도가 없어 D028이 생기므로 "문제 없음"을 기대하던 테스트 7곳은 D028만 있는지 보도록 바꿨다.
+- [x] **GN-3 분석:** `MetricResult`의 한도·판정, `decision.py`로 판단 옮기기와 규칙 3, 리포트 Guardrail 표·출시 전 확인 목록, 판단표 72개, S20~S22.
+  - 진행 메모 (2026-11-12): 리포트는 한도가 있는 Guardrail이 있을 때만 "허용 한도" 열("+0.50 pp: non-inferior"), 바뀐 Guardrail 안내 문단, 방법과 가정의 비열등 줄을 더한다. 한도가 없으면 리포트가 그대로라 예제 `report.md`와 golden 리포트는 바뀌지 않았다(`analysis.json`에는 null 세 필드가 더해졌다). 출시 검토 후보 근거는 한도 안을 확인한 Guardrail을 이름으로 적고, 한도가 없는 Guardrail이 있을 때만 "악화가 없다는 증거가 아님" 문장을 넣는다. 테스트: 판단표 72개와 규칙 3 근거·확인 목록 2개(`tests/test_analysis.py`), `tests/test_analysis_guardrails.py` 8개(S20, S21 절대·상대 3개, S22, 검정 불가, 한도 없음, 한국어).
+- [x] **GN-4 마무리:** README 두 언어, 한국어 문장, 예제·golden, 계획서 정리.
+  - 진행 메모 (2026-11-12): README 두 언어에 설계 대화의 허용 한도, 통계 방법(판정·표본 공식·한도 안의 유의한 악화), 판단 규칙, 한계 문장. 한국어 32문장. golden 설계서 두 개와 예제 `design.md`·`spec.json`·`analysis.json`을 다시 만들었다(Guardrail 입력 행, D028). `design_report.py`(415줄)·`agent/tools.py`(437줄)·`analysis.py`를 나눠 모두 400줄 아래다. `models.py`는 419줄이다(`stats.py` 420줄처럼 그대로 둔다). 실제 LLM으로 허용 한도 질문을 시험하지 않았고, 화면의 기준값 보기에서 Guardrail 행을 브라우저로 확인하지 않았다.
+
 ## 13. 기술적 위험과 대응
 
 | ID | 위험 | 가능성 | 영향 | 대응 | 조기 신호 |
@@ -2009,7 +2099,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 
 - ~~연속형 지표 (Welch t-검정), 비율 지표 (delta method)~~: 2026-11-11 기준 문서 1.4로 v0.3 범위에 넣었다(§12.9, D-56).
 - A/B/n 테스트와 다중 비교 보정
-- 단측·비열등성 검정 (Guardrail용)
+- ~~단측·비열등성 검정 (Guardrail용)~~: 2026-11-12 기준 문서 1.6으로 Guardrail 비열등성을 v0.5 범위에 넣었다(§12.11, D-63). 단측 검정과 Primary·Secondary의 비열등성은 그대로 후속이다.
 - 순차 검정, CUPED, Bayesian A/B 테스트
 - 세그먼트 분석, 이질적 효과 분석
 - 세션·클러스터 단위 배정
@@ -2063,6 +2153,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-12 | 기준 문서 1.6(Guardrail 비열등성, 소유자 승인). D-63, D-07 일부 대체, §2 `stats_noninferiority.py`·`validation_guardrails.py`·`decision.py`·`design_guardrails.py`·`agent/input_tools.py`, §3.2 `GuardrailInputs`·`SampleNeed`, §3.3 `MetricResult`의 한도·판정, §5.2 `record_inputs`의 `metric`, §5.4, §6.2.2, §6.5.4, §6.7.3 규칙 3, §6.7.4, §6.7.5, §7 D025~D030, §8.4, §9.2, §9.5, §10.1, §10.2, §12.11, §16 |
 | 2026-11-12 | 권장 기간 전에 가져온 결과는 판단 보류(사용자 결정). D-62, §2 `checks.py`, §3.3 `Check.code`, §4.2 `fetch`, §6.7.2 V03, §6.7.3 불변 조건과 현재까지의 방향, §6.7.5, §9.5 S19, §10.1, §10.2, §12.10 DB-4 |
 | 2026-11-12 | DB-1~DB-3 완료(D-61 구현). §2 `fetch.py`·`cli_fetch.py`, §4.2 `fetch`, §4.5 실험 보기 `query`와 `fetch` 응답, §10.2 재현 정보, §12.10 진행 메모 |
 | 2026-11-12 | 기준 문서 1.5(DB에서 데이터 가져오기, 소유자 승인). D-61, §4.1 `fetch`, §4.3 `EXPCOPILOT_DB_URL`, §4.5 화면 API, §6.8 `FETCH_CHUNK_ROWS`, §12.10 신설, §15 `sqlalchemy`(선택·개발), §16 |

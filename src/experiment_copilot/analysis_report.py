@@ -6,7 +6,7 @@ describe a decision. Number formats come from report.py (§10.3). The report is 
 in the request's language (D-41).
 """
 
-from experiment_copilot import analysis, config, interim, report_results, text
+from experiment_copilot import config, decision, interim, report_results, text
 from experiment_copilot.models import AnalysisResult, ExperimentSpec, MetricResult
 from experiment_copilot.report import (
     bullets,
@@ -46,7 +46,7 @@ CHECK_KINDS = ("data", "user", "unverifiable")
 
 def decision_label(code: str, lang: str) -> str:
     """The §6.7.3 display wording of a decision."""
-    return text.tr(lang, analysis.DECISION_LABELS[code])
+    return text.tr(lang, decision.DECISION_LABELS[code])
 
 
 def render_report(
@@ -191,6 +191,20 @@ def render_report(
         t(
             "- Difference interval: Δ ± z·SE with SE = √(p_c(1−p_c)/n_c + p_t(1−p_t)/n_t). "
             "Relative interval: on the log scale of p_t / p_c."
+        ),
+        *(
+            [
+                t(
+                    "- Guardrail non-inferiority (an acceptable worsening set in the design): "
+                    "the harmful end of the {level} interval must stay inside it, the same as "
+                    "a one-sided test at {half}. An absolute limit is compared with the "
+                    "difference, a relative one with the relative interval.",
+                    level=f"{1 - alpha:.0%}",
+                    half=f"{alpha / 2:g}",
+                )
+            ]
+            if any(m.margin is not None for m in result.metrics)
+            else []
         ),
         t(
             "- A metric is not tested when a group has fewer than {min_count} conversions or "

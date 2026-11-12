@@ -1354,4 +1354,100 @@ KO: dict[str, str] = {
         "결과로 결론을 내리지 마세요(peeking)."
     ),
     "(Only with results fetched by `expcopilot fetch`)": "(`expcopilot fetch`로 가져온 결과만)",
+    # Guardrail non-inferiority (D-63) -------------------------------------------------
+    "non-inferiority: the harmful end of the two-sided interval inside the margin "
+    "(one-sided at alpha/2), no true difference assumed": (
+        "비열등: 양측 신뢰구간의 악화 쪽 끝이 허용 한도 안(단측 alpha/2), 실제 차이 0 가정"
+    ),
+    "Each guardrail's non-inferiority test assumes the change leaves it as it is, and is "
+    "sized for the design's power on its own; the chance that all pass together is lower.": (
+        "Guardrail마다 비열등 검정은 변경이 그 지표를 바꾸지 않는다고 가정하고, 설계의 검정력에 "
+        "따로 맞춥니다. 모든 Guardrail이 함께 통과할 확률은 이보다 낮습니다."
+    ),
+    "Guardrail inputs for {names}, which are not guardrails analyzed here (binary, "
+    "continuous or ratio). Remove those inputs or fix the metric.": (
+        "분석하는 Guardrail(이항·연속형·비율)이 아닌 지표의 Guardrail 입력: {names}. 그 입력을 "
+        "지우거나 지표를 고치세요."
+    ),
+    "Guardrail `{name}`: {problems}.": "Guardrail `{name}`: {problems}.",
+    "Guardrail `{name}`: record both the acceptable worsening and whether it is relative "
+    "or absolute.": ("Guardrail `{name}`: 허용 한도와 그 종류(상대·절대)를 함께 기록하세요."),
+    "Guardrail `{name}` has an acceptable worsening but no baseline ({fields}), so the plan "
+    "is not sized for it: its non-inferiority may not be shown, which puts the decision on "
+    "hold.": (
+        "Guardrail `{name}`에 허용 한도는 있지만 기준값({fields})이 없어 계획 표본에 반영하지 "
+        "못했습니다. 비열등을 확인하지 못할 수 있고, 그러면 판단이 보류됩니다."
+    ),
+    "No acceptable worsening for: {names}. A result that is not significant will not mean "
+    "these are safe, and they do not count toward launch. Set the largest worsening you "
+    "could accept to have it checked.": (
+        "허용 한도가 없는 Guardrail: {names}. 유의하지 않은 결과가 나와도 안전하다는 뜻이 아니고, "
+        "출시 조건에 들어가지 않습니다. 받아들일 수 있는 최대 악화 폭을 정하면 비열등을 "
+        "확인합니다."
+    ),
+    "Guardrail `{name}`'s non-inferiority test sets the planned sample ({groups}); the "
+    "primary metric alone needs {primary}.": (
+        "Guardrail `{name}`의 비열등 검정 때문에 계획 표본이 정해졌습니다({groups}). Primary "
+        "지표만 보면 {primary}입니다."
+    ),
+    "the acceptable worsening must be above 0": "허용 한도는 0보다 커야 합니다",
+    "a relative worsening of a metric that should increase must be below 100%": (
+        "늘어야 좋은 지표의 상대 허용 한도는 100%보다 작아야 합니다"
+    ),
+    "an absolute worsening of a rate must be below 100 pp": (
+        "비율 지표의 절대 허용 한도는 100%p보다 작아야 합니다"
+    ),
+    "the baseline rate must be between 0 and 1": "기준 전환율은 0과 1 사이여야 합니다",
+    "{name} must be above 0": "{name} 값은 0보다 커야 합니다",
+    "a {kind} guardrail does not take {fields}": (
+        "{kind} Guardrail에는 {fields} 입력을 쓰지 않습니다"
+    ),
+    "`{name}`: acceptable worsening ({type})": "`{name}`: 허용 한도 ({type})",
+    "Sample each test needs; the plan uses the largest:": (
+        "검정마다 필요한 표본입니다. 가장 큰 값을 계획 표본으로 씁니다:"
+    ),
+    "The plan uses the largest sample any test needs:": (
+        "검정마다 필요한 표본 중 가장 큰 값을 계획 표본으로 씁니다:"
+    ),
+    "Test": "검정",
+    "Primary `{name}`": "Primary `{name}`",
+    "Guardrail `{name}` (non-inferiority)": "Guardrail `{name}` (비열등)",
+    "Guardrail `{name}` was not shown to stay within its acceptable worsening (non-inferiority).": (
+        "Guardrail `{name}`의 악화가 허용 한도 안이라는 것(비열등)을 확인하지 못했습니다."
+    ),
+    "Within their acceptable worsening (non-inferiority shown): {names}. That does not mean "
+    "they are unaffected.": ("허용 한도 안(비열등 확인): {names}. 영향이 없다는 뜻은 아닙니다."),
+    "This result cannot say that the guardrail stays within its acceptable worsening. Do "
+    "not widen the limit after seeing the results; consider running the experiment again "
+    "with a plan sized from that guardrail's baseline.": (
+        "이 결과로는 그 Guardrail이 허용 한도 안이라고 말할 수 없습니다. 결과를 본 뒤 한도를 "
+        "넓히지 말고, 그 Guardrail의 기준값으로 표본을 계산한 설계로 다시 실험할지 검토하세요."
+    ),
+    "Not significant does not mean safe. The worst case is the end of the confidence "
+    "interval on the harmful side. A guardrail with an acceptable worsening, set in the "
+    "design before the results, is non-inferior when its worst case stays inside that limit "
+    "(a one-sided test at {half}); that does not mean it is unaffected. For a guardrail "
+    "without one, whether you can accept the worst case is your call.": (
+        "유의하지 않다고 안전한 것은 아닙니다. 최대 악화 폭은 신뢰구간의 악화 쪽 끝입니다. 결과를 "
+        "보기 전 설계에서 허용 한도를 정한 Guardrail은 최대 악화 폭이 한도 안이면 비열등입니다"
+        "(단측 {half} 검정). 영향이 없다는 뜻은 아닙니다. 허용 한도가 없는 Guardrail은 최대 악화 "
+        "폭을 받아들일 수 있는지 직접 판단하세요."
+    ),
+    "Acceptable worsening": "허용 한도",
+    "non-inferior": "비열등",
+    "not shown": "확인하지 못함",
+    "cannot tell": "확인할 수 없음",
+    "- Guardrail non-inferiority (an acceptable worsening set in the design): the harmful "
+    "end of the {level} interval must stay inside it, the same as a one-sided test at "
+    "{half}. An absolute limit is compared with the difference, a relative one with the "
+    "relative interval.": (
+        "- Guardrail 비열등(설계에서 정한 허용 한도): {level} 신뢰구간의 악화 쪽 끝이 한도 안에 "
+        "있어야 합니다. 단측 {half} 검정과 같습니다. 절대 한도는 차이의, 상대 한도는 상대 변화의 "
+        "신뢰구간과 비교합니다."
+    ),
+    "its columns are not in the file": "파일에 그 열이 없습니다",
+    "Also for the guardrails {names}.": "Guardrail {names}의 기준값도 계산했습니다.",
+    "Guardrail `{name}` was not computed: {reason}": (
+        "Guardrail `{name}`의 기준값은 계산하지 않았습니다: {reason}"
+    ),
 }

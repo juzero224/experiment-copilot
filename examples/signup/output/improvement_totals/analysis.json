@@ -68,7 +68,10 @@
       "type": "binary",
       "t": null,
       "df": null,
-      "units_needed": null
+      "units_needed": null,
+      "margin": null,
+      "margin_type": null,
+      "non_inferior": null
     },
     {
       "metric": "had_error",
@@ -108,7 +111,10 @@
       "type": "binary",
       "t": null,
       "df": null,
-      "units_needed": null
+      "units_needed": null,
+      "margin": null,
+      "margin_type": null,
+      "non_inferior": null
     }
   ],
   "validity": {

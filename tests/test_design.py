@@ -19,7 +19,8 @@ def codes(spec_data) -> list[str]:
 def test_valid_spec_has_no_issues_and_the_expected_plan(spec_data):
     spec = recompute(ExperimentSpec.model_validate(spec_data))
 
-    assert spec.validation == []
+    # The fixture's guardrail has no acceptable worsening (D-63).
+    assert [issue.code for issue in spec.validation] == ["D028"]
     assert (spec.plan.n_control, spec.plan.n_treatment, spec.plan.n_total) == (14749, 14749, 29498)
     assert (spec.plan.required_days, spec.plan.recommended_days) == (15, 21)
     assert spec.plan.p_treatment == pytest.approx(0.11)
@@ -65,7 +66,7 @@ def test_without_daily_users_the_plan_has_no_duration(spec_data):
 
     assert spec.plan.required_days is None
     assert "Analyze once" in spec.plan.stopping_rule
-    assert [issue.code for issue in spec.validation] == ["D007"]
+    assert [issue.code for issue in spec.validation] == ["D007", "D028"]
 
 
 def edit(spec_data, path, value):
@@ -147,7 +148,8 @@ def test_three_binary_guardrails_do_not_warn(spec_data):
 def test_messages_say_what_to_change(spec_data):
     spec_data["inputs"]["baseline_rate"] = user_input(0.95)
 
-    [issue] = [i for i in validate_design(ExperimentSpec.model_validate(spec_data))]
+    issues = validate_design(ExperimentSpec.model_validate(spec_data))
+    [issue] = [i for i in issues if i.code != "D028"]
 
     assert issue.code == "D005"
     assert "104.50%" in issue.message

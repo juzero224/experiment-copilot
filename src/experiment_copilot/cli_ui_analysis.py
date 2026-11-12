@@ -141,22 +141,15 @@ def _recorded(spec_path: Path, spec: ExperimentSpec, loaded, summary) -> dict:
         storage.save_text(spec_path.with_name("design.md"), design_report.render_design(updated))
     except OSError as error:
         raise _save_failed(spec_path.parent, error, lang) from None
-    lines = [
-        t(
-            "From {rows} units of {file}, for the primary metric `{metric}`.",
-            rows=report.count(summary.rows),
-            file=Path(loaded.info.path).name,
-            metric=summary.metric.name,
-        )
-    ]
+    lines = cli_baseline.summary_lines(summary, Path(loaded.info.path).name, t)
     if replaced:
-        names = ", ".join(t(cli_baseline.LABELS[name]) for name in replaced)
+        names = ", ".join(cli_baseline.label(key, t) for key in replaced)
         lines.append(t("Replaced the earlier values of: {names}.", names=names))
     lines += [f"{i.code} {i.message}" for i in updated.validation if i.code == "D023"]
     return {
         "values": [
-            {"label": t(cli_baseline.LABELS[name]), "value": cli_baseline.shown(name, value)}
-            for name, value in summary.values.items()
+            {"label": cli_baseline.label(key, t), "value": cli_baseline.shown(key, value)}
+            for key, value in cli_baseline.computed(summary)
         ],
         "lines": [t("Warning: {warning}", warning=w) for w in loaded.warnings] + lines,
     }

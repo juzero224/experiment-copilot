@@ -96,6 +96,18 @@ VOLUME_FIELDS = {
 }
 
 
+class GuardrailInputs(_Model):
+    """One guardrail's non-inferiority inputs (D-63): the largest worsening the user accepts
+    and, to size the test, the guardrail's baseline (a rate, or a mean and an SD)."""
+
+    margin: Sourced[float] | None = None  # > 0, in the margin type's units
+    margin_type: Sourced[Literal["relative", "absolute"]] | None = None
+    baseline_rate: Sourced[float] | None = None  # binary guardrail
+    baseline_mean: Sourced[float] | None = None  # continuous or ratio guardrail
+    baseline_sd: Sourced[float] | None = None
+    baseline_skewness: Sourced[float] | None = None  # from past data only
+
+
 class DesignInputs(_Model):
     baseline_rate: Sourced[float] | None = None  # binary primary
     # Continuous or ratio primary (D-56): the baseline mean (or ratio), the standard deviation
@@ -117,6 +129,7 @@ class DesignInputs(_Model):
     traffic_fraction: Sourced[float] = Field(
         default_factory=lambda: _default(config.DEFAULT_TRAFFIC_FRACTION)
     )
+    guardrails: dict[str, GuardrailInputs] = {}  # guardrail metric name -> its inputs (D-63)
 
     def volume_field(self) -> str | None:
         """The one volume field that is set; None when none or more than one is (D018)."""
@@ -185,8 +198,20 @@ class MdeOption(_Model):
     exceeds_max_days: bool  # recommended_days > MAX_RECOMMENDED_DAYS
 
 
+class SampleNeed(_Model):
+    """Units per group one test needs: the primary's, or a guardrail's non-inferiority
+    test (D-63)."""
+
+    metric: str
+    role: Literal["primary", "guardrail"]
+    method: str
+    n_control: int
+    n_treatment: int
+
+
 class SampleSizePlan(_Model):
-    """Derived values. Only design.recompute() writes these."""
+    """Derived values. Only design.recompute() writes these. n_control and n_treatment are
+    the largest of `needs` (D-63); the target is the primary's."""
 
     method: str
     p_control: float
@@ -201,6 +226,9 @@ class SampleSizePlan(_Model):
     stopping_rule: str
     assumptions: list[str]
     computed_with: str
+    # The primary and each guardrail sized for non-inferiority; empty in plans from before
+    # D-63, which are the primary's alone.
+    needs: list[SampleNeed] = []
 
 
 class ValidationIssue(_Model):
@@ -280,6 +308,11 @@ class MetricResult(_Model):
     t: float | None = None  # Welch t statistic (continuous)
     df: float | None = None  # Welch–Satterthwaite degrees of freedom (continuous)
     units_needed: int | None = None  # per group, for the approximation of §6.5.3
+    # Guardrails with a margin (D-63): the margin as designed, and whether the harmful end of
+    # the interval is inside it; None when that cannot be told (§6.5.4).
+    margin: float | None = None
+    margin_type: Literal["relative", "absolute"] | None = None
+    non_inferior: bool | None = None
 
 
 class SRMResult(_Model):

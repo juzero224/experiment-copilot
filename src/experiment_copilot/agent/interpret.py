@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from experiment_copilot import analysis, config, text
+from experiment_copilot import config, decision, text
 from experiment_copilot.agent import prompts
 from experiment_copilot.agent.client import LLMError
 from experiment_copilot.models import AnalysisResult, ExperimentSpec, Interpretation
@@ -65,7 +65,7 @@ def payload(result: AnalysisResult, spec: ExperimentSpec) -> dict:
             # The direction so far stays out, so the model cannot strengthen it (D-42).
             **result.decision.model_dump(exclude={"provisional"}),
             "label": text.tr(
-                text.language(spec.request), analysis.DECISION_LABELS[result.decision.code]
+                text.language(spec.request), decision.DECISION_LABELS[result.decision.code]
             ),
         },
     }

@@ -63,6 +63,8 @@
 | Treatment share | 50.00% | default |
 | Daily eligible users | 1,000 | user: "1,000 new visitors a day" |
 | Traffic fraction | 100.00% | default |
+| `had_error`: acceptable worsening (type not given) | - | not given |
+| `had_error`: baseline rate | - | not given |
 
 ## Sample size and duration
 
@@ -171,7 +173,9 @@ Every report lists these as not checked.
 
 ## Validation
 
-No issues.
+| Code | Severity | Message |
+|---|---|---|
+| D028 | info | No acceptable worsening for: `had_error`. A result that is not significant will not mean these are safe, and they do not count toward launch. Set the largest worsening you could accept to have it checked. |
 
 ## Risks and how they are handled
 

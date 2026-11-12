@@ -6,12 +6,22 @@ so a hand-edited spec with a stale plan is still judged correctly. The rules are
 validation.py. Messages are written in the request's language (D-41).
 """
 
-from experiment_copilot import __version__, report, stats, stats_means, text, validation
+from experiment_copilot import (
+    __version__,
+    report,
+    stats,
+    stats_means,
+    stats_noninferiority,
+    text,
+    validation,
+    validation_guardrails,
+)
 from experiment_copilot.models import (
     VOLUME_FIELDS,
     DesignInputs,
     ExperimentSpec,
     Metric,
+    SampleNeed,
     SampleSizePlan,
     ValidationIssue,
 )
@@ -33,16 +43,18 @@ def recompute(spec: ExperimentSpec) -> ExperimentSpec:
 
 
 def validate_design(spec: ExperimentSpec) -> list[ValidationIssue]:
-    """Deterministic design checks D001-D023 (§7)."""
+    """Deterministic design checks D001-D030 (§7)."""
     lang = text.language(spec.request)
     t = text.translator(lang)
     issues = [
         *validation.variant_issues(spec, t),
         *validation.metric_issues(spec, t),
         *validation.input_issues(spec, primary_metric(spec), t),
+        *validation_guardrails.guardrail_issues(spec, t),
     ]
     plan = _plan(spec)
     issues += validation.plan_issues(plan, t)
+    issues += validation_guardrails.plan_issues(plan, spec, lang)
     issues += validation.approximation_issues(spec, plan, t)
     return issues + validation.context_issues(spec, lang)
 
@@ -75,14 +87,28 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
         size = stats_means.mean_sample_size(
             inputs.baseline_mean.value, inputs.baseline_sd.value, *common
         )
+    lang = text.language(spec.request)
+    t = text.translator(lang)
+    needs = _guardrail_needs(spec, t)
+    if needs:  # D-63: the plan is the largest of the primary's and each guardrail's
+        needs.insert(
+            0,
+            SampleNeed(
+                metric=primary.name,
+                role="primary",
+                method=t(size.method),
+                n_control=size.n_control,
+                n_treatment=size.n_treatment,
+            ),
+        )
+    n_control = max([size.n_control, *(need.n_control for need in needs)])
+    n_treatment = max([size.n_treatment, *(need.n_treatment for need in needs)])
     days = None
     daily = inputs.daily_eligible()
     if daily is not None:
-        days = stats.duration(size.n_total, daily, inputs.traffic_fraction.value)
+        days = stats.duration(n_control + n_treatment, daily, inputs.traffic_fraction.value)
 
-    lang = text.language(spec.request)
-    t = text.translator(lang)
-    groups = report.planned_groups(spec, size.n_control, size.n_treatment, lang)
+    groups = report.planned_groups(spec, n_control, n_treatment, lang)
     # Outcomes keep arriving for the measurement window after the last unit enters (D-40).
     wait = (
         t(
@@ -115,6 +141,8 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
             stats.SAMPLE_SIZE_ASSUMPTIONS if binary else stats_means.MEAN_SAMPLE_SIZE_ASSUMPTIONS
         )
     ]
+    if needs:
+        assumptions.append(t(stats_noninferiority.NONINFERIORITY_ASSUMPTION))
     if days is not None:
         assumptions.append(t(stats.DURATION_ASSUMPTION))
 
@@ -124,15 +152,44 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
         p_treatment=size.p_treatment,
         absolute_effect=size.absolute_effect,
         relative_effect=size.relative_effect,
-        n_control=size.n_control,
-        n_treatment=size.n_treatment,
-        n_total=size.n_total,
+        n_control=n_control,
+        n_treatment=n_treatment,
+        n_total=n_control + n_treatment,
         required_days=days.required_days if days else None,
         recommended_days=days.recommended_days if days else None,
         stopping_rule=stopping_rule,
         assumptions=assumptions,
         computed_with=f"experiment-copilot {__version__}",
+        needs=needs,
     )
+
+
+def _guardrail_needs(spec: ExperimentSpec, t) -> list[SampleNeed]:
+    """The sample each sizable guardrail's non-inferiority test needs (§6.2.2, D-63)."""
+    inputs = spec.inputs
+    needs = []
+    for metric, entry in validation_guardrails.sizable(spec):
+        binary = metric.type == "binary"
+        n_control, n_treatment = stats_noninferiority.noninferiority_sample_size(
+            entry.baseline_rate.value if binary else entry.baseline_mean.value,
+            None if binary else entry.baseline_sd.value,
+            entry.margin.value,
+            entry.margin_type.value,
+            metric.desired_direction,
+            inputs.alpha.value,
+            inputs.power.value,
+            inputs.treatment_share.value,
+        )
+        needs.append(
+            SampleNeed(
+                metric=metric.name,
+                role="guardrail",
+                method=t(stats_noninferiority.NONINFERIORITY_SAMPLE_SIZE_METHOD),
+                n_control=n_control,
+                n_treatment=n_treatment,
+            )
+        )
+    return needs
 
 
 def _input_issues_block_plan(spec: ExperimentSpec) -> bool:

@@ -12,8 +12,9 @@ def spec_data() -> dict:
     """A valid draft spec for the signup scenario, as JSON-ready data that tests can edit.
     The request is in English, so its documents are in English (D-41).
 
-    No validation issues: two variants, one binary primary, one binary guardrail, and all
-    inputs given. Expected plan: 14,749 users per group, 15 days required, 21 recommended.
+    Two variants, one binary primary, one binary guardrail, and all inputs given; the only
+    validation issue is D028 (the guardrail has no acceptable worsening, D-63). Expected
+    plan: 14,749 users per group, 15 days required, 21 recommended.
     """
     return {
         "id": "20261024-signup-button",

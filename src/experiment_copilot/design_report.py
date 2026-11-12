@@ -8,8 +8,8 @@ past 400 lines (§2.3).
 
 from collections.abc import Callable
 
-from experiment_copilot import checks, config, design_data, report, text
-from experiment_copilot.models import ExperimentSpec, Sourced
+from experiment_copilot import checks, config, design_data, design_guardrails, report, text
+from experiment_copilot.models import ExperimentSpec
 
 
 def render_design(spec: ExperimentSpec) -> str:
@@ -120,14 +120,18 @@ def render_design(spec: ExperimentSpec) -> str:
         *(
             []
             if numeric
-            else [_input_row(t("Baseline rate"), inputs.baseline_rate, report.rate, lang)]
+            else [report.input_row(t("Baseline rate"), inputs.baseline_rate, report.rate, lang)]
         ),
-        _input_row(t("MDE ({type})", type=mde_type), inputs.mde, mde_format, lang),
-        _input_row(t("Significance level (two-sided)"), inputs.alpha, lambda v: f"{v:g}", lang),
-        _input_row(t("Power"), inputs.power, report.rate, lang),
-        _input_row(t("Treatment share"), inputs.treatment_share, report.rate, lang),
+        report.input_row(t("MDE ({type})", type=mde_type), inputs.mde, mde_format, lang),
+        report.input_row(
+            t("Significance level (two-sided)"), inputs.alpha, lambda v: f"{v:g}", lang
+        ),
+        report.input_row(t("Power"), inputs.power, report.rate, lang),
+        report.input_row(t("Treatment share"), inputs.treatment_share, report.rate, lang),
         *(
-            _input_row(t(report.VOLUME_LABELS[name]), getattr(inputs, name), report.count, lang)
+            report.input_row(
+                t(report.VOLUME_LABELS[name]), getattr(inputs, name), report.count, lang
+            )
             for name in report.volume_inputs(inputs)
         ),
         *(
@@ -135,7 +139,8 @@ def render_design(spec: ExperimentSpec) -> str:
             if (average := report.daily_average(inputs, lang))
             else []
         ),
-        _input_row(t("Traffic fraction"), inputs.traffic_fraction, report.rate, lang),
+        report.input_row(t("Traffic fraction"), inputs.traffic_fraction, report.rate, lang),
+        *design_guardrails.input_rows(spec, lang),
         "",
         f"## {t('Sample size and duration')}",
         "",
@@ -168,6 +173,7 @@ def render_design(spec: ExperimentSpec) -> str:
             f"| {t('Total')} | {report.amount(plan.n_total, unit, lang)} |",
             f"| {t('Required duration')} | {required} |",
             f"| {t('Recommended duration')} | {recommended} |",
+            *design_guardrails.needs_table(spec, lang),
             "",
             t("Statistical assumptions:"),
             "",
@@ -312,26 +318,17 @@ def _quote(text_: str) -> list[str]:
     return [f"> {line}" if line else ">" for line in text_.splitlines() or [""]]
 
 
-def _input_row(label: str, value: Sourced | None, fmt: Callable, lang: str) -> str:
-    if value is None:
-        return f"| {label} | - | {text.tr(lang, 'not given')} |"
-    source = text.tr(lang, str(value.source))
-    if value.evidence:
-        source += f': "{report.cell(value.evidence)}"'
-    return f"| {label} | {fmt(value.value)} | {source} |"
-
-
 def _baseline_rows(inputs, lang: str) -> list[str]:
     """A continuous or ratio primary's baseline: mean, standard deviation and, from past
     data, skewness (D-56, D-57)."""
     t = text.translator(lang)
     rows = [
-        _input_row(t("Baseline mean (or ratio)"), inputs.baseline_mean, report.number, lang),
-        _input_row(t("Standard deviation per unit"), inputs.baseline_sd, report.number, lang),
+        report.input_row(t("Baseline mean (or ratio)"), inputs.baseline_mean, report.number, lang),
+        report.input_row(t("Standard deviation per unit"), inputs.baseline_sd, report.number, lang),
     ]
     if inputs.baseline_skewness is not None:
         rows.append(
-            _input_row(
+            report.input_row(
                 t("Skewness of the values"), inputs.baseline_skewness, lambda v: f"{v:.2f}", lang
             )
         )

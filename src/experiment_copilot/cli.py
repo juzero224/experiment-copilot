@@ -15,11 +15,22 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from experiment_copilot import __version__, config, design, design_report, report, storage, text
+from experiment_copilot import (
+    __version__,
+    config,
+    design,
+    design_report,
+    report,
+    storage,
+    text,
+    validation_guardrails,
+)
 from experiment_copilot.agent.client import OpenAIClient
+from experiment_copilot.design_guardrails import baseline_fields, margin_text
 from experiment_copilot.models import (
     DesignInputs,
     ExperimentSpec,
+    GuardrailInputs,
     SampleSize,
     SampleSizePlan,
     Sourced,
@@ -128,16 +139,33 @@ def _llm_client(model: str | None) -> OpenAIClient:
 
 def _design_inputs_table(spec: ExperimentSpec) -> Table:
     lang = text.language(spec.request)
+    t = text.translator(lang)
     primary = design.primary_metric(spec)
-    return _inputs_table(
-        text.tr(lang, "Design inputs"),
+    table = _inputs_table(
+        t("Design inputs"),
         spec.inputs,
         primary.desired_direction,
-        text.tr(lang, "primary metric '{name}'", name=primary.name),
+        t("primary metric '{name}'", name=primary.name),
         spec.plan,
         lang,
         primary.type,
     )
+    # Each guardrail's acceptable worsening and baseline, confirmed with the rest (D-63).
+    for name, metric in validation_guardrails.analyzed_guardrails(spec).items():
+        entry = spec.inputs.guardrails.get(name, GuardrailInputs())
+        kind = t(entry.margin_type.value) if entry.margin_type else "?"
+        table.add_row(
+            t("`{name}`: acceptable worsening ({type})", name=name, type=kind),
+            _shown(entry.margin, lambda v, m=metric, e=entry: margin_text(v, m, e, lang)),
+            _source(entry.margin, lang),
+        )
+        for field, label, fmt in baseline_fields(metric):
+            value = getattr(entry, field)
+            if value is not None:
+                table.add_row(
+                    f"`{name}`: {t(label).lower()}", fmt(value.value), _source(value, lang)
+                )
+    return table
 
 
 def _save_failed(folder: Path, error: OSError, lang: str) -> NoReturn:

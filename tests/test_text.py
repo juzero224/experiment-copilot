@@ -14,19 +14,20 @@ from pathlib import Path
 import pytest
 
 from experiment_copilot import (
-    analysis,
     analysis_report,
     checks,
     cli_baseline,
     cli_ui_design,
     cli_ui_strings,
     config,
+    decision,
     design_report,
     interim,
     report,
     report_results,
     stats,
     stats_means,
+    stats_noninferiority,
     text,
 )
 from experiment_copilot.agent import design_agent
@@ -106,8 +107,8 @@ CONSTANTS = {
     *checks.TOTALS_CHECKS.values(),
     *checks.NUMERIC_CHECKS.values(),
     *(item for _, item in checks.UNVERIFIABLE),
-    *analysis.DECISION_LABELS.values(),
-    *analysis.NEXT_ACTIONS.values(),
+    *decision.DECISION_LABELS.values(),
+    *decision.NEXT_ACTIONS.values(),
     *analysis_report.DATA_STATUS.values(),
     *analysis_report.USER_STATUS.values(),
     *analysis_report.VALIDITY_TEXT.values(),
@@ -122,6 +123,9 @@ CONSTANTS = {
     stats_means.RATIO_TEST_METHOD,
     stats_means.MEAN_SAMPLE_SIZE_METHOD,
     *stats_means.MEAN_SAMPLE_SIZE_ASSUMPTIONS,
+    stats_noninferiority.NONINFERIORITY_SAMPLE_SIZE_METHOD,
+    stats_noninferiority.NONINFERIORITY_ASSUMPTION,
+    *report_results.MARGIN_VERDICTS.values(),
     NO_API_KEY_HELP,
     interim.INVALID_WARNING,
     *report.VOLUME_LABELS.values(),

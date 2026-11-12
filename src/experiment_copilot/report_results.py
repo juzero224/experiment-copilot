@@ -6,7 +6,7 @@ Wording follows the expression rules (§10.4): not significant is never "no effe
 "safe". Number formats come from report.py (§10.3).
 """
 
-from experiment_copilot import text
+from experiment_copilot import stats_noninferiority, text
 from experiment_copilot.models import (
     AnalysisResult,
     AssumedBaseline,
@@ -89,17 +89,33 @@ def results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[str
                 total=total,
             )
         )
-        lines += [
+        margins = any(m.margin is not None for m in guardrails)
+        caution = (
             t(
+                "Not significant does not mean safe. The worst case is the end of the "
+                "confidence interval on the harmful side. A guardrail with an acceptable "
+                "worsening, set in the design before the results, is non-inferior when its "
+                "worst case stays inside that limit (a one-sided test at {half}); that does "
+                "not mean it is unaffected. For a guardrail without one, whether you can "
+                "accept the worst case is your call.",
+                half=f"{alpha / 2:g}",
+            )
+            if margins  # D-63
+            else t(
                 "Not significant does not mean safe: the sample size was planned for the "
                 "primary metric, so guardrails have little power to detect harm. The worst "
                 "case is the end of the confidence interval on the harmful side; whether you "
                 "can accept it is your call."
-            ),
+            )
+        )
+        lines += [
+            caution,
             "",
             tested,
             "",
-            *_metric_table(guardrails, lang, worst_case=True),
+            *_metric_table(
+                guardrails, lang, worst_case=True, margins=_directions(spec) if margins else None
+            ),
         ]
     else:
         lines.append(t("None."))
@@ -160,7 +176,15 @@ def _assumed_baseline(compared: AssumedBaseline, lang: str) -> str:
     return " ".join(sentences)
 
 
-def _metric_table(metrics: list[MetricResult], lang: str, *, worst_case: bool) -> list[str]:
+def _metric_table(
+    metrics: list[MetricResult],
+    lang: str,
+    *,
+    worst_case: bool,
+    margins: dict[str, str] | None = None,
+) -> list[str]:
+    """One row per metric. `worst_case` adds the guardrails' worst case, and `margins` (each
+    metric's desired direction) their acceptable worsening and verdict (D-63)."""
     t = text.translator(lang)
     header = (
         f"| {t('Metric')} | {t('Control')} | {t('Treatment')} | {t('Difference (CI)')} "
@@ -169,6 +193,8 @@ def _metric_table(metrics: list[MetricResult], lang: str, *, worst_case: bool) -
     rule = "|---|---|---|---|---|---|---|"
     if worst_case:
         header, rule = header + f" {t('Worst case')} |", rule + "---|"
+    if margins is not None:
+        header, rule = header + f" {t('Acceptable worsening')} |", rule + "---|"
     rows = [header, rule]
     for m in metrics:
         relative_cell = "-" if m.rel_lift is None else relative(m.rel_lift)
@@ -193,8 +219,30 @@ def _metric_table(metrics: list[MetricResult], lang: str, *, worst_case: bool) -
                     else metric_change(worst, m.type, lang)
                 )
                 row += f" {shown} |"
+        if margins is not None:
+            row += f" {_margin_cell(m, margins[m.metric], lang)} |"
         rows.append(row)
     return rows
+
+
+MARGIN_VERDICTS = {
+    True: "non-inferior",
+    False: "not shown",
+    None: "cannot tell",
+}
+
+
+def _margin_cell(m: MetricResult, direction: str, lang: str) -> str:
+    """'+0.50 pp: non-inferior', the margin signed as a worsening, or '-' without one."""
+    if m.margin is None:
+        return "-"
+    signed = stats_noninferiority.harmful_margin(m.margin, direction)
+    limit = metric_change(signed, m.type, lang) if m.margin_type == "absolute" else relative(signed)
+    return f"{limit}: {text.tr(lang, MARGIN_VERDICTS[m.non_inferior])}"
+
+
+def _directions(spec: ExperimentSpec) -> dict[str, str]:
+    return {m.name: m.desired_direction for m in spec.metrics}
 
 
 def _span(low: str, high: str, t) -> str:

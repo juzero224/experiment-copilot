@@ -35,7 +35,8 @@ def test_validate_reports_the_plan_without_changing_the_file(tmp_path, spec_data
     assert result.exit_code == 0, out
     assert "14,749 users" in out
     assert "21 days" in out
-    assert "Validation: no issues." in out
+    # The fixture's guardrail has no acceptable worsening (D-63).
+    assert re.findall(r"\bD\d{3}\b", out) == ["D028"]
     assert path.read_bytes() == before
     assert not (tmp_path / "design.md").exists()
 
@@ -73,7 +74,8 @@ def test_confirm_with_yes_marks_the_spec_designed_and_saves_it(tmp_path, spec_da
     assert saved.confirmed_at is not None
     assert saved.updated_at == saved.confirmed_at
     assert saved.plan.n_control == 14749
-    assert saved.validation == []
+    # The fixture's guardrail has no acceptable worsening (D-63).
+    assert [issue.code for issue in saved.validation] == ["D028"]
     assert saved.request == spec_data["request"]  # Korean text survives the round trip
     assert b"\r\n" not in path.read_bytes()
 
