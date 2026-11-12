@@ -7,13 +7,13 @@ Wording follows the expression rules (§10.4): not significant is never "no effe
 """
 
 from experiment_copilot import stats_noninferiority, text
-from experiment_copilot.models import (
+from experiment_copilot.analysis_models import (
     AnalysisResult,
     AssumedBaseline,
-    ExperimentSpec,
     GroupStats,
     MetricResult,
 )
+from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import (
     cell,
     count,

@@ -7,13 +7,8 @@ out of analysis.py when Guardrail non-inferiority (D-63) took it past 400 lines 
 """
 
 from experiment_copilot import text
-from experiment_copilot.models import (
-    Decision,
-    ExperimentSpec,
-    MetricResult,
-    Provisional,
-    Validity,
-)
+from experiment_copilot.analysis_models import Decision, MetricResult, Provisional, Validity
+from experiment_copilot.models import ExperimentSpec
 
 # §6.7.3 display wording; nothing stronger may be shown for a decision (§10.4).
 DECISION_LABELS = {

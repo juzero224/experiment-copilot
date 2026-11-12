@@ -267,5 +267,13 @@
     "provisional": null
   },
   "interpretation": null,
-  "assumed_baseline": null
+  "assumed_baseline": null,
+  "history": {
+    "earlier": [],
+    "unreadable": 0,
+    "looks": [
+      1.041938004688721
+    ],
+    "false_positive": null
+  }
 }

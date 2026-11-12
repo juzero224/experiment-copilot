@@ -125,6 +125,7 @@
 | D-61 | DB에서 데이터 가져오기 (v0.4, 기준 문서 1.5) | 새 명령 `expcopilot fetch --spec SPEC [--sql FILE]`이 SQLAlchemy로 환경 변수 `EXPCOPILOT_DB_URL`의 DB에 접속해 SQL 파일을 한 번 실행하고, 행을 `FETCH_CHUNK_ROWS`씩 받아 `<실험>/data/<SQL 이름>-<SHA-256 앞 8자>.csv`로 쓴다. 같은 이름의 `.fetch.json`에 쿼리 원문, 쿼리 SHA-256, 실행 시각, 비밀번호를 가린 연결 정보, 행 수를 남긴다. SQL 기본 위치는 확정된 설계면 `queries/results.sql`(실험 결과), 초안이면 `queries/baseline.sql`(과거 데이터)이고, 가져온 뒤는 `analyze`·`baseline`과 같다(리포트의 재현 정보에 쿼리 기록). 확정된 설계를 "확정 시각 + 권장 기간"보다 먼저 가져오면 peeking 경고를 낸다(그 사본의 분석은 V03으로 보류, D-62). 연결은 커밋하지 않고 닫는다(쓰기 쿼리는 되돌리지만 DB에 따라 바로 반영될 수 있어 읽기 전용 계정을 권한다). 값은 그대로 글자로 쓰고 NULL은 빈칸이다(Q02가 알린다). 화면은 실험 폴더의 SQL 파일만 보여 주고 실행한다. SQLAlchemy는 선택 의존성(`[db]`)이고 드라이버는 사용자가 설치한다 | 사용자 결정 (2026-11-12): 기준 문서 변경 승인, SQLAlchemy 연결 URL, CLI와 화면 모두, 실험 결과와 과거 데이터 모두. 오픈소스로 여러 DB를 지원하려면 DB마다 연결을 만드는 대신 SQLAlchemy 방언에 맡긴다. `text()`는 `:이름`을 바인드 변수로 읽어 `::date` 같은 SQL을 깨뜨리므로 `exec_driver_sql`로 원문을 보낸다 |
 | D-62 | 권장 기간 전에 가져온 결과는 판단 보류 | DB에서 가져온 사본(`.fetch.json`이 있는 입력)이면 데이터로 확인하는 항목 V03을 더한다: 가져온 시각 ≥ 설계 확정 시각 + 권장 기간(spec의 `recommended_days`, 없으면 U01처럼 `MIN_DURATION_DAYS`). 실패하면 미완료라 사용자 답과 상관없이 `HOLD`이고, 근거와 다음 행동(권장 기간이 지난 뒤 다시 가져와 분석, peeking)을 넣는다. 데이터 품질 검사가 실패해도 V03은 데이터를 읽지 않으므로 검사한다. 확정 시각이 없는 spec은 `skipped`다. 직접 올린 CSV에는 가져온 시각이 없어 V03이 없고 U01(사용자 진술)만 남는다. `fetch`의 peeking 경고는 같은 기준을 쓰고, 분석이 V03으로 보류된다고 알린다 | 사용자 결정 (2026-11-12, "권장안대로"). 실험은 확정한 뒤에 시작하므로, 확정 5일 뒤에 가져온 데이터는 5일보다 길게 운영됐을 수 없다. 이 기록과 U01 "예"가 어긋나면 데이터로 확인한 사실을 따른다(CLAUDE.md 규칙 5·6). 실패는 무효가 아니라 미완료다: 실험이 아직 진행 중일 수 있어 기간을 채운 뒤 다시 가져오면 된다(V02와 같다). 실험을 먼저 돌리고 설계를 나중에 확정했다면 잘못 보류되지만, 설계를 데이터보다 먼저 확정하는 것이 이 도구의 전제다 |
 | D-63 | Guardrail 비열등성 (v0.5, 기준 문서 1.6) | Guardrail마다 허용 한도(받아들일 수 있는 최대 악화 폭, 양수)와 그 종류(`absolute`: 이항은 비율의 차이, 연속형·비율은 지표 단위 / `relative`: 대조군 대비 비)를 `DesignInputs.guardrails[지표 이름]`에 출처·근거와 함께 기록한다. 분석은 지금의 양측 (1−α) 신뢰구간(절대 한도는 차이의, 상대 한도는 상대 변화의 신뢰구간)의 악화 쪽 끝이 한도 안이면(경계는 미포함) 비열등이다(§6.5.4). 단측 α/2 검정과 같고 새 유의수준이나 p-value를 두지 않는다. 판단표 규칙 3: Primary가 `improvement`여도 허용 한도를 정한 Guardrail 중 비열등을 확인하지 못한 것(검정 불가 포함)이 있으면 `HOLD`다(§6.7.3). 유의한 악화는 한도 안이어도 지금처럼 `DO_NOT_LAUNCH`다(기준 문서 §9 단정 금지). Guardrail의 기준값(이항: 전환율, 연속형·비율: 평균·표준편차)이 있으면 비열등 검정에 필요한 표본(§6.2.2)을 계산하고, 계획 표본은 Primary와 각 Guardrail 중 가장 큰 값이다(`SampleSizePlan.needs`). 기준값은 사용자 발화(evidence 검증, `record_inputs`의 `metric`)나 과거 데이터(`baseline` 명령이 파일에 열이 있는 Guardrail에서 계산)에서만 온다. 허용 한도가 없는 Guardrail은 지금과 같다(D028 참고) | 사용자 결정 (2026-11-12): 기준 문서 변경 승인, "출시 조건으로"(판단 보류), "계획 표본에 반영", "절대·상대 중 선택". Guardrail이 유의하지 않아도 안전하다고 말할 수 없는 한계(§6.7.4)를 미리 정한 한도로 넘는다. 양측 신뢰구간의 끝과 비교하면 리포트의 최대 악화 폭과 같은 수로 판정해 따라가기 쉽고, 결과를 본 뒤 단측으로 바꾸는 오남용(D-07)은 한도를 확정 전에만 정하게 해 막는다. 표본에 반영하지 않으면 Guardrail의 검정력이 낮아 판단 보류가 잦다. 한도 안의 유의한 악화를 출시 비권장으로 두는 것은 보수적이며, 바꾸려면 기준 문서 §9를 바꿔야 한다 |
+| D-64 | 분석 실행 이력과 peeking 경고 | `analyze`(CLI와 화면)는 실행할 때마다 설계 폴더의 `analyses/<분석 시각 UTC>/`에 그때의 `analysis.json`·`report.md`를 통째로 남기고, 최신 것은 지금 자리(`--out` 또는 설계 폴더)에도 쓴다. 분석은 이 이력과, 이력이 생기기 전에 설계 폴더에 남은 `analysis.json`에서 결과를 계산한 이전 분석을 읽는다. 입력 파일 SHA-256이 같은 분석은 하나로 보고, 지금 입력과 같은 것은 빼고 센다. 이전 분석마다 계획 표본 대비 진행률과 계획 전(표본 미달, 권장 기간 전에 실행, V03 실패)인지를 남긴다. 판단 규칙은 바꾸지 않는다. 계획 전 분석이 있으면 U02 질문 앞에 그 횟수를 적어 사용자가 그 결과로 멈추거나 결론을 냈는지 답하게 하고, 리포트에 "분석 이력" 섹션을 둔다. 이전 분석의 진행률, 이번 진행률, (이번이 계획 전이면) 계획 표본의 최종 분석을 정보 비율로 삼아, 매번 같은 양측 α로 보고 처음 유의할 때 멈추면 효과가 없어도 "유의함"이 나올 확률을 코드가 계산해 보여 준다(§6.7.6). LLM에는 이력을 보내지 않는다 | 사용자 결정 (2026-11-12): "실행마다 전체 사본", "표시와 질문에 근거"(판단은 그대로), "거짓 양성 확률까지". 고정 표본 설계는 중간에 보기만 하고 아무것도 바꾸지 않았다면 타당하므로, 본 실험을 막지 않고 본 기록을 근거로 사용자 진술(U02)을 받는다. 숫자는 peeking이 왜 위험한지 보여 준다. 기준 문서의 범위(§8.2 고정 표본, 그 전 결과는 참고용) 안이라 기준 문서는 바꾸지 않는다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -244,15 +245,18 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── cli_fetch.py          # fetch 명령: DB에서 결과·과거 데이터 가져오기 (D-61)
 │   ├── config.py
 │   ├── models.py
+│   ├── analysis_models.py    # 분석 결과 모델 (§3.3, D-64에서 models.py가 400줄을 넘어 나눔)
 │   ├── stats.py
 │   ├── stats_means.py        # 연속형·비율 지표의 검정·표본 크기 (D-56, stats.py가 410줄이라 따로 둠)
 │   ├── stats_noninferiority.py # Guardrail 비열등 판정과 표본 크기 (D-63, stats.py가 420줄이라 따로 둠)
+│   ├── stats_peeking.py      # 여러 번 본 결과의 거짓 양성 확률 (D-64)
 │   ├── design.py
 │   ├── validation.py         # 설계 검증 규칙 D001~D021 (2026-11-10 design.py에서 나눔)
 │   ├── validation_guardrails.py # Guardrail 입력 검증 D025~D030 (D-63, validation.py가 465줄이라 따로 둠)
 │   ├── data.py
 │   ├── data_totals.py        # 집계형 CSV의 검사와 그룹 값 (D-53, D-58, data.py가 400줄을 넘을 때 나눔)
 │   ├── analysis.py
+│   ├── history.py            # 분석 이력: analyses/에 사본 저장, 이전 분석 읽기 (D-64)
 │   ├── decision.py           # 의사결정 가이드와 기본 다음 행동 (D-63에서 analysis.py가 400줄을 넘어 나눔)
 │   ├── checks.py             # 확인 항목·질문 문구와 Check (2026-11-10 analysis.py에서 나눔)
 │   ├── report.py
@@ -302,10 +306,12 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `markdown_html.py` | 이 도구가 쓰는 Markdown(제목, 문단, 목록, 표, 인용, 코드 블록, 굵게·기울임·코드)을 HTML로. 모든 글자를 먼저 이스케이프한다 | 일반 Markdown 전체 지원 |
 | `web/` | 화면의 정적 파일. 서버 API만 부르고 계산하지 않는다 | 계산, 판단 |
 | `config.py` | 기본값·임계값 상수(§6.8), 환경 변수 읽기 | 설정 파일, 설정 프레임워크 |
-| `models.py` | Pydantic 모델 (ExperimentSpec, 계산·분석 결과 모델) | 계산 로직 |
+| `models.py` | Pydantic 모델 (ExperimentSpec, 설계 계산 결과 모델) | 계산 로직 |
+| `analysis_models.py` | 분석 결과 모델(§3.3: `GroupStats`~`AnalysisResult`, 분석 이력). D-64에서 `models.py`가 400줄을 넘어 나눴다 | 계산 로직 |
 | `stats.py` | 순수 통계 함수: 표본 크기, 기간, MDE 표, z-검정, 신뢰구간, SRM, 근사 조건 | I/O, spec 접근, LLM |
 | `stats_means.py` | 연속형·비율 지표의 순수 통계 함수(D-56): 단위별 값·분자분모에서 그룹 통계(평균·표준편차·왜도, 선형화), Welch 검정, delta method 검정, 로그 척도 상대 신뢰구간, 근사 조건, 표본 크기, 최소 감지 효과, MDE 표, 실현 가능성. `stats.py`의 `outcome`·`worst_case_degradation`·`duration`·`feasibility_horizons`를 같이 쓴다 | I/O, spec 접근, LLM |
 | `stats_noninferiority.py` | Guardrail 비열등의 순수 통계 함수(D-63): 신뢰구간의 악화 쪽 끝과 허용 한도 비교(`non_inferior`, §6.5.4), 비열등 검정의 그룹별 필요 표본(`noninferiority_sample_size`, §6.2.2). `stats.py`가 420줄이라 따로 둔다 | I/O, spec 접근, LLM |
+| `stats_peeking.py` | 여러 번 본 결과의 거짓 양성 확률(D-64, §6.7.6): 정보 비율을 하나의 보기로 합치기(`looks`), 재귀 수치 적분(`repeated_false_positive`) | I/O, spec 접근, LLM |
 | `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙을 입력에서 계산한 계획과 함께 실행), `primary_metric(spec)`, `missing_inputs(inputs)` | LLM 호출, 파일 저장 |
 | `validation.py` | §7 설계 검증 규칙을 묶음별 함수로(변형, 지표, 입력, 계획, 맥락), `out_of_range(field, value)`(입력 허용 범위, 도구와 공유). `design.py`가 455줄이 되어 2026-11-10에 나눴다(§2.3 규칙 5) | 계획 계산, LLM 호출 |
 | `validation_guardrails.py` | Guardrail 입력 검증 D025~D030(D-63)과 계획 표본에 넣을 수 있는 Guardrail 고르기. `validation.py`가 465줄이라 따로 둔다 | 계획 계산, LLM 호출 |
@@ -313,6 +319,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `data_totals.py` | 집계형 CSV의 품질 검사(Q01·Q03·Q04·Q07, 연속형 `_mean`·`_sd`·`_skew`, 비율 거부)와 그룹 값. 연속형 집계형(D-58)을 더하며 `data.py`에서 나눴다 | 통계 검정 |
 | `analysis.py` | 통계 결과(허용 한도가 있는 Guardrail의 비열등 판정 포함, D-63) → 실험 타당성 → `decision.decide`, `AnalysisResult` 생성 | 렌더링, 입력 받기, LLM |
 | `decision.py` | 의사결정 가이드(§6.7.3 `decide`), 판단 표시 문구(`DECISION_LABELS`)·기본 다음 행동(`NEXT_ACTIONS`) 문구의 정본, 판단 보류의 근거, 현재까지의 방향(D-42), 출시 전 확인 목록. D-63에서 `analysis.py`가 400줄을 넘어 나눴다(§2.3 규칙 5) | 렌더링, 입력 받기, LLM |
+| `history.py` | 분석 이력(D-64): 실행마다 `analyses/<시각>/`에 `analysis.json`·`report.md` 사본 저장(`save`), 이전 분석 읽기와 계획 전 판정(`earlier`, 읽을 수 없는 기록은 센다) | 판단, 계산 |
 | `checks.py` | 확인 항목(Q01~Q07, V01, V02, DB에서 가져온 결과의 V03(D-62), N01~N06)과 사용자 확인 질문(U01~U05, U05는 집계형 입력만) 문구의 정본(`design.md`와 `analyze`가 같이 쓴다), 확인 결과 `Check` 만들기와 타당성 상태, 권장 기간 전인지(`too_early`, `fetch`의 경고와 V03이 같이 쓴다). `analysis.py`가 455줄이 되어 2026-11-10에 나눴다 | 판단, 입력 받기 |
 | `report.py` | 숫자 서식(§10.3), 두 문서가 함께 쓰는 Markdown 도우미 | 계산, LLM |
 | `design_report.py` | `design.md` 렌더링(Python 문자열 템플릿, §10.1). `report.py`가 384줄이라 결과 데이터 준비 섹션(D-55)을 더하며 나눴다(§2.3 규칙 5) | 계산, LLM |
@@ -324,7 +331,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `cli_fetch.py` | `fetch` 명령: 옵션을 읽고, 저장한 행 수·위치, peeking 경고, 다음 명령(`analyze`·`baseline`)을 출력 | 계산 |
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `report_results.py` | `report.md`의 통계 결과 섹션: 그룹 크기와 배정 비율 검사 문장, 역할별 지표 표, 가정한 기준 비율 비교(D-50). `analysis_report.py`가 458줄이 되어 2026-11-10에 나눴다 | 계산, LLM |
-| `interim.py` | 판단 보류 때 "현재까지의 방향 (결론 아님)" 문장(리포트 항목·요약 한 줄·터미널 한 줄, D-42). `analysis_report.py`가 400줄이라 따로 둔다 | 판단, 계산 |
+| `interim.py` | 판단 보류 때 "현재까지의 방향 (결론 아님)" 문장(리포트 항목·요약 한 줄·터미널 한 줄, D-42)과 리포트의 "분석 이력" 섹션(`history_section`, D-64). `analysis_report.py`가 400줄이라 따로 둔다 | 판단, 계산 |
 | `storage.py` | 실험 디렉터리 경로, JSON·MD 읽기/쓰기, 입력 파일 SHA-256 | 데이터 해석 |
 | `text.py` | 출력 언어 정하기(`language`: 요청에 한글이 있으면 `ko`, `env_language`: `EXPCOPILOT_LANG`), `tr(lang, 문장, **값)`(D-41) | 문구 내용, 언어 감지 라이브러리 |
 | `text_ko.py` | 한국어 사전 `KO`(영어 문장 → 한국어 문장, 자리표시자는 같게) | 로직 |
@@ -345,9 +352,9 @@ Core 안의 import 방향은 `design` → `validation`·`validation_guardrails` 
 
 ### 2.3 의존성 규칙
 
-1. `stats.py`는 프로젝트 모듈 중 `models.py`와 `config.py`만, `stats_means.py`와 `stats_noninferiority.py`(D-63)는 거기에 `stats.py`만 더해 import한다.
+1. `stats.py`는 프로젝트 모듈 중 `models.py`·`analysis_models.py`와 `config.py`만, `stats_means.py`와 `stats_noninferiority.py`(D-63)는 거기에 `stats.py`만 더해 import한다. `stats_peeking.py`(D-64)는 `config.py`만 쓴다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `analysis_models`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `stats_peeking`, `history`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -584,6 +591,25 @@ class AssumedBaseline(BaseModel):          # 판단이 아니다. 문장은 리�
 - `AnalysisResult.interpretation`의 기본값은 `None`이다.
 - 연속형·비율 지표(D-56): `GroupStats.rate`는 지표 값(전환율, 단위당 평균, 합계의 비)이고, `conversions`는 이항만 쓴다(그 밖에는 `None`). `sd`·`skewness`는 연속형은 값의, 비율은 선형화 값의 표준편차와 왜도다(집계형에 왜도 열이 없으면 `None`). `MetricResult`에 `type`(기본 `binary`), `t`·`df`(Welch), `units_needed`(근사 조건이 요구하는 그룹당 단위 수)를 더했다. z 검정(이항·비율)은 `z`, Welch는 `t`에 통계량을 둔다.
 
+분석 이력 (D-64, `analysis_models.py`):
+
+```python
+class PastLook(BaseModel):                  # 결과를 계산한 이전 분석 하나
+    folder: str                             # "analyses/20261120T090000Z" (이력 전 파일은 "analysis.json")
+    analyzed_at: datetime
+    input_sha256: str
+    sample_progress: float                  # min(대조군 수/계획, 처리군 수/계획)
+    early: bool                             # 계획 표본 미달, 권장 기간 전에 실행, V03 실패 중 하나
+
+class AnalysisHistory(BaseModel):
+    earlier: list[PastLook]                 # 오래된 순, 입력이 같은 분석은 하나
+    unreadable: int                         # 읽을 수 없어 세지 않은 기록 수
+    looks: list[float]                      # 거짓 양성 확률에 쓴 정보 비율 (§6.7.6)
+    false_positive: float | None            # 보기가 둘 이상일 때만
+```
+
+`AnalysisResult.history: AnalysisHistory | None`. 분석 결과 모델은 D-64부터 `analysis_models.py`에 있다.
+
 ### 3.4 생명주기
 
 ```text
@@ -604,7 +630,11 @@ experiments/20261024-signup-button/
 ├── design.md        # spec 렌더링
 ├── conversation.md  # design 대화 기록, 사람이 읽는 용도 (D-37)
 ├── analysis.json    # 마지막 분석 결과 (다시 분석하면 덮어씀)
-└── report.md
+├── report.md
+└── analyses/        # 분석할 때마다의 사본 (D-64)
+    └── 20261120T090000Z/   # 분석 시각(UTC), 같은 초면 -2, -3
+        ├── analysis.json
+        └── report.md
 ```
 
 - `id` = `YYYYMMDD-<slug>`. slug는 LLM이 제안하고 `^[a-z0-9-]{3,40}$`로 검증한다. 처음 slug는 `experiment`이고, 형식이 틀린 제안은 거부되어 그대로 남는다. 사용자가 slug를 직접 정하는 옵션은 없다(D-35). 같은 이름의 디렉터리가 있으면 `-2`, `-3`을 붙이고 `id`도 폴더 이름과 같게 맞춘다.
@@ -726,7 +756,8 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 - 품질 검사가 FAIL이면 실패한 항목과 사유를 출력하고, Q06이면 교차 배정 ID 예시(최대 `EXAMPLE_VALUES_SHOWN`개)를 터미널에만 보여 준다. 리포트는 그대로 만든다(판단 `HOLD`).
 - 질문의 답은 `y`(예), `n`(아니요), `?`(모름)이다(`yes`, `no`, `don't know`와 한국어 `예`·`네`·`아니요`·`아니오`·`모름`도 받는다, D-41). 그 밖의 입력은 다시 묻는다. 입력이 끝나면 남은 질문은 "모름"으로 기록하고 그렇게 알린다. `--no-input`이면 묻지 않고 모두 "모름"이다.
 - 해석에는 `EXPCOPILOT_MODEL`(없으면 기본 모델)을 쓴다. API 키가 없거나 해석이 빠지면 해석 섹션 없이 리포트를 만들고 이유를 출력한다. 종료 코드는 0이다(§5.6).
-- 저장 위치는 `--out`(없으면 spec이 있는 폴더)이며, 다시 분석하면 덮어쓴다(§3.5). 리포트의 실행 명령은 받은 인자로 다시 만든다.
+- 저장 위치는 `--out`(없으면 spec이 있는 폴더)이며, 다시 분석하면 덮어쓴다(§3.5). 같은 사본을 spec이 있는 폴더의 `analyses/<분석 시각>/`에도 남긴다(D-64, 품질 검사가 FAIL이어도). 리포트의 실행 명령은 받은 인자로 다시 만든다.
+- (D-64) 질문하기 전에 이전 분석을 읽는다. 계획 전 분석이 있으면 U02 질문 앞에 그 횟수를 적는다. 요약에 거짓 양성 확률 한 줄과 이력 사본 위치를 더한다.
 - 종료 코드: spec·CSV를 읽을 수 없거나 `draft`면 1, 그 밖에는 판단과 상관없이 리포트를 만들었으면 0이다(§4.4).
 
 **`fetch`** (v0.4, D-61)
@@ -976,7 +1007,7 @@ P4에서 더한 원칙(2026-11-09):
 구현 세부 (W3-7, `agent/interpret.py`):
 
 - `interpret(client, result, spec) -> (Interpretation | None, 경고 | None)`. 도구 `write_interpretation` 하나를 `tool_choice`로 강제한다.
-- payload: (D-42의 `Decision.provisional`은 넣지 않는다) 원래 요청, 가설, 변형, 지표(CSV 컬럼 제외), 계획 표본, SRM, 지표별 결과(집계 수·신뢰구간·outcome), 타당성 항목, 판단(표시 문구 포함). 입력 파일 경로·SHA-256·행 수, 원시 행, `user_id`는 넣지 않는다. 품질 검사 메시지에도 ID는 없다(§8.3).
+- payload: (D-42의 `Decision.provisional`과 D-64의 `AnalysisResult.history`는 넣지 않는다) 원래 요청, 가설, 변형, 지표(CSV 컬럼 제외), 계획 표본, SRM, 지표별 결과(집계 수·신뢰구간·outcome), 타당성 항목, 판단(표시 문구 포함). 입력 파일 경로·SHA-256·행 수, 원시 행, `user_id`는 넣지 않는다. 품질 검사 메시지에도 ID는 없다(§8.3).
 - `decision_echo`·`validity_echo`가 다르면 다시 묻지 않고 버린다(§9.5). 판단을 다르게 읽은 모델에게 값을 베끼게 하지 않기 위해서다.
 - 숫자 검사는 요약·해석·한계·다음 행동 전체에서 유니코드 숫자(전각 숫자 포함)를 찾는다. 지표 이름과 variant key 안의 숫자는 지운 뒤 검사한다.
 - 숫자, 형식 오류, 도구 호출 없음은 `LLM_OUTPUT_MAX_RETRIES`(1)회 다시 요청한다. 다시 요청할 때는 거부 사유를 도구 결과로 돌려준다. API 오류는 다시 요청하지 않고 경고와 함께 해석을 뺀다.
@@ -1243,7 +1274,7 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | 코드 | 질문 ("예" = 조건을 지킴) | 아니요 | 모름 |
 |---|---|---|---|
 | U01 | 실험을 권장 기간(spec의 recommended_days일, 없으면 최소 7일) 이상, 7일 단위로 운영했나요? | 무효 | 미완료 |
-| U02 | 계획 표본에 도달하기 전에 결과를 보고 실험을 멈추거나 결론을 내리지 않았나요? (결과와 상관없는 사정으로 멈췄다면 "예", D-42) | 무효 | 미완료 |
+| U02 | 계획 표본에 도달하기 전에 결과를 보고 실험을 멈추거나 결론을 내리지 않았나요? (결과와 상관없는 사정으로 멈췄다면 "예", D-42). 계획 전 분석 기록이 있으면 앞에 "이 실험은 계획 표본이나 권장 기간 전에 n번 분석한 기록이 있습니다(분석 이력)."을 붙인다(D-64) | 무효 | 미완료 |
 | U03 | 실험 중에 변형, 배정 비율, 실험 대상 조건을 바꾸지 않았나요? | 무효 | 미완료 |
 | U04 | CSV의 지표 값이 설계서의 지표 정의대로(노출 이후의 행동, 사용자 단위) 집계되었나요? | 무효 | 미완료 |
 | U05 | (집계형 입력만) 집계하기 전 원본에서 빈 값, 같은 그룹에 두 번 나온 단위, 두 그룹에 모두 나온 단위가 없음을 확인했나요? (D-53) | 무효 | 미완료 |
@@ -1338,6 +1369,26 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 - `before_launch`·`reasons`에는 숫자를 넣지 않는다. 숫자 서식은 리포트(§10.3)에서만 정하고, 최대 악화 폭 같은 값은 리포트의 표에서 보여 준다.
 - `data.py`(pandas)는 `analyze` 안에서 import한다(`checks.py`는 타입 표시에만 쓴다). `cli.py`가 명령을 등록하려고 `cli_analyze.py`를 import해 모든 CLI 명령이 `analysis.py`를 불러오므로, 분석하지 않는 명령이 pandas 로딩 시간(약 0.7초)을 내지 않게 한다.
 
+#### 6.7.6 분석 이력과 여러 번 본 결과의 거짓 양성 확률 (D-64)
+
+```text
+t_k = 보기 k의 정보 비율 = min(n_c / 계획 n_c, n_t / 계획 n_t),  t_1 < … < t_K
+Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
+거짓 양성 확률 = P_H0(어떤 k에서 |Z_k| ≥ c) = 1 − P(모든 k에서 |B(t_k)| < c·√t_k)
+재귀 수치 적분 (Armitage·McPherson·Rowe 1969):
+  g_1(s) = φ(s/√t_1)/√t_1
+  g_k(s) = ∫_{|u| < c√t_{k−1}} g_{k−1}(u) · φ((s−u)/√Δ_k)/√Δ_k du,   Δ_k = t_k − t_{k−1}
+  P(모든 k에서 계속) = ∫_{|s| < c√t_K} g_K(s) ds
+```
+
+- 보기: 이전 분석(결과를 계산했고 입력이 지금과 다른 것)의 진행률, 이번 진행률, 이번이 1보다 작으면 1(계획 표본의 최종 분석). 오름차순으로 정렬하고, 앞의 것과 차이가 마지막 값의 `PEEKING_MERGE_FRACTION`(0.001)배보다 작으면 하나로 본다. 마지막 값으로 나눠 쓰므로 진행률이 1을 넘어도 된다. 보기가 하나뿐이면 계산하지 않는다(α 그대로).
+- 적분: 경계 안의 고른 격자에 Simpson 규칙, 격자 간격은 가장 작은 √Δ_k(√t_1 포함)의 `PEEKING_GRID_STEP`(0.1)배. 난수를 쓰지 않아 같은 입력이면 같은 값이다.
+- 가정: 같은 Primary 지표를 매번 같은 양측 α로 검정하고 처음 유의할 때 멈춘다(최악의 경우). 검정 통계량이 정규 근사를 따른다. 실제로 멈추거나 결론을 내지 않았다면 이 확률은 해당하지 않는다.
+- 기준값 (같은 간격, α = 0.05): K = 1 → 0.050, 2 → 0.083, 3 → 0.107, 4 → 0.126, 5 → 0.142, 10 → 0.193, 20 → 0.248, 50 → 0.320 (Armitage et al. 1969와 같다). 고르지 않은 간격 (0.25, 0.61, 1) → 0.1126 (`scipy.stats.multivariate_normal` 교차 검증).
+- 시그니처 (`stats_peeking.py`): `looks(fractions) -> list[float]`, `repeated_false_positive(fractions, alpha) -> float`.
+- 리포트(§10.2)의 "분석 이력" 섹션: 이전 분석 표(시각, 입력 SHA-256 앞 12자, 계획 표본 대비, 계획 전), 읽을 수 없는 기록 수, 그리고 거짓 양성 확률 문장. 이번이 계획 전이면 "지금까지 본 결과와 계획 표본의 최종 분석까지, 볼 때마다 유의하면 멈춘다면 …", 이번이 계획대로이고 계획 전 분석이 있으면 "그 결과를 보고 멈추거나 결론을 냈다면 … 그러지 않았다면(U02 "예") 유의수준은 계획대로 α"다. 이전 분석이 없고 이번이 계획대로면 섹션을 두지 않는다.
+- 판단(§6.7.3)은 이력을 보지 않는다.
+
 ### 6.8 상수 (`config.py`)
 
 임계값과 기본값은 이 표와 `config.py`에만 둔다. 코드에 숫자를 직접 쓰지 않는다.
@@ -1378,6 +1429,8 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 | `UI_POLL_SECONDS` | 25 | 화면이 새 이벤트를 기다리는 최대 시간(초, D-51) |
 | `UPLOAD_CHUNK_BYTES` | 1048576 | 화면이 보낸 CSV를 서버가 한 번에 읽어 쓰는 크기(바이트, 1 MiB, D-54) |
 | `FETCH_CHUNK_ROWS` | 10000 | `expcopilot fetch`가 DB에서 한 번에 받아 CSV로 쓰는 행 수(D-61) |
+| `PEEKING_MERGE_FRACTION` | 0.001 | 여러 번 본 결과의 거짓 양성 확률에서 이보다 가까운 보기(마지막 보기의 정보 비율 대비)를 하나로 본다(§6.7.6, D-64) |
+| `PEEKING_GRID_STEP` | 0.1 | 그 적분의 격자 간격: 보기 사이 가장 작은 표준편차의 이 배(D-64) |
 | `TRANSCRIPT_WIDTH` | 100 | `conversation.md`에 확정 단계 설계 화면을 적을 때의 폭(문자 칸, D-37) |
 
 ---
@@ -1539,6 +1592,7 @@ u00002,12500
 | A/A 시뮬레이션 1종 오류율 (20,000회) | \|관측 − α\| ≤ 0.01 |
 | 계획 표본 시뮬레이션 검정력 (20,000회) | \|관측 − 목표 검정력\| ≤ 0.015 |
 | Guardrail 비열등 시뮬레이션 (D-63, 20,000회) | 실제 악화 = 허용 한도에서 비열등 판정 비율 \|관측 − α/2\| ≤ 0.01, 실제 차이 0이고 §6.2.2 표본에서 \|관측 − 목표 검정력\| ≤ 0.015 |
+| 여러 번 본 결과의 거짓 양성 확률 (D-64) | 문헌 기준값과 \|차이\| ≤ 0.001, `multivariate_normal` 교차 검증 ≤ 0.001, 20,000회 시뮬레이션 ≤ 0.01 |
 | 신뢰구간 포함률 (20,000회) | \|관측 − (1−α)\| ≤ 0.01 |
 | p-value·신뢰구간 경계값 비교 | 절대 오차 1e-9 (같은 공식), 1e-6 (다른 라이브러리) |
 
@@ -1588,6 +1642,7 @@ u00002,12500
 | S20 | 시나리오 B, Guardrail `had_error`의 허용 한도 절대 0.5%p, 사용자 확인 모두 "예" (D-63) | 비열등 → `LAUNCH_CANDIDATE`, 출시 전 확인 목록에 그 Guardrail의 최대 악화 폭 항목 없음, 리포트 Guardrail 표에 한도와 판정 |
 | S21 | 같은 데이터, 허용 한도 절대 0.2%p 또는 상대 20% (D-63) | 확인하지 못함 → `HOLD`, Guardrail 근거와 다음 행동, 현재까지의 방향은 개선 쪽 |
 | S22 | Guardrail이 작지만 유의하게 악화, 신뢰구간이 허용 한도 안 (D-63) | 비열등이어도 `DO_NOT_LAUNCH` |
+| S23 | 같은 실험을 계획 표본 전(61%)에 한 번, 계획 표본에서 한 번 분석 (D-64) | 두 번째 분석의 U02 질문에 계획 전 1번, 리포트 "분석 이력"에 이전 분석과 거짓 양성 확률, 판단은 이력이 없을 때와 같다. 같은 입력을 다시 분석하면 세지 않는다. `analyses/`에 실행마다 사본 |
 
 **리포트 표현 테스트:**
 
@@ -1632,6 +1687,7 @@ u00002,12500
    - 데이터로 확인한 항목 (Q01~Q07, V01, V02, DB에서 가져온 결과면 V03)
    - 사용자 진술 (U 코드, "검증 아님" 표시)
    - 이 분석이 확인하지 못한 것 (N01~N06, 항상 표시)
+   - 분석 이력 (D-64): 이전 분석과 계획 전 분석 수, 여러 번 본 결과의 거짓 양성 확률(§6.7.6). 이전 분석이 없고 이번이 계획대로면 두지 않는다
 4. 통계 결과: 제목은 §6.7.1 규칙을 따른다. Primary, Guardrail(최대 악화 폭, 허용 한도와 비열등 판정(D-63), k와 k×α), Secondary("탐색적"), 분석 미지원 지표. 기준 비율이 가정값이면 Primary 표 아래에 가정과 관측 비교(D-50)
 5. 의사결정 가이드: 코드와 표시 문구, 근거, (`LAUNCH_CANDIDATE`이면) 출시 전 확인 필요 목록, (`HOLD`이고 `provisional`이 있으면) 현재까지의 방향 (결론 아님) (D-42). 요약에도 방향 한 줄을 넣는다
 6. 방법과 가정: 검정 방법, α, 양측, 신뢰수준, 공식 요약, 고정 표본 설계의 해석 제한
@@ -2026,6 +2082,15 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 - [x] **GN-4 마무리:** README 두 언어, 한국어 문장, 예제·golden, 계획서 정리.
   - 진행 메모 (2026-11-12): README 두 언어에 설계 대화의 허용 한도, 통계 방법(판정·표본 공식·한도 안의 유의한 악화), 판단 규칙, 한계 문장. 한국어 32문장. golden 설계서 두 개와 예제 `design.md`·`spec.json`·`analysis.json`을 다시 만들었다(Guardrail 입력 행, D028). `design_report.py`(415줄)·`agent/tools.py`(437줄)·`analysis.py`를 나눠 모두 400줄 아래다. `models.py`는 419줄이다(`stats.py` 420줄처럼 그대로 둔다). 실제 LLM으로 허용 한도 질문을 시험하지 않았고, 화면의 기준값 보기에서 Guardrail 행을 브라우저로 확인하지 않았다.
 
+### 12.12 분석 실행 이력과 peeking 경고 (D-64)
+
+- [x] **PK-1 통계:** `stats_peeking.py`, 문헌 기준값·교차 검증·시뮬레이션 테스트.
+  - 진행 메모 (2026-11-12): `tests/test_stats_peeking.py` 19개: 같은 간격 기준값 8개(K = 1~50, ≤ 0.001), 고르지 않은 간격 4개를 `multivariate_normal`(QMC, 고정 seed)과 비교, 브라운 운동 20,000회 시뮬레이션, 보기 하나는 α·비율만 중요, 합치기, 단조 증가, 불가능한 입력 3개. K = 50도 0.1초 안쪽이다.
+- [x] **PK-2 이력:** `analysis_models.py`로 분석 결과 모델 나누기, `history.py`(사본 저장, 이전 분석 읽기), `analyze`의 이력과 U02 문구, CLI·화면 저장.
+  - 진행 메모 (2026-11-12): `models.py`는 274줄, `analysis_models.py`는 177줄이 됐다(import 18곳을 스크립트로 나눴다). `analysis.analyze(..., history=None)`: 이력을 주지 않으면 지금처럼 `history`가 `null`이다(golden 리포트, 직접 부르는 테스트). 예제 생성기는 첫 분석으로 `AnalysisHistory()`를 넘긴다. `cli_analyze.save`는 리포트와 사본 폴더를 돌려주고, 요약 끝에 "A copy is kept in …" 줄이 붙는다(화면 테스트 1곳을 그에 맞췄다). U02의 계획 전 분석이 1번이면 단수 문장을 쓴다. 이전 분석의 계획 전 판정은 진행률 < 1, V03 실패, 실행 시각이 확정 + 권장 기간 전 중 하나다.
+- [x] **PK-3 표시:** 리포트 "분석 이력" 섹션, 터미널 요약 줄, 한국어, S23, README, 계획서 정리.
+  - 진행 메모 (2026-11-12): 거짓 양성 문장은 네 가지다: 이번이 계획 전이고 보기 두 번(이번과 계획 표본)이면 "계획 표본에서 다시 본다면", 계획 전이고 그보다 많으면 "지금까지 본 k번과 최종 분석까지", 계획대로이고 계획 전 분석이 있으면 "그 결과로 멈췄다면 … 아니면 α 그대로", 계획 전 분석 없이 여러 번 봤으면 "결과를 본 횟수를 모두 세면". 예제 리포트 두 개(표본 미달, SRM)에 섹션이 생겼다(첫 분석이 계획 전). 한국어 15문장(조사 규칙 때문에 "{alpha} 대신 {rate}"). 테스트 `tests/test_history.py` 11개(S23, 같은 초의 사본, 같은 입력은 세지 않음, 입력마다 하나, 시간으로 계획 전, 품질 FAIL은 보기가 아님, 이력 전 파일과 읽을 수 없는 기록, LLM payload에 없음, 한국어, 명령). README 두 언어. 화면에서 이력 섹션을 브라우저로 확인하지 않았다.
+
 ## 13. 기술적 위험과 대응
 
 | ID | 위험 | 가능성 | 영향 | 대응 | 조기 신호 |
@@ -2105,7 +2170,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 - 세션·클러스터 단위 배정
 - OpenAI 외 LLM 공식 지원
 - 차트, HTML 리포트, 한국어 리포트 템플릿
-- 분석 실행 이력과 peeking 경고 강화
+- ~~분석 실행 이력과 peeking 경고 강화~~: 2026-11-12 사용자 요청으로 진행했다(§12.12, D-64).
 - PyPI 배포, `init` 명령
 - 사전 설계 없는 사후 분석 (D-25)
 - 원인이 확인된 교차 배정 사용자 제외 옵션 (D-20)
@@ -2153,6 +2218,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-12 | 분석 실행 이력과 peeking 경고(사용자 결정). D-64, §2 `stats_peeking.py`·`history.py`·`analysis_models.py`, §3.3 분석 이력, §3.5 `analyses/`, §4.2 `analyze`, §5.6, §6.7.2 U02, §6.7.6, §6.8 상수 2개, §9.2, §9.5 S23, §10.2, §12.12, §16 |
 | 2026-11-12 | 기준 문서 1.6(Guardrail 비열등성, 소유자 승인). D-63, D-07 일부 대체, §2 `stats_noninferiority.py`·`validation_guardrails.py`·`decision.py`·`design_guardrails.py`·`agent/input_tools.py`, §3.2 `GuardrailInputs`·`SampleNeed`, §3.3 `MetricResult`의 한도·판정, §5.2 `record_inputs`의 `metric`, §5.4, §6.2.2, §6.5.4, §6.7.3 규칙 3, §6.7.4, §6.7.5, §7 D025~D030, §8.4, §9.2, §9.5, §10.1, §10.2, §12.11, §16 |
 | 2026-11-12 | 권장 기간 전에 가져온 결과는 판단 보류(사용자 결정). D-62, §2 `checks.py`, §3.3 `Check.code`, §4.2 `fetch`, §6.7.2 V03, §6.7.3 불변 조건과 현재까지의 방향, §6.7.5, §9.5 S19, §10.1, §10.2, §12.10 DB-4 |
 | 2026-11-12 | DB-1~DB-3 완료(D-61 구현). §2 `fetch.py`·`cli_fetch.py`, §4.2 `fetch`, §4.5 실험 보기 `query`와 `fetch` 응답, §10.2 재현 정보, §12.10 진행 메모 |

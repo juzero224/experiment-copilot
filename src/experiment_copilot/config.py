@@ -65,6 +65,10 @@ UI_POLL_SECONDS = 25
 UPLOAD_CHUNK_BYTES = 1048576
 # `expcopilot fetch` takes this many rows at a time from the database (D-61).
 FETCH_CHUNK_ROWS = 10000
+# Looking more than once (D-64): looks closer than this share of the last one are one
+# look, and the integration grid is this share of the smallest step's SD.
+PEEKING_MERGE_FRACTION = 0.001
+PEEKING_GRID_STEP = 0.1
 
 
 def model_name(override: str | None = None) -> str:

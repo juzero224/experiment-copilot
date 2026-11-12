@@ -20,14 +20,8 @@ from scipy.stats import norm
 from scipy.stats import t as student_t
 
 from experiment_copilot import config
-from experiment_copilot.models import (
-    Feasibility,
-    FeasibilityRow,
-    GroupStats,
-    MdeOption,
-    MetricResult,
-    SampleSize,
-)
+from experiment_copilot.analysis_models import GroupStats, MetricResult
+from experiment_copilot.models import Feasibility, FeasibilityRow, MdeOption, SampleSize
 from experiment_copilot.stats import (
     duration,
     feasibility_horizons,

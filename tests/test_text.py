@@ -31,15 +31,9 @@ from experiment_copilot import (
     text,
 )
 from experiment_copilot.agent import design_agent
+from experiment_copilot.analysis_models import Validity
 from experiment_copilot.cli_design import NO_API_KEY_HELP
-from experiment_copilot.models import (
-    ExperimentSpec,
-    Metric,
-    Source,
-    ValidationIssue,
-    Validity,
-    Variant,
-)
+from experiment_copilot.models import ExperimentSpec, Metric, Source, ValidationIssue, Variant
 from experiment_copilot.text_ko import KO
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "experiment_copilot"

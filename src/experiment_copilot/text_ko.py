@@ -1450,4 +1450,65 @@ KO: dict[str, str] = {
     "Guardrail `{name}` was not computed: {reason}": (
         "Guardrail `{name}`의 기준값은 계산하지 않았습니다: {reason}"
     ),
+    # Analysis history and looking more than once (D-64) ------------------------------
+    "This experiment was analyzed once before the planned sample or duration (see the "
+    "analysis history). ": (
+        "이 실험은 계획 표본이나 권장 기간 전에 1번 분석한 기록이 있습니다(분석 이력 참고). "
+    ),
+    "This experiment was analyzed {n} times before the planned sample or duration (see "
+    "the analysis history). ": (
+        "이 실험은 계획 표본이나 권장 기간 전에 {n}번 분석한 기록이 있습니다(분석 이력 참고). "
+    ),
+    "Looking more than once: stopping at the first significant look would give a false "
+    "positive {rate} of the time instead of {alpha} (see Analysis history).": (
+        "여러 번 본 결과: 처음 유의할 때 멈추면 거짓 양성 확률이 {alpha} 대신 {rate}입니다"
+        "(분석 이력 참고)."
+    ),
+    "A copy is kept in {folder}.": "사본을 {folder}에 남겼습니다.",
+    "Analysis history": "분석 이력",
+    "Earlier analyses of this experiment that computed results, one per input file: {n}, "
+    "of which {early} came before the planned sample or duration. Every analysis is kept "
+    "in `analyses/`.": (
+        "결과를 계산한 이전 분석(입력 파일마다 하나): {n}번, 그중 계획 표본이나 권장 기간 전: "
+        "{early}번. 모든 분석은 `analyses/`에 남아 있습니다."
+    ),
+    "Input (SHA-256)": "입력 (SHA-256)",
+    "Planned sample reached": "계획 표본 대비",
+    "Before the plan": "계획 전",
+    "No earlier analysis of this experiment computed results.": (
+        "결과를 계산한 이전 분석이 없습니다."
+    ),
+    "{n} earlier records could not be read and are not counted.": (
+        "읽을 수 없는 이전 기록 {n}개는 세지 않았습니다."
+    ),
+    "Counting the {looks} looks at results so far and the final analysis at the planned "
+    "sample, stopping at the first look that is significant would give a false positive "
+    "{rate} of the time when the change has no effect, instead of {alpha}. Keep running to "
+    "the planned sample and decide only from that analysis.": (
+        "지금까지 결과를 본 {looks}번과 계획 표본에서의 최종 분석을 합해, 처음 유의할 때 멈춘다면 "
+        "변경에 효과가 없어도 거짓 양성이 나올 확률은 {alpha} 대신 {rate}입니다. 계획 표본까지 "
+        "계속하고 그 분석으로만 결정하세요."
+    ),
+    "If you stopped or drew conclusions because of the analyses before the plan, a false "
+    "positive would occur {rate} of the time when the change has no effect, instead of "
+    '{alpha}. If you did not (U02 "yes"), this analysis keeps its significance level of '
+    "{alpha}.": (
+        "계획 전 분석의 결과를 보고 멈추거나 결론을 냈다면, 변경에 효과가 없어도 거짓 양성이 나올 "
+        '확률은 {alpha} 대신 {rate}입니다. 그러지 않았다면(U02 "예") 이 분석의 유의수준은 '
+        "계획대로 {alpha}입니다."
+    ),
+    "If you look again at the planned sample, stopping at whichever of the two looks is "
+    "significant first would give a false positive {rate} of the time when the change has "
+    "no effect, instead of {alpha}. Keep running to the planned sample and decide only from "
+    "that analysis.": (
+        "계획 표본에서 다시 본다면, 두 번 중 처음 유의한 쪽에서 멈출 때 변경에 효과가 없어도 거짓 "
+        "양성이 나올 확률은 {alpha} 대신 {rate}입니다. 계획 표본까지 계속하고 그 분석으로만 "
+        "결정하세요."
+    ),
+    "Counting every look at results ({looks}), stopping at the first one that is "
+    "significant would give a false positive {rate} of the time when the change has no "
+    "effect, instead of {alpha}.": (
+        "결과를 본 횟수({looks}번)를 모두 세면, 처음 유의할 때 멈춘다면 변경에 효과가 없어도 거짓 "
+        "양성이 나올 확률은 {alpha} 대신 {rate}입니다."
+    ),
 }

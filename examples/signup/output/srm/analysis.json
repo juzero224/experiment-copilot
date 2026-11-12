@@ -272,5 +272,14 @@
     }
   },
   "interpretation": null,
-  "assumed_baseline": null
+  "assumed_baseline": null,
+  "history": {
+    "earlier": [],
+    "unreadable": 0,
+    "looks": [
+      0.9377442042198489,
+      1.0
+    ],
+    "false_positive": 0.06164018182304987
+  }
 }

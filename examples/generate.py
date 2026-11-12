@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from experiment_copilot import analysis, analysis_report, checks, design_report, storage
+from experiment_copilot.analysis_models import AnalysisHistory
 from experiment_copilot.data import check_quality, group_counts, load_csv
 from experiment_copilot.design import recompute
 from experiment_copilot.models import ExperimentSpec
@@ -143,7 +144,9 @@ def analyze(root: Path, spec: ExperimentSpec, name: str, answers: dict, expected
     """Analyze data/<name>.csv and save output/<name>/; stop if the decision is not expected."""
     shown_csv = SHOWN_ROOT / "data" / f"{name}.csv"
     loaded = load_csv(root / "data" / f"{name}.csv")
-    result = analysis.analyze(spec, loaded, check_quality(loaded, spec), answers, CONFIRMED_AT)
+    # Each scenario is the experiment's first analysis, as `analyze` would see it (D-64).
+    quality = check_quality(loaded, spec)
+    result = analysis.analyze(spec, loaded, quality, answers, CONFIRMED_AT, AnalysisHistory())
     result = result.model_copy(
         # "/" on every OS, so the outputs do not depend on where they were generated.
         update={"input": result.input.model_copy(update={"path": shown_csv.as_posix()})}

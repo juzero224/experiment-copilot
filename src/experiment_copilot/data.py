@@ -20,7 +20,8 @@ import numpy as np
 import pandas as pd
 
 from experiment_copilot import config, stats, stats_means, storage, text
-from experiment_copilot.models import ExperimentSpec, GroupStats, InputInfo, QueryRecord
+from experiment_copilot.analysis_models import GroupStats, InputInfo, QueryRecord
+from experiment_copilot.models import ExperimentSpec
 
 TRUE_VALUES = frozenset({"1", "true"})
 BINARY_VALUES = TRUE_VALUES | {"0", "false"}

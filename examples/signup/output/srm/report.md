@@ -67,6 +67,12 @@ v0.1 cannot check these. Consider them before relying on the result.
 - **N05** Whether bots and internal traffic were filtered out. Not checked.
 - **N06** Novelty effects, seasonality and outside events. Not checked.
 
+## Analysis history
+
+No earlier analysis of this experiment computed results.
+
+If you look again at the planned sample, stopping at whichever of the two looks is significant first would give a false positive 6.2% of the time when the change has no effect, instead of 5%. Keep running to the planned sample and decide only from that analysis.
+
 ## Unreliable results (for reference only)
 
 Group sizes (users): `A` 4,400, `B` 3,600. Sample ratio check: χ² = 80, p < 0.0001 (mismatch).

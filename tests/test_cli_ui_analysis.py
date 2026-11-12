@@ -111,7 +111,8 @@ def test_the_screen_saves_what_the_cli_saves_for_the_same_copy_and_answers(scree
     assert status == 200, data
     label = DECISION_LABELS["LAUNCH_CANDIDATE"]
     assert data["summary"][0] == f"Decision guidance: {label}"
-    assert data["summary"][-1].startswith("Saved ")
+    assert data["summary"][-2].startswith("Saved ")
+    assert data["summary"][-1].startswith("A copy is kept in ")  # analyses/ (D-64)
     assert data["notes"] == []
     assert label in data["report_html"]
     screen_files = saved(folder)

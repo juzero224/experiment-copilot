@@ -167,5 +167,11 @@
     "provisional": null
   },
   "interpretation": null,
-  "assumed_baseline": null
+  "assumed_baseline": null,
+  "history": {
+    "earlier": [],
+    "unreadable": 0,
+    "looks": [],
+    "false_positive": null
+  }
 }

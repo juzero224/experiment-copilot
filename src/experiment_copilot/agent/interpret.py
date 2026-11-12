@@ -15,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from experiment_copilot import config, decision, text
 from experiment_copilot.agent import prompts
 from experiment_copilot.agent.client import LLMError
-from experiment_copilot.models import AnalysisResult, ExperimentSpec, Interpretation
+from experiment_copilot.analysis_models import AnalysisResult, Interpretation
+from experiment_copilot.models import ExperimentSpec
 
 TOOL_NAME = "write_interpretation"
 DIGIT = re.compile(r"\d")

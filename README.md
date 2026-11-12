@@ -212,6 +212,14 @@ B,4000,503,33
   four decision guidances: candidate for launch review, no evidence of improvement,
   launch not recommended, or on hold. A result on hold also says where the data
   points so far ("Direction so far, not a conclusion") and what would settle it.
+- **Every analysis is kept (v0.5).** Each run also saves its `analysis.json` and
+  `report.md` under `analyses/<time>/` next to the spec. When results were looked at
+  before the planned sample or duration, the question about stopping early says how
+  often, and the report's "Analysis history" lists the earlier analyses. It also gives
+  the false positive rate of looking more than once: the chance of a "significant"
+  result when the change has no effect, if you stop at the first look that is
+  significant (for example about 8% instead of 5% for a look at 61% of the planned
+  sample and one at 100%). The record never changes the decision; your answer does.
 - `--no-llm` skips the AI interpretation; `--no-input` records every question as "don't
   know" (the decision is then on hold). CSV files saved by Korean Excel (CP949) are read
   too.

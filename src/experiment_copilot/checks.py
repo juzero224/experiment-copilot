@@ -12,7 +12,8 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
 from experiment_copilot import config, report, text
-from experiment_copilot.models import Check, ExperimentSpec
+from experiment_copilot.analysis_models import Check
+from experiment_copilot.models import ExperimentSpec
 
 if TYPE_CHECKING:  # data loads pandas, which every CLI command would otherwise pay for
     from experiment_copilot import data
@@ -123,21 +124,37 @@ def user_questions(
     lang: str = "en",
     aggregated: bool = False,
     skew_unknown: tuple[str, ...] = (),
+    early_looks: int = 0,
 ) -> list[tuple[str, str]]:
     """(b) Questions asked at analysis time; "yes" means the condition was kept. U05 is
     added for an aggregated CSV, and U06 for its continuous metrics without skewness.
+    U02 starts with the number of analyses before the plan, when there were any (D-64).
 
     unit is the randomization unit as written in text (text.unit_name).
     """
     t = text.translator(lang)
     days = duration_days(recommended_days)
+    if early_looks == 1:
+        looked = t(
+            "This experiment was analyzed once before the planned sample or duration (see "
+            "the analysis history). "
+        )
+    elif early_looks:
+        looked = t(
+            "This experiment was analyzed {n} times before the planned sample or duration "
+            "(see the analysis history). ",
+            n=early_looks,
+        )
+    else:
+        looked = ""
     return [
         ("U01", t("Did the experiment run for at least {days} days, in whole weeks?", days=days)),
         (
             "U02",
             # Only a stop driven by the results biases them; an unavoidable stop is "yes" and
             # leaves the result incomplete through V02 (D-42).
-            t(
+            looked
+            + t(
                 "Did you avoid stopping the experiment or drawing conclusions because of "
                 "results you saw before both groups reached the planned sample size? (A stop "
                 'for a reason unrelated to the results counts as "yes".)'

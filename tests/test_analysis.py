@@ -6,9 +6,9 @@ import pytest
 from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
 
 from experiment_copilot.analysis import analyze
+from experiment_copilot.analysis_models import Check, GroupStats, MetricResult, Validity
 from experiment_copilot.data import check_quality, load_csv
 from experiment_copilot.decision import DECISION_LABELS, NEXT_ACTIONS, decide
-from experiment_copilot.models import Check, GroupStats, MetricResult, Validity
 
 VALIDITY = {
     "valid": Check(code="V02", kind="data", status="pass", effect="none", message="ok"),

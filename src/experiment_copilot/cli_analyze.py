@@ -13,10 +13,20 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from experiment_copilot import analysis, analysis_report, checks, cli, interim, storage, text
+from experiment_copilot import (
+    analysis,
+    analysis_report,
+    checks,
+    cli,
+    history,
+    interim,
+    storage,
+    text,
+)
 from experiment_copilot.agent import interpret
 from experiment_copilot.agent.client import MissingApiKeyError
-from experiment_copilot.models import AnalysisResult, ExperimentSpec
+from experiment_copilot.analysis_models import AnalysisHistory, AnalysisResult
+from experiment_copilot.models import ExperimentSpec
 
 ANSWERS = {
     "y": "yes",
@@ -117,6 +127,7 @@ def analyze_command(
     for warning in loaded.warnings:
         console.print(Text(t("Warning: {warning}", warning=warning)))
     quality = data.check_quality(loaded, spec, user_col, variant_col)
+    earlier = history.earlier(spec_path, spec, loaded.info.sha256)  # D-64
     try:
         if not quality.passed:
             for line in quality_lines(quality, lang):
@@ -125,9 +136,9 @@ def analyze_command(
         elif no_input:
             answers = {}
         else:
-            answers = _ask(console, questions(spec, lang, quality), lang)
+            answers = _ask(console, questions(spec, lang, quality, earlier), lang)
 
-        result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC))
+        result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC), earlier)
         if not no_llm:
             result, warning = interpreted(result, spec, lang)
             if warning is not None:
@@ -149,22 +160,26 @@ def analyze_command(
         ("--out", out, None),
     )
     try:
-        save(result, spec, spec_path, folder, line)
+        _, kept = save(result, spec, spec_path, folder, line)
     except OSError as error:
         cli._save_failed(folder, error, lang)
-    for line in summary_lines(result, folder, lang):
+    for line in summary_lines(result, folder, lang, kept):
         console.print(Text(line))
 
 
 # --- shared with the local screen's analysis (cli_ui_analysis, D-52) -----------------------
 
 
-def questions(spec: ExperimentSpec, lang: str, quality) -> list[tuple[str, str]]:
+def questions(
+    spec: ExperimentSpec, lang: str, quality, earlier: AnalysisHistory | None = None
+) -> list[tuple[str, str]]:
     """The fixed questions U01~U04, U05 for totals and U06 for totals without skewness
-    (§6.7.2 (b)), in the spec's language. `quality` is data.Quality."""
+    (§6.7.2 (b)), in the spec's language; U02 counts the analyses before the plan in
+    `earlier` (D-64). `quality` is data.Quality."""
     unit = text.unit_name(spec.randomization_unit, lang)
+    early = sum(look.early for look in earlier.earlier) if earlier else 0
     return checks.user_questions(
-        spec.plan.recommended_days, unit, lang, quality.from_totals, quality.skew_unknown
+        spec.plan.recommended_days, unit, lang, quality.from_totals, quality.skew_unknown, early
     )
 
 
@@ -186,12 +201,13 @@ def interpreted(
 
 def save(
     result: AnalysisResult, spec: ExperimentSpec, spec_path: Path, folder: Path, line: str
-) -> str:
-    """Write analysis.json and report.md into folder (raises OSError); returns the report."""
+) -> tuple[str, Path]:
+    """Write analysis.json and report.md into folder, and keep a copy in the spec's
+    analyses/ (D-64). Returns the report and the copy's folder; raises OSError."""
     report_md = analysis_report.render_report(result, spec, spec_path=str(spec_path), command=line)
     storage.save_text(folder / "analysis.json", result.model_dump_json(indent=2) + "\n")
     storage.save_text(folder / "report.md", report_md)
-    return report_md
+    return report_md, history.save(result, report_md, spec_path)
 
 
 def _ask(console: Console, asked: list[tuple[str, str]], lang: str) -> dict[str, str]:
@@ -240,8 +256,11 @@ def quality_lines(quality, lang: str) -> list[str]:
     return lines
 
 
-def summary_lines(result: AnalysisResult, folder: Path, lang: str) -> list[str]:
-    """The closing summary: decision, validity, reasons, direction so far, saved files."""
+def summary_lines(
+    result: AnalysisResult, folder: Path, lang: str, kept: Path | None = None
+) -> list[str]:
+    """The closing summary: decision, validity, reasons, direction so far, the false
+    positive rate of looking more than once (D-64), saved files and the kept copy."""
     t = text.translator(lang)
     label = analysis_report.decision_label(result.decision.code, lang)
     lines = [
@@ -251,6 +270,16 @@ def summary_lines(result: AnalysisResult, folder: Path, lang: str) -> list[str]:
     lines += [f"  - {reason}" for reason in result.decision.reasons]
     if result.decision.provisional is not None:
         lines.append(interim.terminal_line(result, lang))
+    looked = result.history
+    if looked is not None and looked.false_positive is not None:
+        lines.append(
+            t(
+                "Looking more than once: stopping at the first significant look would give a "
+                "false positive {rate} of the time instead of {alpha} (see Analysis history).",
+                rate=f"{looked.false_positive:.1%}",
+                alpha=f"{result.metrics[0].alpha * 100:g}%",
+            )
+        )
     lines.append(
         t(
             "Saved {analysis} and {report} (numbers in the report).",
@@ -258,6 +287,8 @@ def summary_lines(result: AnalysisResult, folder: Path, lang: str) -> list[str]:
             report=folder / "report.md",
         )
     )
+    if kept is not None:
+        lines.append(t("A copy is kept in {folder}.", folder=kept))
     return lines
 
 

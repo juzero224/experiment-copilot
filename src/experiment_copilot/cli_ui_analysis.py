@@ -25,6 +25,7 @@ from experiment_copilot import (
     config,
     design_report,
     fetch,
+    history,
     markdown_html,
     report,
     storage,
@@ -73,14 +74,16 @@ def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], b
         return data.load_csv(partial, encoding, user_col, lang, columns=columns, shown_path=path)
 
     path, loaded = _keep_copy(spec_path, options, body, lang, read)
-    return _checked(spec, path, loaded, data.check_quality(loaded, spec, user_col, variant_col))
+    quality = data.check_quality(loaded, spec, user_col, variant_col)
+    return _checked(spec_path, spec, path, loaded, quality)
 
 
-def _checked(spec: ExperimentSpec, path: Path, loaded, quality) -> dict:
+def _checked(spec_path: Path, spec: ExperimentSpec, path: Path, loaded, quality) -> dict:
     """The data step's answer for a kept copy: its name and format, warnings, the quality
-    result and, when the checks pass, the questions."""
+    result and, when the checks pass, the questions (U02 counts earlier looks, D-64)."""
     lang = text.language(spec.request)
     t = text.translator(lang)
+    earlier = history.earlier(spec_path, spec, loaded.info.sha256)
     return {
         "file": path.name,
         "format": loaded.info.format,
@@ -90,7 +93,7 @@ def _checked(spec: ExperimentSpec, path: Path, loaded, quality) -> dict:
         "questions": (
             [
                 {"code": code, "text": question}
-                for code, question in cli_analyze.questions(spec, lang, quality)
+                for code, question in cli_analyze.questions(spec, lang, quality, earlier)
             ]
             if quality.passed
             else []
@@ -200,7 +203,7 @@ def fetched(spec_path: Path, spec: ExperimentSpec) -> dict:
         if spec.status == "designed":
             columns = data.needed_columns(spec, "user_id", "variant")
             loaded = data.load_csv(got.path, None, "user_id", lang, columns=columns)
-            answer = _checked(spec, got.path, loaded, data.check_quality(loaded, spec))
+            answer = _checked(spec_path, spec, got.path, loaded, data.check_quality(loaded, spec))
             warning = fetch.early_warning(spec, now, lang)
             if warning:
                 answer["warnings"].append(t("Warning: {warning}", warning=warning))
@@ -242,8 +245,9 @@ def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) ->
         raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
     quality = data.check_quality(loaded, spec, user_col, variant_col)
     given = {str(code): str(answer) for code, answer in answers.items()} if quality.passed else {}
+    earlier = history.earlier(spec_path, spec, loaded.info.sha256)  # D-64
     try:
-        result = analysis.analyze(spec, loaded, quality, given, datetime.now(UTC))
+        result = analysis.analyze(spec, loaded, quality, given, datetime.now(UTC), earlier)
     except ValueError as error:  # an unknown question code or answer
         raise ApiError(HTTPStatus.BAD_REQUEST, str(error)) from None
     notes = []
@@ -261,11 +265,11 @@ def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) ->
     )
     folder = spec_path.parent
     try:
-        report_md = cli_analyze.save(result, spec, spec_path, folder, line)
+        report_md, kept = cli_analyze.save(result, spec, spec_path, folder, line)
     except OSError as error:
         raise _save_failed(folder, error, lang) from None
     return {
-        "summary": cli_analyze.summary_lines(result, folder, lang),
+        "summary": cli_analyze.summary_lines(result, folder, lang, kept),
         "notes": notes,
         "report_html": markdown_html.render(report_md),
     }

@@ -15,7 +15,7 @@ from typing import Literal
 
 from scipy.stats import norm
 
-from experiment_copilot.models import MetricResult
+from experiment_copilot.analysis_models import MetricResult
 from experiment_copilot.stats import require_open_unit
 
 NONINFERIORITY_SAMPLE_SIZE_METHOD = (

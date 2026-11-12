@@ -7,7 +7,8 @@ in the request's language (D-41).
 """
 
 from experiment_copilot import config, decision, interim, report_results, text
-from experiment_copilot.models import AnalysisResult, ExperimentSpec, MetricResult
+from experiment_copilot.analysis_models import AnalysisResult, MetricResult
+from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import (
     bullets,
     cell,
@@ -149,6 +150,7 @@ def render_report(
         "",
         *[f"- **{c.code}** {c.message} {t('Not checked.')}" for c in by_kind["unverifiable"]],
         "",
+        *interim.history_section(result, lang),
         f"## {t(RESULTS_HEADING[validity.status])}",
         "",
     ]

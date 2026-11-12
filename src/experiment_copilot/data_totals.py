@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from experiment_copilot import stats, stats_means
+from experiment_copilot.analysis_models import GroupStats
 from experiment_copilot.data import (
     NOT_CHECKABLE_FROM_TOTALS,
     QUALITY_CODES,
@@ -21,7 +22,7 @@ from experiment_copilot.data import (
     example_values,
     metric_columns,
 )
-from experiment_copilot.models import ExperimentSpec, GroupStats
+from experiment_copilot.models import ExperimentSpec
 
 MEAN, SD, SKEW = TOTALS_SUFFIXES
 

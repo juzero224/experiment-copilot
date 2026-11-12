@@ -6,8 +6,8 @@ import pytest
 from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv, totals_csv
 
 from experiment_copilot.analysis import analyze
+from experiment_copilot.analysis_models import QueryRecord
 from experiment_copilot.data import check_quality, load_csv
-from experiment_copilot.models import QueryRecord
 
 YES = {f"U0{i}": "yes" for i in range(1, 5)}
 

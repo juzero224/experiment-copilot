@@ -13,16 +13,14 @@ from typing import Literal
 from scipy.stats import chisquare, norm
 
 from experiment_copilot import config
+from experiment_copilot.analysis_models import GroupStats, MetricResult, SRMResult
 from experiment_copilot.models import (
     Duration,
     Feasibility,
     FeasibilityHorizon,
     FeasibilityRow,
-    GroupStats,
     MdeOption,
-    MetricResult,
     SampleSize,
-    SRMResult,
 )
 
 SAMPLE_SIZE_METHOD = "two-sided two-proportion z-test, unpooled variance"

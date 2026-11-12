@@ -18,7 +18,8 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from experiment_copilot import checks, config, storage, text
-from experiment_copilot.models import ExperimentSpec, QueryRecord
+from experiment_copilot.analysis_models import QueryRecord
+from experiment_copilot.models import ExperimentSpec
 
 DB_URL_ENV = "EXPCOPILOT_DB_URL"
 QUERIES_FOLDER = "queries"
