@@ -44,6 +44,12 @@ def save_chunks(folder: Path, chunks: Iterable[bytes]) -> tuple[Path, str]:
     return path, digest.hexdigest()
 
 
+def file_sha256(path: Path) -> str:
+    """Hex SHA-256 of a file, read in pieces so a large file is never held whole (D-60)."""
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def sha256(data: bytes) -> str:
     """Hex SHA-256 of a file's bytes, recorded so an analysis can be traced to its input."""
     return hashlib.sha256(data).hexdigest()

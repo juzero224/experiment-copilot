@@ -27,6 +27,14 @@ class PastSummary:
     values: dict[str, float]  # design input name -> value
 
 
+def needed_columns(spec: ExperimentSpec, user_col: str = "user_id") -> set[str]:
+    """The id and the primary metric's columns: all the past data needs (D-60)."""
+    primary = design.primary_metric(spec)
+    if primary is None or primary.type == "unsupported":
+        return {user_col}
+    return {user_col, *data.value_columns(spec)[primary.name]}
+
+
 def summarize(
     loaded: data.LoadedCsv, spec: ExperimentSpec, user_col: str = "user_id"
 ) -> PastSummary:

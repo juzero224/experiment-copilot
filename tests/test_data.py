@@ -1,12 +1,22 @@
 """Tests for results CSV loading and data quality checks (docs/IMPLEMENTATION_PLAN.md §8)."""
 
 import hashlib
+from datetime import UTC, datetime
 
+import numpy as np
 import pytest
 from csvdata import SCENARIO_B, designed_spec, results_csv, totals_csv
 
 from experiment_copilot import config
-from experiment_copilot.data import DataError, check_quality, group_counts, load_csv
+from experiment_copilot.analysis import analyze
+from experiment_copilot.data import (
+    DataError,
+    _ids,
+    check_quality,
+    group_counts,
+    load_csv,
+    needed_columns,
+)
 
 SMALL = {"A": (30, 12, 3), "B": (30, 15, 2)}
 
@@ -261,3 +271,89 @@ def test_unsupported_metrics_need_no_column(tmp_path, spec_data):
     )
 
     assert quality_of(tmp_path, spec_data).passed
+
+
+# --- large files (D-60): the same results with less memory ------------------------------
+
+
+def reference_duplicates(frame, keys, user_col="user_id", variant_col="variant"):
+    """Q05, Q06 and Q07 as computed before D-60, with a set of ids per group."""
+    known = frame[(frame[user_col] != "") & frame[variant_col].isin(keys)]
+    repeated = known[known.duplicated([variant_col, user_col], keep=False)][user_col].nunique()
+    groups = [set(known.loc[known[variant_col] == key, user_col]) for key in keys]
+    both = sorted(set.intersection(*groups))
+    empty = [key for key, ids in zip(keys, groups, strict=True) if not ids]
+    return repeated, both, empty
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_duplicate_checks_match_the_set_based_reference(tmp_path, spec_data, seed):
+    rng = np.random.default_rng(seed)
+    n = 120
+    ids = [f"u{i}" if rng.random() > 0.05 else "" for i in rng.integers(0, 90, n)]
+    weights = [0.6, 0.0 if seed % 5 == 0 else 0.3, 0.05, 0.05]  # sometimes no B at all
+    variants = rng.choice(["A", "B", "C", ""], n, p=np.array(weights) / sum(weights))
+    lines = ["user_id,variant,signup,had_error"]
+    lines += [f"{i},{v},{rng.integers(0, 2)},0" for i, v in zip(ids, variants, strict=True)]
+    path = tmp_path / "results.csv"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    loaded = load_csv(path)
+
+    quality = check_quality(loaded, designed_spec(spec_data))
+
+    repeated, both, empty = reference_duplicates(loaded.frame, ["A", "B"])
+    assert ("Q05" in quality.failures) == bool(repeated)
+    if repeated:
+        assert quality.failures["Q05"].startswith(_ids(repeated))
+    assert ("Q06" in quality.failures) == bool(both)
+    assert quality.cross_assigned_examples == tuple(both[: config.EXAMPLE_VALUES_SHOWN])
+    if both:
+        assert quality.failures["Q06"].startswith(_ids(len(both)))
+    assert ("Q07" in quality.failures) == bool(empty)
+
+
+def test_only_the_needed_columns_are_read_and_nothing_else_changes(tmp_path, spec_data):
+    spec = designed_spec(spec_data)
+    path = tmp_path / "results.csv"
+    lines = ["user_id,memo,variant,signup,country,had_error"]
+    for variant, (users, signups, errors) in SMALL.items():
+        lines += [
+            f"{variant}{i:03d},note {i},{variant},{int(i < signups)},KR,{int(i < errors)}"
+            for i in range(users)
+        ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    whole = load_csv(path)
+    slim = load_csv(path, columns=needed_columns(spec))
+
+    assert list(slim.frame.columns) == ["user_id", "variant", "signup", "had_error"]
+    assert slim.info == whole.info and slim.info.rows == 60
+    assert slim.info.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    at = datetime(2026, 11, 12, tzinfo=UTC)
+    answers = {f"U0{i}": "yes" for i in range(1, 5)}
+    assert analyze(spec, slim, check_quality(slim, spec), answers, at) == analyze(
+        spec, whole, check_quality(whole, spec), answers, at
+    )
+
+
+def test_needed_columns_that_are_missing_are_still_reported(tmp_path, spec_data):
+    spec = designed_spec(spec_data)
+    path = tmp_path / "results.csv"
+    path.write_text("user_id,variant,signup,memo\nA1,A,1,x\n", encoding="utf-8")
+
+    quality = check_quality(load_csv(path, columns=needed_columns(spec)), spec)
+
+    assert quality.failures == {"Q01": "Missing columns: had_error."}
+
+
+def test_the_format_and_row_count_come_from_the_whole_file(tmp_path, spec_data):
+    spec = designed_spec(spec_data)
+    totals = load_csv(totals_csv(tmp_path / "totals.csv", SMALL), columns=needed_columns(spec))
+    other = tmp_path / "other.csv"
+    other.write_text("a,b\n1,2\n3,4\n5,6\n", encoding="utf-8")
+
+    unrelated = load_csv(other, columns=needed_columns(spec))
+
+    assert totals.info.format == "aggregated"
+    assert unrelated.info.rows == 3
+    assert "Missing columns" in check_quality(unrelated, spec).failures["Q01"]

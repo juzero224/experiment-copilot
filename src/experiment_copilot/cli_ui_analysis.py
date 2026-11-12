@@ -73,8 +73,9 @@ def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], b
     t = text.translator(lang)
     user_col, variant_col, encoding = _columns(options)
 
-    def read(raw: bytes, path: Path):
-        return data.parse_csv(raw, path, encoding, user_col, lang)
+    def read(partial: Path, path: Path):
+        columns = data.needed_columns(spec, user_col, variant_col)
+        return data.load_csv(partial, encoding, user_col, lang, columns=columns, shown_path=path)
 
     path, loaded = _keep_copy(spec_path, options, body, lang, read)
     quality = data.check_quality(loaded, spec, user_col, variant_col)
@@ -114,8 +115,11 @@ def baseline(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], 
         )
     user_col, _, encoding = _columns(options)
 
-    def read(raw: bytes, path: Path):
-        loaded = data.parse_csv(raw, path, encoding, user_col, lang, "user")
+    def read(partial: Path, path: Path):
+        columns = past_data.needed_columns(spec, user_col)
+        loaded = data.load_csv(
+            partial, encoding, user_col, lang, "user", columns=columns, shown_path=path
+        )
         return loaded, past_data.summarize(loaded, spec, user_col)
 
     _, (loaded, summary) = _keep_copy(spec_path, options, body, lang, read)
@@ -163,7 +167,8 @@ def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) ->
     use_llm = body.get("interpret", True) is not False
     user_col, variant_col, encoding = _columns(body)
     try:
-        loaded = data.load_csv(path, encoding, user_col, lang)
+        columns = data.needed_columns(spec, user_col, variant_col)
+        loaded = data.load_csv(path, encoding, user_col, lang, columns=columns)
     except OSError as error:
         raise ApiError(
             HTTPStatus.UNPROCESSABLE_ENTITY,
@@ -203,7 +208,7 @@ def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) ->
 
 
 def _keep_copy(spec_path: Path, options: Mapping[str, str], body: Body, lang: str, read):
-    """Write the sent bytes to a hidden file, read them with `read(raw, final_path)`, and
+    """Write the sent bytes to a hidden file, read it with `read(file, final_path)`, and
     keep them as data/<name>-<sha256[:8]>.csv only if that works (D-52, D-54). Returns the
     copy's path and what `read` gave; a data.DataError becomes a 422 with nothing kept."""
     from experiment_copilot import data
@@ -217,7 +222,7 @@ def _keep_copy(spec_path: Path, options: Mapping[str, str], body: Body, lang: st
             raise ApiError(HTTPStatus.BAD_REQUEST, "The file did not arrive in full.")
         path = spec_path.parent / DATA_FOLDER / copy_name(options.get("name", ""), sha256)
         try:
-            result = read(partial.read_bytes(), path)
+            result = read(partial, path)
         except data.DataError as error:
             raise ApiError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
         try:

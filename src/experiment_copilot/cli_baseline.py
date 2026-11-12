@@ -70,7 +70,8 @@ def baseline_command(
             lang,
         )
     try:
-        loaded = data.load_csv(data_path, encoding, user_col, lang, data_format="user")
+        columns = past_data.needed_columns(spec, user_col)
+        loaded = data.load_csv(data_path, encoding, user_col, lang, "user", columns)
         summary = past_data.summarize(loaded, spec, user_col)
     except OSError as error:
         cli._fail(t("Cannot read {path}: {error}", path=data_path, error=cli._reason(error)), lang)

@@ -233,9 +233,9 @@ uv run expcopilot ui
   and the code computes the baseline (and, for a mean or ratio, its standard deviation) and
   records it in the design, as `expcopilot baseline` does.
 - Large files: the screen sends the file as it is and the server writes it to disk as
-  it arrives. The analysis then reads the whole file into memory (about 13 times the
-  file size in our test: 3 million rows, 51 MB, about 0.65 GB). For very large data,
-  export totals instead.
+  it arrives. The analysis reads only the columns the design needs; in our test 3 million
+  rows (51 MB) took about 7 seconds and at most 0.4 GB, and a 134 MB export with 8 unused
+  columns about 3 seconds and 0.17 GB. For very large data, export totals instead.
 - The files it saves (`spec.json`, `design.md`, `conversation.md`, `analysis.json`,
   `report.md`) and every calculation are the same as with `expcopilot design` and
   `expcopilot analyze`; the report's command is the `analyze` command for the saved copy.

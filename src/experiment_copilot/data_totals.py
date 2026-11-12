@@ -15,6 +15,7 @@ from experiment_copilot import stats, stats_means
 from experiment_copilot.data import (
     NOT_CHECKABLE_FROM_TOTALS,
     QUALITY_CODES,
+    TOTALS_SUFFIXES,
     USERS_COLUMN,
     Quality,
     example_values,
@@ -22,7 +23,7 @@ from experiment_copilot.data import (
 )
 from experiment_copilot.models import ExperimentSpec, GroupStats
 
-MEAN, SD, SKEW = "_mean", "_sd", "_skew"
+MEAN, SD, SKEW = TOTALS_SUFFIXES
 
 
 def check_totals(
