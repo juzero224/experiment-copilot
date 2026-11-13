@@ -30,6 +30,24 @@ uv run expcopilot analyze examples/signup/data/improvement.csv --spec examples/s
 fixed seed; `uv run python examples/generate.py` rebuilds every file in `signup/`, and
 the tests check that the committed files match.
 
+## Two new buttons (A/B/n, v0.8)
+
+`buttons_abn/` is the same signup experiment with two new buttons: `B` a new design and
+`C` a larger current button. With two treatments every group gets a third of the
+visitors, and each button is compared with the current one at 0.05 / 2 = 0.025
+(Bonferroni), so the plan needs 4,648 users per group, 13,944 in total, and 14 days.
+Each button gets its own decision; the buttons are not compared with each other.
+
+| Scenario | What happened | Decision guidance |
+|---|---|---|
+| `one_better` | `B` raised signups; `C` did not | `B`: candidate for launch review; `C`: no evidence of improvement |
+| `both_better` | Both raised signups | Both candidates; the report says they were not compared, so choosing one is yours |
+| `one_harms` | Both raised signups, but `B` also raised errors | `B`: launch not recommended; `C`: candidate for launch review |
+
+```bash
+uv run expcopilot analyze examples/buttons_abn/data/one_better.csv --spec examples/buttons_abn/spec.json --no-llm --out my-output
+```
+
 ## A design conversation in Korean
 
 `studio_call/` is one real `expcopilot design` run (model `gpt-6-luna`, 2026-12-25) of a

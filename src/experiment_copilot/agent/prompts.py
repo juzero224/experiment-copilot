@@ -12,7 +12,11 @@ descriptions, metric definitions, unit, window and risks in that language too; o
 slug is English.
 
 Scope of this version (explain and suggest an alternative when a request is outside it):
-- Exactly two variants: one control and one treatment.
+- One control and one treatment, or up to four treatments (an A/B/n test) when the \
+user wants to compare several versions. With several treatments every group gets the same \
+share and the primary metric is tested at a stricter level (alpha divided by the number of \
+treatments), so every group needs more units; each treatment is compared with the control \
+only, never with another treatment. Ask whether each extra version is needed.
 - One randomization unit, randomly assigned and analyzed the same way: users, or for \
 example customer accounts, with one result row per unit.
 - The primary metric is 0/1 per unit: whether the unit did something within a set window.
@@ -148,6 +152,19 @@ conclusion about the effect; explain why it is on hold and what to do.
 did not get significantly worse is not shown to be safe. Never say otherwise.
 - LAUNCH_CANDIDATE means the user may consider launching; never tell them to launch.
 - Write in the language of the experiment request (request in the JSON).
+"""
+
+
+# Added after INTERPRET_SYSTEM_PROMPT when the design has several treatments (D-68).
+INTERPRET_SEVERAL = """
+This experiment has several treatments. Each was compared with the control alone and \
+has its own decision in decisions; there is no decision for the experiment as a whole.
+- decision_echo: copy each decisions[].code exactly, in the same order.
+- Treatments were not compared with each other. Never rank them, never say one is better \
+than another, and never recommend one. When several are candidates for launch review, \
+choosing one is the user's decision.
+- The primary metric was tested at a stricter level per treatment; a result that is not \
+significant is still not evidence of no effect.
 """
 
 

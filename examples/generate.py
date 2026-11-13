@@ -1,12 +1,14 @@
-"""Build the signup example: a confirmed design, seven results CSVs and their reports.
+"""Build the examples: the signup design with seven results CSVs and their reports, and
+the same experiment with two new buttons (an A/B/n test, D-68) with three.
 
-Run from anywhere with `uv run python examples/generate.py`. The data comes from a fixed
-seed, so every run writes the same files. Each scenario must land on its intended
-decision, or the script stops with an error.
+Run from anywhere with `uv run python examples/generate.py`. The data comes from fixed
+seeds, so every run writes the same files. Each scenario must land on its intended
+decision (for each treatment), or the script stops with an error.
 
-The outputs are what `expcopilot analyze <csv> --spec examples/signup/spec.json --no-llm`
-gives when every question is answered yes. `improvement_totals.csv` is the improvement
-scenario as an aggregated CSV (D-53): it must give the same statistics and decision.
+The outputs are what `expcopilot analyze <csv> --spec examples/<example>/spec.json
+--no-llm` gives when every question is answered yes. `improvement_totals.csv` is the
+improvement scenario as an aggregated CSV (D-53): it must give the same statistics and
+decision.
 """
 
 import sys
@@ -134,6 +136,49 @@ def results_csv(
     return "\n".join(lines) + "\n"
 
 
+# The same experiment with two new buttons (D-68): every group gets a third of the
+# visitors, and each button is compared with the current one at 0.05 / 2.
+ABN_ROOT = Path("examples/buttons_abn")
+ABN_SEED = 20261114
+ABN_SPEC = SPEC | {
+    "id": "20261114-signup-buttons",
+    "title": "Two new signup buttons",
+    "request": "Does either of two new signup button designs raise the signup rate?",
+    "context": {
+        "situation": "About 10% of visitors to the signup page complete signup",
+        "decision": "Whether to replace the signup button, and with which new design",
+    },
+    "hypothesis": SPEC["hypothesis"]
+    | {
+        "change": "Replace the signup button with one of two new designs",
+        "null_hypothesis": "The signup completion rate is the same for each new button as "
+        "for the current one",
+        "alternative_hypothesis": "The signup completion rate of a new button differs from "
+        "the current one's",
+    },
+    "variants": [
+        {"key": "A", "role": "control", "description": "Current button"},
+        {"key": "B", "role": "treatment", "description": "New button design"},
+        {"key": "C", "role": "treatment", "description": "Larger current button"},
+    ],
+}
+# name -> {variant: (users, signup rate, error rate)}, then each treatment's decision
+ABN_SCENARIOS = {
+    "one_better": (
+        {"A": (4700, 0.100, 0.010), "B": (4700, 0.125, 0.010), "C": (4700, 0.100, 0.010)},
+        {"B": "LAUNCH_CANDIDATE", "C": "NO_CLEAR_BENEFIT"},
+    ),
+    "both_better": (
+        {"A": (4700, 0.100, 0.010), "B": (4700, 0.125, 0.010), "C": (4700, 0.125, 0.010)},
+        {"B": "LAUNCH_CANDIDATE", "C": "LAUNCH_CANDIDATE"},
+    ),
+    "one_harms": (
+        {"A": (4700, 0.100, 0.010), "B": (4700, 0.125, 0.025), "C": (4700, 0.125, 0.010)},
+        {"B": "DO_NOT_LAUNCH", "C": "LAUNCH_CANDIDATE"},
+    ),
+}
+
+
 def main(root: Path = HERE / "signup") -> None:
     spec = recompute(ExperimentSpec.model_validate(SPEC))
     storage.save_spec(spec, root / "spec.json")
@@ -160,9 +205,36 @@ def main(root: Path = HERE / "signup") -> None:
         sys.exit("improvement_totals: the statistics differ from the rows per user")
 
 
-def analyze(root: Path, spec: ExperimentSpec, name: str, answers: dict, expected: str):
-    """Analyze data/<name>.csv and save output/<name>/; stop if the decision is not expected."""
-    shown_csv = SHOWN_ROOT / "data" / f"{name}.csv"
+def main_abn(root: Path = HERE / "buttons_abn") -> None:
+    """The A/B/n example (D-68): one control and two new buttons."""
+    spec = recompute(ExperimentSpec.model_validate(ABN_SPEC))
+    storage.save_spec(spec, root / "spec.json")
+    storage.save_text(root / "design.md", design_report.render_design(spec))
+    rng = np.random.default_rng(ABN_SEED)
+    for name, (groups, expected) in ABN_SCENARIOS.items():
+        lines = ["user_id,variant,signup,had_error"]
+        for key, (users, signup, error) in groups.items():
+            signed_up = rng.random(users) < signup
+            errored = rng.random(users) < error
+            lines += [
+                f"{key}{i:05d},{key},{int(s)},{int(e)}"
+                for i, (s, e) in enumerate(zip(signed_up, errored, strict=True))
+            ]
+        storage.save_text(root / "data" / f"{name}.csv", "\n".join(lines) + "\n")
+        analyze(root, spec, name, YES, expected, ABN_ROOT)
+
+
+def analyze(
+    root: Path,
+    spec: ExperimentSpec,
+    name: str,
+    answers: dict,
+    expected: str | dict[str, str],
+    shown_root: Path = SHOWN_ROOT,
+):
+    """Analyze data/<name>.csv and save output/<name>/; stop if the decision is not expected
+    (with several treatments, each treatment's decision)."""
+    shown_csv = shown_root / "data" / f"{name}.csv"
     loaded = load_csv(root / "data" / f"{name}.csv")
     # Each scenario is the experiment's first analysis, as `analyze` would see it (D-64).
     quality = check_quality(loaded, spec)
@@ -171,19 +243,25 @@ def analyze(root: Path, spec: ExperimentSpec, name: str, answers: dict, expected
         # "/" on every OS, so the outputs do not depend on where they were generated.
         update={"input": result.input.model_copy(update={"path": shown_csv.as_posix()})}
     )
-    if result.decision.code != expected:
-        sys.exit(f"{name}: expected {expected}, got {result.decision.code}")
+    got = (
+        {d.treatment: d.decision.code for d in result.decisions}
+        if result.decisions is not None
+        else result.decision.code
+    )
+    if got != expected:
+        sys.exit(f"{name}: expected {expected}, got {got}")
 
-    spec_shown = (SHOWN_ROOT / "spec.json").as_posix()
+    spec_shown = (shown_root / "spec.json").as_posix()
     command = f"expcopilot analyze {shown_csv.as_posix()} --spec {spec_shown} --no-llm"
     out = root / "output" / name
     storage.save_text(out / "analysis.json", result.model_dump_json(indent=2) + "\n")
     report_md = analysis_report.render_report(result, spec, spec_path=spec_shown, command=command)
     storage.save_text(out / "report.md", report_md)
     storage.save_text(out / "report.html", report_html.document(result, spec, report_md))
-    print(f"{name}: {result.decision.code}")
+    print(f"{name}: {got}")
     return result
 
 
 if __name__ == "__main__":
     main()
+    main_abn()

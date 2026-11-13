@@ -293,14 +293,21 @@ def _result_table(
     missing_days_note: str,
     unit: str,
     lang: str,
+    treatments: int = 1,
 ) -> Table:
+    """Group sizes and duration. With several treatments each gets n_treatment (D-68)."""
     t = text.translator(lang)
     table = Table(title=t("Result"), title_justify="left")
     table.add_column(t("Item"))
     table.add_column(t("Value"), justify="right")
     table.add_column(t("Note"), overflow="fold")
     table.add_row(t("Control group"), report.amount(size.n_control, unit, lang), "")
-    table.add_row(t("Treatment group"), report.amount(size.n_treatment, unit, lang), "")
+    label = (
+        t("Each treatment group ({k} treatments)", k=treatments)
+        if treatments > 1
+        else t("Treatment group")
+    )
+    table.add_row(label, report.amount(size.n_treatment, unit, lang), "")
     table.add_row(t("Total"), report.amount(size.n_total, unit, lang), "")
     if required_days is None:
         table.add_row(t("Duration"), "-", missing_days_note)
@@ -348,6 +355,7 @@ def _print_design(console: Console, spec: ExperimentSpec) -> None:
                 t("set inputs.daily_eligible_users to estimate the duration"),
                 spec.randomization_unit,
                 lang,
+                len(spec.treatment_keys()),
             )
         )
         console.print(Text(t("Stopping rule: {rule}", rule=plan.stopping_rule)))

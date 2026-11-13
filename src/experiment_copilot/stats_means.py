@@ -23,6 +23,7 @@ from experiment_copilot import config
 from experiment_copilot.analysis_models import GroupStats, MetricResult
 from experiment_copilot.models import Feasibility, FeasibilityRow, MdeOption, SampleSize
 from experiment_copilot.stats import (
+    all_groups,
     duration,
     feasibility_horizons,
     outcome,
@@ -245,15 +246,20 @@ def mean_mde_tradeoff(
     treatment_share: float,
     daily_eligible_users: float | None = None,
     traffic_fraction: float = 1.0,
+    groups: int = 2,
 ) -> list[MdeOption]:
     """Sample size and duration for each relative MDE in MDE_GRID_RELATIVE (§6.4.2). A
-    decrease that would take the mean to 0 or below is left out."""
+    decrease that would take the mean to 0 or below is left out. More than two groups
+    count every treatment in the total (A/B/n, §6.2.3)."""
     options = []
     for relative_mde in config.MDE_GRID_RELATIVE:
         if direction == "decrease" and relative_mde >= 1:
             continue
-        size = mean_sample_size(
-            mean, sd, relative_mde, "relative", direction, alpha, power, treatment_share
+        size = all_groups(
+            mean_sample_size(
+                mean, sd, relative_mde, "relative", direction, alpha, power, treatment_share
+            ),
+            groups,
         )
         days = None
         if daily_eligible_users is not None:
@@ -280,6 +286,7 @@ def mean_feasibility(
     alpha: float,
     power: float,
     treatment_share: float,
+    groups: int = 2,
 ) -> Feasibility:
     """The closest detectable target over the horizons of stats.feasibility_horizons
     (§6.4.2). A cell is rough when a group would have fewer units than the approximation
@@ -288,7 +295,7 @@ def mean_feasibility(
         raise ValueError(f"daily_eligible must be positive, got {daily_eligible}")
     if not 0 < traffic_fraction <= 1:
         raise ValueError(f"traffic_fraction must be in (0, 1], got {traffic_fraction}")
-    horizons = feasibility_horizons(daily_eligible, traffic_fraction, treatment_share)
+    horizons = feasibility_horizons(daily_eligible, traffic_fraction, treatment_share, groups)
     targets = [
         min_detectable_mean(
             mean, sd, h.n_control, h.n_treatment, direction, alpha, power, treatment_share

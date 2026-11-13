@@ -8,8 +8,8 @@ terminal. Nothing here changes the decision, and nothing here is called a conclu
 """
 
 from experiment_copilot import text
-from experiment_copilot.analysis_models import AnalysisResult
-from experiment_copilot.report import cell, metric_change, timestamp
+from experiment_copilot.analysis_models import AnalysisResult, MetricResult, Provisional
+from experiment_copilot.report import cell, level, metric_change, timestamp
 
 INVALID_WARNING = (
     "This result is invalid (see Experiment validity): the data may be biased, so this "
@@ -17,14 +17,30 @@ INVALID_WARNING = (
 )
 
 
-def report_items(result: AnalysisResult, lang: str) -> list[str]:
+def provisional_of(result: AnalysisResult, treatment: str | None = None) -> Provisional | None:
+    """The direction so far of the decision, or of one treatment's decision (D-68)."""
+    if treatment is None or result.decisions is None:
+        return result.decision.provisional
+    return next(d.decision.provisional for d in result.decisions if d.treatment == treatment)
+
+
+def primary_of(result: AnalysisResult, treatment: str | None = None) -> MetricResult:
+    """The primary result, or one treatment's primary result (D-68)."""
+    return next(
+        m
+        for m in result.metrics
+        if m.role == "primary" and treatment in (None, m.treatment.variant)
+    )
+
+
+def report_items(result: AnalysisResult, lang: str, treatment: str | None = None) -> list[str]:
     """The bullets under "Direction so far (not a conclusion)" in report.md."""
     t = text.translator(lang)
-    provisional = result.decision.provisional
+    provisional = provisional_of(result, treatment)
     invalid = result.validity.status == "invalid"
     short = provisional.sample_progress < 1
     items = [t(INVALID_WARNING)] if invalid else []
-    items.append(sentence(result, lang))
+    items.append(sentence(result, lang, treatment))
     if invalid:
         items.append(t("To decide, fix the cause and run the experiment again."))
     elif short:
@@ -44,23 +60,23 @@ def report_items(result: AnalysisResult, lang: str) -> list[str]:
     return items
 
 
-def summary(result: AnalysisResult, lang: str) -> str:
+def summary(result: AnalysisResult, lang: str, treatment: str | None = None) -> str:
     """One line for the report summary, with the warning first when the result is invalid."""
-    line = sentence(result, lang)
+    line = sentence(result, lang, treatment)
     if result.validity.status == "invalid":
         line = f"{text.tr(lang, INVALID_WARNING)} {line}"
     return line
 
 
-def sentence(result: AnalysisResult, lang: str) -> str:
+def sentence(result: AnalysisResult, lang: str, treatment: str | None = None) -> str:
     """Where the primary points, with its interval and the share of the planned sample."""
     t = text.translator(lang)
-    provisional = result.decision.provisional
-    primary = next(m for m in result.metrics if m.role == "primary")
+    provisional = provisional_of(result, treatment)
+    primary = primary_of(result, treatment)
     low, high = primary.abs_ci
     interval = t(
         "{level} CI {low} to {high}",
-        level=f"{1 - primary.alpha:.0%}",
+        level=level(primary.alpha),
         low=metric_change(low, primary.type, lang),
         high=metric_change(high, primary.type, lang),
     )
@@ -87,10 +103,10 @@ def sentence(result: AnalysisResult, lang: str) -> str:
     )
 
 
-def terminal_line(result: AnalysisResult, lang: str) -> str:
+def terminal_line(result: AnalysisResult, lang: str, treatment: str | None = None) -> str:
     """The direction in a few words for the terminal summary; numbers stay in the report."""
     t = text.translator(lang)
-    provisional = result.decision.provisional
+    provisional = provisional_of(result, treatment)
     if provisional.direction == "improvement":
         direction = t("toward improvement")
     elif provisional.direction == "degradation":
@@ -150,6 +166,14 @@ def history_section(result: AnalysisResult, lang: str) -> list[str]:
         ]
     if history.false_positive is not None:
         lines += [_false_positive(result, early, lang), ""]
+        if result.decisions is not None:  # D-68
+            lines += [
+                t(
+                    "With several treatments these rates are for one treatment's comparison "
+                    "with the control, at its corrected significance level."
+                ),
+                "",
+            ]
     return lines
 
 
@@ -157,14 +181,17 @@ def _false_positive(result: AnalysisResult, early: int, lang: str) -> str:
     """What stopping at the first significant look would do to false positives (§6.7.6)."""
     t = text.translator(lang)
     history = result.history
+    primaries = [m for m in result.metrics if m.role == "primary"]
     values = {
         "rate": f"{history.false_positive:.1%}",
-        "alpha": f"{result.metrics[0].alpha * 100:g}%",
+        "alpha": f"{primaries[0].alpha * 100:g}%",  # α / k with several treatments (D-68)
     }
-    primary = next(m for m in result.metrics if m.role == "primary")
     short = min(
-        primary.control.users / result.planned["n_control"],
-        primary.treatment.users / result.planned["n_treatment"],
+        min(
+            m.control.users / result.planned["n_control"],
+            m.treatment.users / result.planned["n_treatment"],
+        )
+        for m in primaries
     )
     if short < 1 and len(history.looks) == 2:  # this look and the planned final one
         return t(

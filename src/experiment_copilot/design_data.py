@@ -90,7 +90,7 @@ def totals_questions(spec: ExperimentSpec, lang: str) -> list[str]:
     """U05, and U06 when there are continuous metrics, as design.md lists them: asked only
     when the results come as totals (D-53, D-58)."""
     unit = text.unit_name(spec.randomization_unit, lang)
-    code, question = checks.totals_question(unit, lang)
+    code, question = checks.totals_question(unit, lang, spec.several_treatments())
     lines = [f"- **{code}** {text.tr(lang, '(Only with an aggregated CSV)')} {question}"]
     continuous = [m.name for m in spec.metrics if m.type == "continuous"]
     if continuous:

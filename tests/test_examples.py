@@ -9,6 +9,8 @@ import json
 import math
 from pathlib import Path
 
+import pytest
+
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
@@ -30,17 +32,18 @@ def load_generator():
     return module
 
 
-def test_the_committed_examples_are_up_to_date(tmp_path):
-    load_generator().main(tmp_path)
+@pytest.mark.parametrize(("example", "build"), [("signup", "main"), ("buttons_abn", "main_abn")])
+def test_the_committed_examples_are_up_to_date(tmp_path, example, build):
+    getattr(load_generator(), build)(tmp_path)
 
     written = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*") if p.is_file())
     committed = sorted(
-        p.relative_to(EXAMPLES / "signup") for p in (EXAMPLES / "signup").rglob("*") if p.is_file()
+        p.relative_to(EXAMPLES / example) for p in (EXAMPLES / example).rglob("*") if p.is_file()
     )
     assert written == committed
     for name in written:
         # Text comparison: a Windows checkout may turn LF into CRLF.
-        expected = (EXAMPLES / "signup" / name).read_text(encoding="utf-8")
+        expected = (EXAMPLES / example / name).read_text(encoding="utf-8")
         actual = (tmp_path / name).read_text(encoding="utf-8")
         if name.suffix == ".json":
             assert same(json.loads(actual), json.loads(expected)), name
@@ -48,8 +51,9 @@ def test_the_committed_examples_are_up_to_date(tmp_path):
             assert actual == expected, name
 
 
-def test_example_outputs_use_the_same_paths_on_every_os():
-    for folder in (EXAMPLES / "signup" / "output").iterdir():
+@pytest.mark.parametrize("example", ["signup", "buttons_abn"])
+def test_example_outputs_use_the_same_paths_on_every_os(example):
+    for folder in (EXAMPLES / example / "output").iterdir():
         analysis = json.loads((folder / "analysis.json").read_text(encoding="utf-8"))
         report_md = (folder / "report.md").read_text(encoding="utf-8")
         recorded = [
@@ -58,7 +62,7 @@ def test_example_outputs_use_the_same_paths_on_every_os():
             if line.startswith(("- Input:", "- Spec:", "- Command:"))
         ]
 
-        assert analysis["input"]["path"] == f"examples/signup/data/{folder.name}.csv"
+        assert analysis["input"]["path"] == f"examples/{example}/data/{folder.name}.csv"
         assert len(recorded) == 3 and not any("\\" in line for line in recorded), folder.name
 
 
@@ -78,4 +82,15 @@ def test_every_scenario_is_in_the_examples():
         "NO_CLEAR_BENEFIT",
         "HOLD",
         "DO_NOT_LAUNCH",
+    }
+
+
+def test_the_ab_n_example_has_a_scenario_for_each_case():
+    """One treatment better, both, and one with a worse guardrail (D-68)."""
+    expected = {name: decisions for name, (_, decisions) in load_generator().ABN_SCENARIOS.items()}
+
+    assert expected == {
+        "one_better": {"B": "LAUNCH_CANDIDATE", "C": "NO_CLEAR_BENEFIT"},
+        "both_better": {"B": "LAUNCH_CANDIDATE", "C": "LAUNCH_CANDIDATE"},
+        "one_harms": {"B": "DO_NOT_LAUNCH", "C": "LAUNCH_CANDIDATE"},
     }

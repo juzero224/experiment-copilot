@@ -78,10 +78,11 @@ def earlier(spec_path: Path, spec: ExperimentSpec, input_sha256: str) -> Analysi
 
 
 def sample_progress(result: AnalysisResult) -> float:
-    """The smaller group's share of its planned sample in an analysis with results."""
-    metric = next((m for m in result.metrics if m.role == "primary"), result.metrics[0])
+    """The smallest group's share of its planned sample in an analysis with results; every
+    treatment counts in an A/B/n test (D-68)."""
+    primaries = [m for m in result.metrics if m.role == "primary"] or result.metrics[:1]
     planned = result.planned
     return min(
-        metric.control.users / planned["n_control"],
-        metric.treatment.users / planned["n_treatment"],
+        min(m.control.users / planned["n_control"], m.treatment.users / planned["n_treatment"])
+        for m in primaries
     )

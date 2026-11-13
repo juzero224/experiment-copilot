@@ -120,6 +120,13 @@ class Decision(_Model):
     provisional: Provisional | None = None  # only for HOLD with a testable primary (D-42)
 
 
+class TreatmentDecision(_Model):
+    """One treatment's decision in an A/B/n test (D-68, §6.7.7)."""
+
+    treatment: str  # the treatment's variant key
+    decision: Decision
+
+
 class Interpretation(_Model):
     """LLM output, kept only when it passes the checks in §5.6."""
 
@@ -196,6 +203,7 @@ class TrendPoint(_Model):
 class MetricTrend(_Model):
     metric: str
     points: list[TrendPoint]  # one per day of Trend.days
+    treatment: str | None = None  # A/B/n: the treatment compared with the control (D-68)
 
 
 class Trend(_Model):
@@ -226,10 +234,13 @@ class AnalysisResult(_Model):
     input: InputInfo
     planned: dict[str, int]  # {"n_control": …, "n_treatment": …} from the spec
     srm: SRMResult | None  # None when a data quality check failed
-    metrics: list[MetricResult]  # empty when a data quality check failed
+    # One per analyzed metric and treatment, metrics in spec order and each metric's
+    # treatments in spec order (D-68); empty when a data quality check failed.
+    metrics: list[MetricResult]
     validity: Validity
-    decision: Decision
+    decision: Decision | None  # one treatment; None with several (D-68)
     interpretation: Interpretation | None = None
     assumed_baseline: AssumedBaseline | None = None  # only for an assumed rate (D-50)
     history: AnalysisHistory | None = None  # earlier analyses (D-64); None before D-64
     exploration: Exploration | None = None  # rows per unit that passed the checks (D-66)
+    decisions: list[TreatmentDecision] | None = None  # several treatments only (D-68)

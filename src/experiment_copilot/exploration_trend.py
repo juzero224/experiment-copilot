@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from experiment_copilot import stats, stats_means
+from experiment_copilot import design, stats, stats_means
 from experiment_copilot.analysis_models import GroupStats, MetricTrend, Trend, TrendPoint
 from experiment_copilot.models import ExperimentSpec
 
@@ -39,32 +39,37 @@ def trend(
     from experiment_copilot.exploration import roles
 
     n_days = int(days.max()) + 1
-    control, treatment = (v.key for v in roles(spec))
+    control, *treatments = (v.key for v in roles(spec))
     groups = {}
-    for key in (control, treatment):
+    for key in (control, *treatments):
         rows = variant == key
         group_days = days[rows]
         arrivals = np.bincount(group_days, minlength=n_days)
         groups[key] = (rows, group_days, np.cumsum(arrivals), arrivals)
-    alpha = spec.inputs.alpha.value
+    several = len(treatments) > 1  # D-68: one trend per metric and treatment
     metrics = []
     for m in spec.metrics:
         if m.type not in compare:
             continue
+        # The same level as the final result, so the last day is that result (D-68).
+        alpha = design.primary_alpha(spec) if m.role == "primary" else spec.inputs.alpha.value
         by_day = {
             key: _cumulative(frame, numbers, spec, m, key, *groups[key][:3]) for key in groups
         }
-        points: list[TrendPoint] = []
-        for d in range(n_days):
-            c, t = by_day[control][d], by_day[treatment][d]
-            if d and c is by_day[control][d - 1] and t is by_day[treatment][d - 1]:
-                points.append(points[-1])  # nobody new that day: the same comparison
-            elif c is None or t is None:
-                points.append(_one_sided(c, t))
-            else:
-                result = compare[m.type](m.name, m.role, m.desired_direction, c, t, alpha)
-                points.append(_point(result))
-        metrics.append(MetricTrend(metric=m.name, points=points))
+        for treatment in treatments:
+            points: list[TrendPoint] = []
+            for d in range(n_days):
+                c, t = by_day[control][d], by_day[treatment][d]
+                if d and c is by_day[control][d - 1] and t is by_day[treatment][d - 1]:
+                    points.append(points[-1])  # nobody new that day: the same comparison
+                elif c is None or t is None:
+                    points.append(_one_sided(c, t))
+                else:
+                    result = compare[m.type](m.name, m.role, m.desired_direction, c, t, alpha)
+                    points.append(_point(result))
+            metrics.append(
+                MetricTrend(metric=m.name, points=points, treatment=treatment if several else None)
+            )
     return Trend(
         days=[first + timedelta(days=i) for i in range(n_days)],
         new_units={key: [int(n) for n in groups[key][3]] for key in groups},

@@ -129,6 +129,7 @@
 | D-65 | 분석 리포트의 차트와 HTML (v0.6, 기준 문서 1.7) | `analyze`(CLI와 화면)는 `report.md` 옆에 `report.html`을 항상 만들고 분석 이력 사본에도 넣는다. 글은 `report.md`를 `markdown_html`로 바꾼 것과 같고, 통계 결과 제목 바로 아래에 차트를 넣는다: 계획 표본 대비 그룹별 진행률, 지표마다 그룹별 값과 차이·신뢰구간. 차트는 Python이 SVG로 직접 그린다(새 의존성 없음). 파일 하나로 열리고 스크립트·외부 파일·네트워크를 쓰지 않는다. 화면도 같은 조각(차트 포함)을 보여 준다. 설계서는 Markdown 그대로다 | 사용자 결정 (2026-11-13): 기준 문서 변경 승인, "분석할 때 항상", "분석 리포트만", "SVG 직접 생성". 표만으로는 신뢰구간이 0·MDE·허용 한도와 어떻게 놓이는지 한눈에 보기 어렵다. 숫자는 모두 코드가 계산한 `AnalysisResult`에서 오고, 같은 숫자의 표가 바로 아래에 있다 |
 | D-66 | 리포트에서 데이터 살펴보기 (v0.7, 기준 문서 1.8) | `analyze`(CLI와 화면)는 사용자 단위 CSV가 품질 검사를 통과하면 데이터 살펴보기를 계산해 `analysis.json`의 `exploration`에 집계로만 남기고, `report.html`의 통계 결과 섹션 다음에 "데이터 살펴보기" 섹션으로 그린다: (1) 연속형 지표의 값, 비율 지표의 분자와 분모의 그룹별 히스토그램(공통 구간, 상위 1%는 한 칸)과 분위수 표, (2) 선택 열 `assigned_at`이 있으면 날짜별 새 단위 수, 누적 처리군 비율, 지표마다 그룹별 누적 값과 누적 차이·(1−α) 신뢰구간(최종 분석과 같은 함수라 마지막 날은 최종 결과와 같다). `report.html`은 파일 안의 스크립트(`web/report.js`, 화면도 같은 파일)로 툴팁·십자선, 표 정렬, 지표 고르기를 한다. `report.md`, 판단, LLM payload는 바뀌지 않는다 | 사용자 결정 (2026-11-13): "그룹별 분포", "시간에 따른 추이"(누적 차이와 신뢰구간까지), "직접 만져 보는 리포트"(파일 안 스크립트 허용), 기준 문서 변경 승인, NX-1 앞에 먼저. 결과 표의 평균만으로는 긴 꼬리, 0의 비중, 배정 흐름을 볼 수 없다. 날짜별 구간은 peeking을 부추길 수 있어 판단 근거가 아니라는 표시와 거짓 양성 경고를 같이 둔다(D-64). 시간 열이 깨졌으면 추측하지 않고 그리지 않는다(CLAUDE.md 규칙 15). 스크립트는 점진적 향상이라 꺼져도 내용은 같다 |
 | D-67 | 허용 한도 안의 유의한 Guardrail 악화 (기준 문서 1.9) | 허용 한도를 정한 Guardrail이 유의하게 나빠졌어도(`degradation`) 신뢰구간이 한도 안이면(`non_inferior`) 규칙 2(`DO_NOT_LAUNCH`)에 걸리지 않는다(§6.7.3). Primary가 개선이면 `LAUNCH_CANDIDATE`이고, 근거에 "유의하게 나빠졌지만 허용 한도 안"을, 출시 전 확인 목록에 "이 악화를 받아들일지 결정"을 넣는다. Primary가 유의하지 않으면 `NO_CLEAR_BENEFIT`에 같은 근거를 더한다. 허용 한도가 없거나 비열등이 아닌 Guardrail의 유의한 악화는 그대로 `DO_NOT_LAUNCH`다. D-63의 "한도 안이어도 `DO_NOT_LAUNCH`"를 대체한다 | 사용자 결정 (2026-11-13, O-7): 기준 문서 변경 승인, "출시 검토 후보", Primary가 유의하지 않으면 "개선 근거 없음 + 근거 한 줄". 한도는 사용자가 설계를 확정하기 전에 받아들일 수 있다고 정한 폭이라, 그 안의 악화로 출시 비권장을 내면 한도가 판단에 쓰이지 않는다. 악화가 확실하다는 사실은 숨기지 않고 근거와 확인 목록에 남기고, 받아들일지는 사용자가 정한다(CLAUDE.md 규칙 8). 한도가 없는 악화는 받아들일 폭을 미리 정하지 않았으므로 보수적인 규칙을 그대로 둔다 |
+| D-68 | A/B/n 테스트와 다중 비교 보정 (v0.8, 기준 문서 1.10) | spec의 변형은 대조군 1개와 처리군 1~`MAX_TREATMENTS`(4)개다(D001). 처리군이 k ≥ 2개이면 모든 그룹이 같은 비율로 배정되고(`treatment_share`는 0.5만, D031), MDE는 모든 처리군에 하나다. Primary는 처리군마다 대조군과 비교하고 유의수준 α_P = α/k(Bonferroni)로 검정하며 같은 수준의 신뢰구간을 쓴다(§6.5.5). 표본 크기는 처리군·대조군 한 쌍을 α_P와 같은 비율로 계산한 그룹당 n이고, 계획은 모든 그룹이 n, 합계 (k+1)·n이다(§6.2.3). Guardrail(비열등 포함)과 Secondary는 보정하지 않는다. SRM은 k+1 그룹의 카이제곱(자유도 k)이다(§6.6). 타당성은 실험 전체로 보고, 판단은 처리군마다 §6.7.3 규칙을 그 처리군의 결과로 내린다(`AnalysisResult.decisions`, §6.7.7). 코드는 처리군끼리 검정하거나 순위를 매기지 않고, 출시 검토 후보가 여럿이면 고르는 것은 사용자라고 요약에 쓴다. 처리군이 하나인 설계는 결과와 리포트가 그대로다 | 사용자 결정 (2026-11-14, O-8): 기준 문서 1.10 승인, "최대 4개, 같은 비율", "Bonferroni", "처리군마다 + 후보 요약". Bonferroni는 검정과 같은 수준의 신뢰구간이 있어 검정과 구간이 어긋나지 않고(D-06), 비교 사이의 상관과 상관없이 가족별 1종 오류율 ≤ α다. Holm은 같은 수준의 구간이 없고, Dunnett은 이항·Welch 검정에 다변량 정규 근사가 필요해 검증이 커진다. 같은 비율이면 쌍마다 지금의 두 그룹 공식을 그대로 쓴다. Guardrail을 보정하면 악화를 더 놓치므로 보정하지 않는다. 코드가 "가장 좋은 처리군"을 고르면 선택 편향(승자의 저주)이 생기고, 처리군끼리는 검정하지 않았으므로 판단은 처리군마다만 낸다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -139,7 +140,6 @@
 | O-1 | 주당 투입 시간 | 주 5일, 하루 5~6시간 수준을 가정한다. 주 10~15시간이면 §12.5의 Must 범위만 목표로 한다 |
 | O-2 | 언어 정책 | 코드·식별자·CLI 메시지·README·리포트 고정 문구는 영어, `README.ko.md`를 따로 둔다. 대화와 LLM 해석은 사용자 언어를 따른다. 한국어 리포트 템플릿은 Could. **2026-11-07 D-41로 바뀜:** 출력 문구는 요청 언어(영어·한국어)를 따른다. 코드·식별자·README는 그대로 |
 | O-6 | 배포 경로 | v0.1은 `uv tool install git+https://github.com/<owner>/experiment-copilot`와 저장소 clone 후 `uv run`을 기준으로 한다. PyPI 배포는 Could |
-| O-8 | (§12.14 NX-2) A/B/n 테스트의 범위와 판단 구조: 그룹 수 상한, 무엇을 비교하는가, 보정 방법, 표본 크기, 판단을 처리군마다 내는가 | 대조군 1개와 처리군 최대 4개(`config` 상수). 처리군마다 대조군과만 비교하고 처리군끼리는 검정하지 않는다. Primary는 Bonferroni(α/처리군 수)로 검정하고 같은 수준의 신뢰구간을 쓴다(검정과 구간이 어긋나지 않게, D-06). 표본 크기도 보정된 α로 처리군마다 계산한다. 판단은 처리군마다 내고, 후보가 여럿이면 고르는 것은 사용자다("가장 좋은 처리군"을 코드가 고르면 선택 편향). Guardrail은 지금처럼 보정 없이 처리군마다 검정한다. 요인 설계(다변량 테스트)는 계속 범위 밖이다 |
 | O-9 | (§12.14 NX-3) 세그먼트 분석의 범위: 어떤 세그먼트를, 판단에 쓰는가, 보정, 세그먼트 사이 효과 차이 검정 | 설계를 확정하기 전에 설계서에 적은 세그먼트(열 이름과 값, 예: 신규·기존, 플랫폼)만 분석한다(사전 등록, 결과를 본 뒤 고른 세그먼트는 분석하지 않는다). 판단에 쓰지 않고 "탐색적"으로만 보여 준다. 세그먼트마다 Primary의 차이와 Bonferroni 보정 신뢰구간(NX-2의 함수), 세그먼트 사이 효과 차이는 이질성 검정(두 세그먼트는 차이의 z-검정, 그 이상은 Cochran Q). 세그먼트의 근사 조건 미달은 `not_testable`. 집계형 CSV는 세그먼트 × 그룹 행이거나 지원하지 않는다 |
 
 ### 0.3 4주 타당성 요약
@@ -255,6 +255,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── stats_means.py        # 연속형·비율 지표의 검정·표본 크기 (D-56, stats.py가 410줄이라 따로 둠)
 │   ├── stats_noninferiority.py # Guardrail 비열등 판정과 표본 크기 (D-63, stats.py가 420줄이라 따로 둠)
 │   ├── stats_peeking.py      # 여러 번 본 결과의 거짓 양성 확률 (D-64)
+│   ├── stats_multiple.py     # A/B/n의 다중 비교 보정 (D-68)
 │   ├── design.py
 │   ├── validation.py         # 설계 검증 규칙 D001~D021 (2026-11-10 design.py에서 나눔)
 │   ├── validation_guardrails.py # Guardrail 입력 검증 D025~D030 (D-63, validation.py가 465줄이라 따로 둠)
@@ -272,6 +273,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── fetch.py              # SQL 파일 실행, CSV 사본과 쿼리 기록 (D-61)
 │   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
 │   ├── report_results.py     # report.md의 통계 결과 섹션 (2026-11-10 analysis_report.py에서 나눔)
+│   ├── report_treatments.py  # 처리군이 여럿인 report.md의 요약·의사결정 가이드 (D-68)
 │   ├── report_charts.py      # report.html의 SVG 차트 (D-65)
 │   ├── report_html.py        # report.html 문서와 화면용 조각 (D-65)
 │   ├── report_explore.py     # report.html의 데이터 살펴보기 섹션과 분포 (D-66)
@@ -323,6 +325,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `stats_means.py` | 연속형·비율 지표의 순수 통계 함수(D-56): 단위별 값·분자분모에서 그룹 통계(평균·표준편차·왜도, 선형화), Welch 검정, delta method 검정, 로그 척도 상대 신뢰구간, 근사 조건, 표본 크기, 최소 감지 효과, MDE 표, 실현 가능성. `stats.py`의 `outcome`·`worst_case_degradation`·`duration`·`feasibility_horizons`를 같이 쓴다 | I/O, spec 접근, LLM |
 | `stats_noninferiority.py` | Guardrail 비열등의 순수 통계 함수(D-63): 신뢰구간의 악화 쪽 끝과 허용 한도 비교(`non_inferior`, §6.5.4), 비열등 검정의 그룹별 필요 표본(`noninferiority_sample_size`, §6.2.2). `stats.py`가 420줄이라 따로 둔다 | I/O, spec 접근, LLM |
 | `stats_peeking.py` | 여러 번 본 결과의 거짓 양성 확률(D-64, §6.7.6): 정보 비율을 하나의 보기로 합치기(`looks`), 재귀 수치 적분(`repeated_false_positive`) | I/O, spec 접근, LLM |
+| `stats_multiple.py` | A/B/n의 다중 비교 보정(D-68, §6.5.5): 처리군마다 쓰는 Primary 유의수준(`bonferroni_alpha`) | I/O, spec 접근, LLM |
 | `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙을 입력에서 계산한 계획과 함께 실행), `primary_metric(spec)`, `missing_inputs(inputs)` | LLM 호출, 파일 저장 |
 | `validation.py` | §7 설계 검증 규칙을 묶음별 함수로(변형, 지표, 입력, 계획, 맥락), `out_of_range(field, value)`(입력 허용 범위, 도구와 공유). `design.py`가 455줄이 되어 2026-11-10에 나눴다(§2.3 규칙 5) | 계획 계산, LLM 호출 |
 | `validation_guardrails.py` | Guardrail 입력 검증 D025~D030(D-63)과 계획 표본에 넣을 수 있는 Guardrail 고르기. `validation.py`가 465줄이라 따로 둔다 | 계획 계산, LLM 호출 |
@@ -342,6 +345,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `cli_fetch.py` | `fetch` 명령: 옵션을 읽고, 저장한 행 수·위치, peeking 경고, 다음 명령(`analyze`·`baseline`)을 출력 | 계산 |
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `report_results.py` | `report.md`의 통계 결과 섹션: 그룹 크기와 배정 비율 검사 문장, 역할별 지표 표, 가정한 기준 비율 비교(D-50). `analysis_report.py`가 458줄이 되어 2026-11-10에 나눴다 | 계산, LLM |
+| `report_treatments.py` | 처리군이 여럿일 때(D-68) `report.md`에서 달라지는 부분: 머리 표의 판단 칸, 요약(처리군마다 판단·Primary·현재까지의 방향, 후보가 여럿이면 그 문장), 처리군마다의 의사결정 가이드, 어느 처리군의 것인지 적은 다음 행동, 방법 절의 Bonferroni 줄 | 계산, 판단, LLM |
 | `report_charts.py` | `report.html`의 차트(D-65, §10.2.1): 진행률 미터, 지표마다 그룹별 값 막대와 차이·신뢰구간. `AnalysisResult`와 spec만 읽고 SVG 문자열을 만든다. 글자는 모두 이스케이프한다 | 계산, 판단, LLM |
 | `report_html.py` | `report.html` 문서(`document`)와 화면용 조각(`fragment`): `report.md`를 `markdown_html`로 바꾸고 통계 결과 제목 아래에 차트를, 통계 결과 섹션 다음에 데이터 살펴보기 섹션을 넣는다(D-66). 문서에는 `web/report.js`를 넣는다. 색은 CSS 변수(밝은·어두운 모드) | 계산, 판단, LLM |
 | `report_explore.py` | `report.html`의 "데이터 살펴보기" 섹션(D-66, §10.2.2): 제목과 설명, 분포 히스토그램과 분위수 표. `AnalysisResult.exploration`과 spec만 읽고, 그리는 조각(`svg`, `figure_html`, `group_names`, `table_html` 등)은 `report_charts`의 것을 쓴다 | 계산, 판단, LLM |
@@ -369,9 +373,9 @@ Core 안의 import 방향은 `design` → `validation`·`validation_guardrails` 
 
 ### 2.3 의존성 규칙
 
-1. `stats.py`는 프로젝트 모듈 중 `models.py`·`analysis_models.py`와 `config.py`만, `stats_means.py`와 `stats_noninferiority.py`(D-63)는 거기에 `stats.py`만 더해 import한다. `stats_peeking.py`(D-64)는 `config.py`만 쓴다.
+1. `stats.py`는 프로젝트 모듈 중 `models.py`·`analysis_models.py`와 `config.py`만, `stats_means.py`와 `stats_noninferiority.py`(D-63)는 거기에 `stats.py`만 더해 import한다. `stats_peeking.py`(D-64)는 `config.py`만 쓰고, `stats_multiple.py`(D-68)는 프로젝트 모듈을 쓰지 않는다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `analysis_models`, `report_charts`, `report_html`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `stats_peeking`, `history`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `analysis_models`, `report_charts`, `report_html`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `stats_peeking`, `stats_multiple`, `history`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -408,7 +412,7 @@ class Sourced(BaseModel, Generic[T]):
     source: Source
     evidence: str | None   # USER: 사용자 발화 원문 인용 또는 "CLI --baseline" 등
 
-class Variant(BaseModel):
+class Variant(BaseModel):  # 대조군 1개 + 처리군 1~MAX_TREATMENTS개, spec 순서 (D001, D-68)
     key: str               # CSV의 variant 값과 같아야 함 (예: "A", "B")
     role: Literal["control", "treatment"]
     description: str
@@ -451,7 +455,7 @@ class DesignInputs(BaseModel):
     mde_type: Sourced[Literal["relative", "absolute"]] | None
     alpha: Sourced[float]                   # 기본 0.05, source=default
     power: Sourced[float]                   # 기본 0.80
-    treatment_share: Sourced[float]         # 기본 0.5
+    treatment_share: Sourced[float]         # 기본 0.5. 처리군이 둘 이상이면 0.5만 (D031, D-68)
     daily_eligible_users: Sourced[int] | None
     traffic_fraction: Sourced[float]        # 기본 1.0
     guardrails: dict[str, GuardrailInputs]  # Guardrail 지표 이름 → 허용 한도·기준값 (D-63)
@@ -511,6 +515,8 @@ class ExperimentSpec(BaseModel):
 ```
 
 `stats.py`의 결과 모델도 `models.py`에 둔다. `SampleSize`(방법, 목표 전환율, 효과, 그룹별·전체 표본, §6.2)와 `Duration`(일일 실험 유입, 필요·권장 일수, §6.3), `MdeOption`(MDE 트레이드오프 표의 한 행, §6.4)이다. `design.recompute()`가 이 둘과 종료 기준·가정 문구로 `SampleSizePlan`을 만든다.
+
+A/B/n (D-68)은 spec에 새 필드가 없다. 처리군 수 k는 `variants`에서 센다. `SampleSizePlan`과 `SampleNeed`의 `n_treatment`는 처리군 하나의 수이고(처리군이 둘 이상이면 모든 그룹이 같은 수), `n_total = n_control + k · n_treatment`다. 처리군마다 쓰는 Primary 유의수준(α/k)은 저장하지 않고 `plan.assumptions`에 문장으로 적는다(§6.2.3).
 
 ### 3.3 분석 결과 모델
 
@@ -672,6 +678,21 @@ class Exploration(BaseModel):
 
 `AnalysisResult.exploration: Exploration | None`: 집계형 CSV, 품질 FAIL, D-66 전의 분석이면 `None`.
 
+A/B/n (D-68, `analysis_models.py`). 처리군이 하나인 결과는 그대로이고, JSON에 `"decisions": null`만 더해진다:
+
+```python
+class TreatmentDecision(BaseModel):        # 처리군 하나의 판단 (§6.7.7)
+    treatment: str                         # 처리군 키
+    decision: Decision
+```
+
+- `AnalysisResult.metrics`: 분석하는 지표마다 처리군 수만큼(지표는 spec 순서, 그 안에서 처리군은 spec 순서). 처리군은 `MetricResult.treatment.variant`다. `alpha`는 그 결과를 검정한 수준이다(Primary는 α/k, 그 밖은 α).
+- `AnalysisResult.decision: Decision | None`: 처리군이 하나이면 지금과 같고, 둘 이상이면 `None`이다.
+- `AnalysisResult.decisions: list[TreatmentDecision] | None`: 처리군이 둘 이상일 때만, spec의 처리군 순서. 판단을 읽는 코드는 `decision.by_treatment(result)`로 두 경우를 같이 다룬다.
+- `Provisional.sample_progress`: 그 처리군과 대조군 중 작은 쪽. `PastLook.sample_progress`와 리포트의 진행률은 모든 그룹 중 가장 작은 쪽이다.
+- `AssumedBaseline.detectable_rate`: 처리군이 둘 이상이면 α/k와 가장 작은 처리군의 크기로 계산한다.
+- `MetricTrend.treatment: str | None`: 처리군이 둘 이상이면 지표 × 처리군마다 하나이고 그 처리군 키, 하나이면 `None`이다.
+
 ### 3.4 생명주기
 
 ```text
@@ -736,6 +757,7 @@ expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000
   --alpha FLOAT             [기본 0.05]
   --power FLOAT             [기본 0.80]
   --treatment-share FLOAT   [기본 0.5] 처리군 배정 비율
+  --treatments INT          [기본 1] 처리군 수, 1~MAX_TREATMENTS (A/B/n, D-68)
   --daily-users INT         하루 신규 대상 사용자 수 (주면 기간도 계산)
   --traffic-fraction FLOAT  [기본 1.0] 대상 사용자 중 실험에 포함할 비율
   --decrease                MDE를 감소 방향으로 적용 (낮을수록 좋은 지표, D-32)
@@ -750,6 +772,7 @@ expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000
 - `--baseline`과 `--mean`·`--sd`는 둘 중 하나만 받는다(`--mean`·`--sd`는 함께). 평균이면 §6.2.1 공식, 표는 `stats_means.mean_mde_tradeoff`이고, `--mde-abs`는 지표 단위다. 둘 다 0보다 커야 한다(D-56).
 - 범위: `--power`는 `POWER_RANGE`, `--alpha`는 `ALPHA_RANGE`, 확률 옵션은 (0, 1), `--traffic-fraction`은 (0, 1], `--daily-users`는 1 이상이다. 벗어나면 사용법 오류(종료 코드 2)다. 목표 전환율이 (0, 1)을 벗어나면 입력 오류(종료 코드 1)다.
 - `--json` 출력의 키: `inputs`(DesignInputs, 출처 포함), `direction`, `assumptions`, 그리고 `sample_size`·`duration`·`exceeds_max_days` 또는 `--table`이면 `options`.
+- `--treatments`가 2 이상이면(D-68) 모든 그룹이 같은 비율이라 `--treatment-share`와 함께 쓸 수 없다(사용법 오류 2). Primary는 α/k로 계산하고(§6.2.3), 출력은 그룹마다 같은 n과 전체 (k+1)·n, 처리군마다 쓰는 유의수준을 보여 준다. `--table`도 같은 규칙이다. `--json`에는 처리군이 둘 이상일 때만 `treatments`와 `alpha_per_treatment`를 더한다. 범위를 벗어난 `--treatments`는 사용법 오류 2다.
 - 콘솔 출력은 Windows 기본 인코딩에서도 깨지지 않도록 ASCII 문자만 쓴다.
 
 **`design`**
@@ -1077,6 +1100,7 @@ P4에서 더한 원칙(2026-11-09):
 - 숫자 검사는 요약·해석·한계·다음 행동 전체에서 유니코드 숫자(전각 숫자 포함)를 찾는다. 지표 이름과 variant key 안의 숫자는 지운 뒤 검사한다.
 - 숫자, 형식 오류, 도구 호출 없음은 `LLM_OUTPUT_MAX_RETRIES`(1)회 다시 요청한다. 다시 요청할 때는 거부 사유를 도구 결과로 돌려준다. API 오류는 다시 요청하지 않고 경고와 함께 해석을 뺀다.
 - 해석의 언어는 원래 요청의 언어를 따른다(O-2). `Interpretation.model`에 쓴 모델 이름을 남긴다.
+- A/B/n (D-68): payload의 `decision` 대신 `decisions`(처리군마다 `treatment`, 판단, 표시 문구)를 보낸다. 도구의 `decision_echo`는 처리군 순서대로 판단 코드의 목록이고, 다르면 버린다. 프롬프트에 "처리군은 각각 대조군과만 비교했다. 처리군의 순위를 매기거나 하나가 낫다고 하거나 하나를 고르지 않는다. 후보가 여럿이면 고르는 것은 사용자다"를 더한다. 처리군이 하나이면 payload와 프롬프트가 그대로다.
 
 ---
 
@@ -1145,6 +1169,21 @@ n_c  = ⌈ n_c* ⌉,   n_t = ⌈ k · n_c* ⌉
 - 표본을 계산하는 Guardrail: 허용 한도와 종류, 기준값(이항: `baseline_rate`, 연속형·비율: `baseline_mean`·`baseline_sd`)이 모두 있고 D025~D027 오류가 없는 것. 그 밖의 Guardrail은 분석 때 판정만 한다(D029). Primary 계획을 계산할 수 없으면(D002~D005) Guardrail 표본도 계산하지 않는다.
 - 기준값: p=0.01, 절대 한도 0.5%p, α=0.05, 검정력 0.80, 50:50 → **n_c = n_t = 6,217**. 같은 조건에 배정 60:40(k=1.5) → n_c = 5,181, n_t = 7,771. 이항 p=0.01, 상대 한도 50%(decrease 지표) → **9,453**. 연속형 μ=50, σ=100, 상대 한도 5%(increase 지표) → **23,866**. 모두 `statsmodels.NormalIndPower().solve_power(effect_size = m/√v, alpha = α/2, ratio = k, alternative="larger")`와 같다.
 - 시그니처 (`stats_noninferiority.py`): `noninferiority_sample_size(baseline, sd, margin, margin_type, direction, alpha, power, treatment_share) -> tuple[int, int]`. 이항은 `sd=None`(p로 계산). 수학적으로 불가능한 입력은 `ValueError`다.
+
+#### 6.2.3 A/B/n의 표본 크기 (D-68)
+
+```text
+k   = 처리군 수 (2 ~ MAX_TREATMENTS),   α_P = α / k   (Bonferroni, §6.5.5)
+n_P = §6.2(이항) 또는 §6.2.1(연속형·비율)을 α_P, 배정 비율 0.5로 계산한 n_c (= n_t)
+n_G = §6.2.2(Guardrail 비열등)을 α(보정 없음), 배정 비율 0.5로 계산한 n_c
+계획: 모든 그룹 n = max(n_P, n_G …),   n_total = (k+1) · n,   기간: §6.3에 n_total
+```
+
+- 처리군이 하나면 지금과 같다(배정 비율도 그대로 고를 수 있다).
+- 모든 그룹이 같은 비율이므로 처리군·대조군 한 쌍은 두 그룹 공식 그대로다. 처리군마다 검정력 1−β로 MDE를 감지한다. MDE는 모든 처리군에 하나다(감지하고 싶은 가장 작은 효과).
+- MDE 표(§6.4)와 실현 가능성 표(§6.4.1)도 α_P를 쓰고, 기간의 그룹당 단위 수는 ⌊하루 대상 × 포함 비율 × 일수 / (k+1)⌋이다.
+- 계획의 가정(`plan.assumptions`)에 "처리군 {k}개를 각각 대조군과 α/{k} = {α_P}로 비교한다(Bonferroni): 효과가 없을 때 어느 처리군에서든 유의함이 나올 확률이 α 이하다. 처리군끼리는 비교하지 않는다"를 더한다.
+- 기준값: p_c=0.10, 상대 MDE 10%, α=0.05, 검정력 0.80 → k=2: α_P=0.025, **그룹당 17,860**, 합계 53,580(하루 2,000명이면 필요 27일, 권장 28일). k=3: 19,672(합계 78,688). k=4: 20,953(합계 104,765, 필요 53일, 권장 56일). k=1은 14,749(§6.2)다.
 
 ### 6.3 기간
 
@@ -1280,14 +1319,22 @@ z = Δ̂ / SE,   p = 2 · (1 − Φ(|z|)),   신뢰구간: Δ̂ ± z_{1−α/2} 
 - 기준값(시나리오 B Guardrail `had_error`, decrease, 95% CI −0.205%p ~ +0.251%p, 상대 −18.3% ~ +28.2%): 절대 한도 0.5%p → 비열등, 0.2%p → 확인하지 못함, 상대 한도 30% → 비열등, 20% → 확인하지 못함.
 - 시그니처: `non_inferior(result: MetricResult, margin, margin_type, direction) -> bool | None`.
 
+#### 6.5.5 A/B/n의 검정과 다중 비교 보정 (D-68)
+
+- 처리군 t마다 대조군과 비교한다(지표 유형별 §6.5~§6.5.2 함수 그대로). Primary는 α_P = α/k로 검정하고 (1−α_P) 신뢰구간(차이와 상대)을 쓴다. Guardrail(비열등 판정 포함, §6.5.4)과 Secondary는 α 그대로다.
+- 가족별 1종 오류율: 모든 처리군에 효과가 없을 때 어느 처리군에서든 Primary가 유의할 확률 ≤ Σ α_P = α (Bonferroni 부등식, 비교 사이의 상관과 상관없음). 검정과 구간이 같은 수준이라 "유의 ⇔ 구간이 0을 포함하지 않음"이 처리군마다 그대로다.
+- 처리군끼리는 검정하지 않는다. 대조군을 같이 쓰므로 비교 사이에 양의 상관이 있고, Bonferroni는 그만큼 보수적이다.
+- 시그니처 (`stats_multiple.py`): `bonferroni_alpha(alpha, comparisons) -> float`(= alpha / comparisons, comparisons ≥ 1, α ∈ (0, 1)). `statsmodels.stats.multitest.multipletests(method="bonferroni")`과 기각이 같다.
+- 시뮬레이션(§9.2): 효과가 없을 때 k=2·4의 가족별 1종 오류율 ≤ α(허용 오차 안), 계획 표본에서 처리군마다 검정력 ≈ 1−β.
+
 ### 6.6 SRM 검사
 
 - 관측값: 그룹별 사용자 수. 품질 검사(Q01~Q07)를 모두 통과한 데이터에서만 계산하므로 제외되는 사용자는 없다.
-- 기대 비율: spec의 `treatment_share`.
-- 방법: 카이제곱 적합도 검정(자유도 1), `scipy.stats.chisquare`.
+- 기대 비율: spec의 `treatment_share`. 처리군이 둘 이상이면 모든 그룹이 1/(k+1)이다(D-68).
+- 방법: 카이제곱 적합도 검정(자유도 = 그룹 수 − 1), `scipy.stats.chisquare`.
 - `p < SRM_P_THRESHOLD`(0.001)이면 SRM으로 판단한다. 확인 항목 V01이 실패하고 타당성은 무효가 된다(§6.7.2).
-- 기준값: 14,800 vs 14,760, 50:50 → χ² = 0.0541, p = 0.816 (통과).
-- 시그니처 (W3-1): `srm_check(observed: dict[str, int], expected_share: dict[str, float]) -> SRMResult`. 키는 두 variant 키다. 키가 다르거나 두 개가 아니거나, 사용자 수가 음수이거나 모두 0이거나, 비율이 (0, 1) 밖이거나 합이 1이 아니면 `ValueError`다.
+- 기준값: 14,800 vs 14,760, 50:50 → χ² = 0.0541, p = 0.816 (통과). 세 그룹 같은 비율: 10,000·10,100·9,800 → χ² = 4.682, p = 0.0962 (통과), 10,000·10,500·9,500 → χ² = 50.0, p = 1.39 × 10⁻¹¹ (SRM).
+- 시그니처 (W3-1): `srm_check(observed: dict[str, int], expected_share: dict[str, float]) -> SRMResult`. 키는 variant 키다(둘 이상, D-68). 키가 다르거나 둘보다 적거나, 사용자 수가 음수이거나 모두 0이거나, 비율이 (0, 1) 밖이거나 합이 1이 아니면 `ValueError`다.
 
 ### 6.7 판단 구조
 
@@ -1458,6 +1505,15 @@ Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
 - 리포트(§10.2)의 "분석 이력" 섹션: 이전 분석 표(시각, 입력 SHA-256 앞 12자, 계획 표본 대비, 계획 전), 읽을 수 없는 기록 수, 그리고 거짓 양성 확률 문장. 이번이 계획 전이면 "지금까지 본 결과와 계획 표본의 최종 분석까지, 볼 때마다 유의하면 멈춘다면 …", 이번이 계획대로이고 계획 전 분석이 있으면 "그 결과를 보고 멈추거나 결론을 냈다면 … 그러지 않았다면(U02 "예") 유의수준은 계획대로 α"다. 이전 분석이 없고 이번이 계획대로면 섹션을 두지 않는다.
 - 판단(§6.7.3)은 이력을 보지 않는다.
 
+#### 6.7.7 A/B/n의 판단 (D-68)
+
+- ② 타당성은 실험 전체로 본다: 품질 검사는 CSV 전체, V01은 모든 그룹, V02는 모든 그룹이 계획 표본 이상, 사용자 질문은 하나씩. 무효·미완료면 모든 처리군이 `HOLD`다.
+- ③ 처리군마다 §6.7.3 규칙을 (실험 전체 타당성, 그 처리군의 Primary·Guardrail 결과)로 적용해 `decisions`에 담는다. 근거·출시 전 확인 목록·다음 행동·현재까지의 방향도 처리군마다다. 다른 처리군의 결과는 그 판단을 바꾸지 않고, Secondary는 지금처럼 판단에 쓰지 않는다.
+- 코드는 처리군끼리 비교하거나 순위를 매기지 않는다. 판단 요약(저장하지 않고 리포트·터미널·화면이 `decision.summary`로 만든다): 처리군마다 표시 문구, 출시 검토 후보가 둘 이상이면 "처리군끼리는 비교하지 않았으므로 이 결과로 어느 쪽이 나은지 말할 수 없다. 고르는 것은 사용자다".
+- 처리군이 둘 이상일 때만 바뀌는 문구: "두 그룹"을 "모든 그룹"·"여러 그룹"으로(Q06, V02, U05, 종료 기준, 다음 행동 "sample", 방법의 고정 표본).
+- 분석 이력의 거짓 양성 확률(§6.7.6)은 Primary 검정 수준 α_P로 계산하고 "처리군 하나의 비교"라고 적는다.
+- 전수 테스트(§9.5): 처리군 2개에서 타당성 3 × (처리군마다 Primary 4 × Guardrail 8) 상태 = 3,072개 조합마다 각 처리군의 판단이 그 처리군의 결과만으로 낸 두 그룹 판단과 같다.
+
 ### 6.8 상수 (`config.py`)
 
 임계값과 기본값은 이 표와 `config.py`에만 둔다. 코드에 숫자를 직접 쓰지 않는다.
@@ -1480,6 +1536,7 @@ Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
 | `SKEW_SAMPLE_FACTOR` | 25 | 평균·비율 검정의 근사 조건: 그룹당 단위 수 ≥ 이 값 × 왜도²(Cochran 1977, §6.5.3, D-56) |
 | `EXAMPLE_VALUES_SHOWN` | 5 | 품질 검사 실패 때 보여 주는 예시 값의 최대 개수(Q04의 잘못된 값, Q06의 교차 배정 ID는 터미널에만) |
 | `GUARDRAIL_WARN_COUNT` | 3 | binary Guardrail이 이보다 많으면 다중 비교 경고(D015) |
+| `MAX_TREATMENTS` | 4 | A/B/n에서 처리군 수의 상한(D001, D-68) |
 | `AGENT_MAX_TURNS` | 30 | 설계 대화 최대 턴 |
 | `AGENT_MAX_TOOL_CALLS_PER_TURN` | 8 | 턴당 최대 도구 호출 |
 | `AGENT_MAX_CONSECUTIVE_TOOL_ERRORS` | 3 | 연속 도구 오류 허용 횟수 |
@@ -1538,7 +1595,7 @@ Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
 
 | 코드 | 심각도 | 조건 |
 |---|---|---|
-| D001 | error | 변형이 control 1개 + treatment 1개가 아님 |
+| D001 | error | 변형이 control 1개 + treatment 1~`MAX_TREATMENTS`개가 아님 (D-68 전: treatment 1개) |
 | D002 | error | Primary 지표가 정확히 1개가 아님 |
 | D003 | error | Primary 지표의 `type`이 `binary`·`continuous`·`ratio`가 아님 (v0.3 전에는 `binary`만, D-56) |
 | D004 | error | 필수 입력 누락: `baseline_rate`(이항 Primary) 또는 `baseline_mean`·`baseline_sd`(연속형·비율 Primary, D-56), `mde`, `mde_type` |
@@ -1568,6 +1625,8 @@ Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
 | D028 | info | 허용 한도가 없는 Guardrail → 유의하지 않아도 안전하다고 말할 수 없고 출시 조건에 들지 않음. 받아들일 수 있는 최대 악화 폭을 정하면 비열등을 확인한다 (D-63) |
 | D029 | warning | 허용 한도는 있지만 기준값이 없는 Guardrail → 계획 표본에 반영하지 못해 비열등을 보일 검정력이 보장되지 않고, 판단 보류가 나오기 쉬움 (D-63) |
 | D030 | info | Guardrail 비열등 검정 때문에 계획 표본이 Primary만 볼 때보다 커짐 → 그 Guardrail과 Primary만의 그룹별 표본을 알림 (D-63) |
+| D031 | error | 처리군이 둘 이상인데 `treatment_share` ≠ 0.5 → 모든 그룹이 같은 비율로 배정된다 (D-68) |
+| D032 | info | 처리군이 k ≥ 2개 → Primary를 처리군마다 α/k(Bonferroni)로 검정하고 표본도 그 수준으로 계산함, 처리군끼리는 비교하지 않음 (D-68) |
 
 ---
 
@@ -1712,6 +1771,8 @@ u00002,12500
 
 **판단표 전수 테스트:** 타당성(충족·미완료·무효) × Primary outcome(4) × Guardrail 상태(Guardrail 없음·악화 없음·악화 있음·검정 불가·허용 한도 안(비열등)·허용 한도 미확인·허용 한도 안의 유의한 악화·한도를 넘을 수 있는 유의한 악화) = 96개 조합(D-63에서 두 상태를, D-67에서 두 상태를 더함)을 모두 만든다. 그리고 §6.7.3 규칙과 불변 조건이 맞는지 확인한다.
 
+**A/B/n 판단 전수 테스트 (D-68):** 처리군 2개에서 타당성(3) × 처리군마다 (Primary outcome 4 × Guardrail 상태 8) = 3,072개 조합마다, 각 처리군의 판단이 그 처리군의 결과만으로 낸 두 그룹 판단과 같은지 확인한다(다른 처리군의 결과가 판단을 바꾸지 않음).
+
 **시나리오 테스트:** 고정 fixture CSV와 사용자 확인 답으로 실행한다.
 
 | ID | 상황 | 기대 결과 |
@@ -1736,6 +1797,11 @@ u00002,12500
 | S20 | 시나리오 B, Guardrail `had_error`의 허용 한도 절대 0.5%p, 사용자 확인 모두 "예" (D-63) | 비열등 → `LAUNCH_CANDIDATE`, 출시 전 확인 목록에 그 Guardrail의 최대 악화 폭 항목 없음, 리포트 Guardrail 표에 한도와 판정 |
 | S21 | 같은 데이터, 허용 한도 절대 0.2%p 또는 상대 20% (D-63) | 확인하지 못함 → `HOLD`, Guardrail 근거와 다음 행동, 현재까지의 방향은 개선 쪽 |
 | S22 | Guardrail이 작지만 유의하게 악화, 신뢰구간이 허용 한도 안 (D-63, D-67) | `LAUNCH_CANDIDATE`. 근거에 "유의하게 나빠졌지만 허용 한도 안", 출시 전 확인 목록에 받아들일지 결정. Primary가 그대로인 같은 악화는 `NO_CLEAR_BENEFIT`과 같은 근거. 한도가 없으면 `DO_NOT_LAUNCH`(S09), 한도를 넘을 수 있으면 `DO_NOT_LAUNCH` |
+| S23 | A/B/C, B만 Primary 유의한 개선, C 그대로, 사용자 확인 모두 "예" (D-68) | B `LAUNCH_CANDIDATE`, C `NO_CLEAR_BENEFIT`. Primary 구간은 97.5%, 리포트에 처리군 열과 Bonferroni 문장 |
+| S24 | A/B/C, B와 C 모두 Primary 유의한 개선 (D-68) | 둘 다 `LAUNCH_CANDIDATE`, 요약에 "처리군끼리는 비교하지 않음, 고르는 것은 사용자" |
+| S25 | A/B/C, B Primary 개선 + Guardrail 유의한 악화(한도 없음), C 개선 (D-68) | B `DO_NOT_LAUNCH`, C `LAUNCH_CANDIDATE` |
+| S26 | A/B/C, B의 Primary p가 α/2 ≤ p < α (D-68) | 보정 때문에 B는 유의하지 않음 → `NO_CLEAR_BENEFIT` |
+| S27 | A/B/C, 그룹 크기가 같은 비율에서 벗어남(SRM) (D-68) | 모든 처리군 `HOLD`, V01 실패 |
 | S23 | 같은 실험을 계획 표본 전(61%)에 한 번, 계획 표본에서 한 번 분석 (D-64) | 두 번째 분석의 U02 질문에 계획 전 1번, 리포트 "분석 이력"에 이전 분석과 거짓 양성 확률, 판단은 이력이 없을 때와 같다. 같은 입력을 다시 분석하면 세지 않는다. `analyses/`에 실행마다 사본 |
 
 **리포트 표현 테스트:**
@@ -1825,6 +1891,15 @@ u00002,12500
 - 하는 일: (1) SVG `<title>`을 꾸민 툴팁으로 바꾸고 시간 추이 그림에는 날짜 십자선을 그린다, (2) 본문이 2행 이상인 표는 제목 칸 단추로 정렬한다(숫자로 읽히면 숫자로, 아니면 글자로, 다시 누르면 반대로, `aria-sort`), (3) 지표가 둘 이상이면 차트 묶음 위에 "모든 지표"와 지표 이름 단추를 두고 고른 지표의 그림만 보인다(모든 묶음이 같이 바뀐다).
 - 스크립트가 꺼져 있으면 `<title>` 툴팁과 모든 그림·표가 그대로 보인다. 단추 문구는 Python이 요청 언어로 `data-` 속성에 넣는다(스크립트에 번역이 없다).
 - 이 컴퓨터에 Node가 없어 스크립트 동작은 자동 테스트하지 않는다. Python 테스트는 구조(스크립트 한 번, 외부 요청 없음, 속성)를 보고, 동작은 브라우저로 확인한다(§12.15).
+
+#### 10.2.4 A/B/n의 표시 (D-68)
+
+처리군이 하나이면 `design.md`, `report.md`, `report.html`, 터미널, 화면이 그대로다(golden). 둘 이상이면:
+
+- `design.md`: 계획 표본은 "대조군 n, 처리군마다 n (처리군 k개, 합계 (k+1)·n)", 계획의 가정에 Bonferroni 문장, 표본 표의 처리군 열은 "처리군마다".
+- `report.md`: 머리 표의 판단 칸과 요약은 처리군마다 표시 문구(`B`: …), 출시 검토 후보가 둘 이상이면 §6.7.7의 문장. 요약의 Primary는 처리군마다 한 줄. 통계 결과 표마다 "처리군" 열(지표 행이 처리군마다). Primary 표 위에 "처리군마다 대조군과 α/k로 비교, (1−α/k) 신뢰구간, 처리군끼리는 비교하지 않음". Guardrail 문장은 검정 수를 Guardrail × 처리군으로 센다. 의사결정 가이드는 요약 다음에 처리군마다 "### 처리군 `B`"(표시 문구, 근거, 현재까지의 방향, 출시 전 확인). 다음 행동은 처리군들의 것을 순서대로 중복 없이. 방법 절에 Bonferroni 줄.
+- `report.html`: 진행률은 그룹마다(k+1줄), 그룹별 값은 k+1 막대, 차이·신뢰구간은 처리군마다 한 줄(이름표는 처리군 키). 처리군 색은 dataviz 범주형 색을 고정 순서로 쓰고(대조군은 회색 그대로), 밝은·어두운 바탕 모두 검증해 §10.2.1처럼 적는다. 데이터 살펴보기의 분포는 그룹마다 한 줄, 시간 추이는 날짜별 새 단위 수가 그룹마다 선 하나, 누적 그림은 처리군마다(누적 처리군 비율은 "처리군 전체"와 계획 비율 k/(k+1)).
+- 터미널(`analyze`): 처리군마다 판단 줄과 요약 문장. 화면은 같은 리포트 조각을 보여 준다.
 
 ### 10.3 렌더링 원칙
 
@@ -2244,11 +2319,17 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 
 - 기준 문서: §8.2 "두 집단(A/B) 비교"를 "대조군 하나와 처리군 여럿"으로, §8.3의 "A/B/n"과 "다중 비교 보정" 행을 범위 안으로 옮긴다(요인 설계·다변량 테스트는 범위 밖에 남긴다).
 - 바뀌는 곳: spec의 변형(D001: 대조군 1개 + 처리군 1~상한), 설계 대화(변형 목록, 처리군마다 기대 효과), 표본 크기(보정된 α, 처리군마다 n과 기간, 배정 비율), SRM(그룹 k+1개의 카이제곱), 데이터 검사(변형 값, 집계형 행), 지표 비교(처리군마다), 판단 구조(`Decision`을 처리군마다, 또는 처리군별 판단을 담는 모양: O-8에서 정함), 리포트·차트(처리군마다 행·그림), 화면, 해석 payload, 예제.
-- [ ] **NX-2a 결정:** O-8을 묻고 기준 문서 변경 승인, 결정과 §3·§6·§7·§10 명세(공식, 기본값, 판단표).
-- [ ] **NX-2b 통계:** 보정된 검정·신뢰구간, 처리군마다 표본 크기, k+1 그룹 SRM. 참조값, statsmodels 교차 검증(`multipletests`, `NormalIndPower`), 시뮬레이션(효과가 없을 때 가족별 1종 오류율 ≤ α, 계획 표본의 검정력).
-- [ ] **NX-2c 설계:** spec 모델과 검증(D001 등), 설계 대화 도구와 프롬프트, 설계서, 계획 표, `sample-size` 명령(필요하면 옵션, §4 먼저).
-- [ ] **NX-2d 분석:** 데이터 검사, 처리군마다 비교·판단, 판단표 전수 테스트(처리군 수에 대해), 시나리오(처리군 하나만 개선, 둘 다 개선, 하나는 Guardrail 악화).
-- [ ] **NX-2e 표시:** 리포트·차트·화면·해석·예제·README·한국어. 두 그룹 실험의 결과와 리포트는 그대로여야 한다(golden 유지).
+- [x] **NX-2a 결정:** O-8을 묻고 기준 문서 변경 승인, 결정과 §3·§6·§7·§10 명세(공식, 기본값, 판단표).
+  - 진행 메모 (2026-11-14): 사용자 결정 "최대 4개, 같은 비율", "Bonferroni", "처리군마다 + 후보 요약", 기준 문서 1.10 승인(D-68). 명세는 §3.2·§3.3(A/B/n), §4.2 `--treatments`, §5.6, §6.2.3, §6.5.5, §6.6, §6.7.7, §6.8 `MAX_TREATMENTS`, §7 D001·D031·D032, §9.5 S23~S27, §10.2.4.
+- [x] **NX-2b 통계:** 보정된 검정·신뢰구간, 처리군마다 표본 크기, k+1 그룹 SRM. 참조값, statsmodels 교차 검증(`multipletests`, `NormalIndPower`), 시뮬레이션(효과가 없을 때 가족별 1종 오류율 ≤ α, 계획 표본의 검정력).
+  - 진행 메모 (2026-11-14): `stats_multiple.bonferroni_alpha`, `stats.srm_check`는 키 둘 이상, `stats.all_groups`(합계를 모든 그룹으로), `mde_tradeoff`·`feasibility`·`feasibility_horizons`와 `stats_means`의 같은 함수에 `groups`(기본 2, 셋 이상이면 그룹마다 같은 몫). 검정은 기존 함수를 α/k로 부르므로 새 검정 함수는 없다. 테스트 `tests/test_stats_multiple.py` 28개: 참조값(k=1~4 그룹당 14,749·17,860·19,672·20,953), `multipletests` 기각 일치, `NormalIndPower`(Cohen h) 2% 안, 세 그룹 SRM 참조값과 손으로 계산한 χ²·자유도, 시뮬레이션 20,000회(효과 없음 k=2·4의 가족별 1종 오류율 0.05±0.01, 보정하지 않으면 0.07 이상, 계획 표본에서 처리군마다 검정력 0.80±0.015).
+- [x] **NX-2c 설계:** spec 모델과 검증(D001 등), 설계 대화 도구와 프롬프트, 설계서, 계획 표, `sample-size` 명령(필요하면 옵션, §4 먼저).
+  - 진행 메모 (2026-11-14): `ExperimentSpec.control_key`·`treatment_keys`·`several_treatments`, `design.primary_alpha`(α 또는 α/k). D001 문구가 "대조군 1개와 처리군 1~4개"로 바뀌었다(처리군 하나인 잘못된 설계도 이 문구). 처리군이 둘 이상일 때만 바뀌는 문구(종료 기준, 계획 가정의 고정 표본, Q06·V02·U02·U05, 계획 표의 "처리군마다")는 문장을 따로 두어 처리군 하나인 설계서·리포트가 그대로다. 설계 대화는 프롬프트의 범위와 `variants` 설명, MDE 표·실현 가능성 표(α/k, 그룹 수, 처리군 여럿 문장). `sample-size --treatments`(§4.2).
+- [x] **NX-2d 분석:** 데이터 검사, 처리군마다 비교·판단, 판단표 전수 테스트(처리군 수에 대해), 시나리오(처리군 하나만 개선, 둘 다 개선, 하나는 Guardrail 악화).
+  - 진행 메모 (2026-11-14): `decision.decide_all`(처리군마다 `decide`), `by_treatment`, `summary`, `candidates_note`. 교차 배정(Q06)이 "모든 그룹에 나온 id"만 찾고 있어 그룹이 셋이면 두 그룹에만 나온 id를 놓쳤다. "둘 이상의 그룹"으로 고쳤다(두 그룹이면 같다). 시간 추이도 처리군마다(`MetricTrend.treatment`), Primary는 α/k라 마지막 날이 최종 결과와 같다. 분석 이력의 진행률과 거짓 양성 확률은 모든 그룹·α/k. 신뢰수준 표시를 `report.level`로 모았다(0.025 → "97.5%", 전에는 정수 퍼센트라 "98%"가 될 뻔했다). 테스트 `tests/test_analysis_abn.py` 15개(설계, 판단 전수 3,072개, S23~S27, 계획 표본, 교차 배정). `data.py`가 408줄이 되었다(Q06 문장 둘; `stats.py`·`validation.py`처럼 두었다).
+- [x] **NX-2e 표시:** 리포트·차트·화면·해석·예제·README·한국어. 두 그룹 실험의 결과와 리포트는 그대로여야 한다(golden 유지).
+  - 진행 메모 (2026-11-14): `report_treatments.py`, 결과 표의 "변형" 열과 Bonferroni 문장, Guardrail 검정 수 문장(Guardrail × 처리군). 차트는 지표마다 그림 하나에 막대 k+1개와 구간 k줄, 진행률 k+1줄(처리군이 여럿이면 대조군 미터는 회색). 처리군 색은 dataviz 범주형 순서(파랑·주황·청록·노랑), 대조군 회색: 이웃 쌍 색각 이상 ΔE ≥ 8.4, 일반 시각 ΔE ≥ 17.0(밝은·어두운 모두). 밝은 바탕의 청록·노랑은 대비 3:1 미만이라 막대 끝 값과 표가 함께 있다. 색 CSS는 처리군이 여럿일 때만 넣어 처리군 하나인 `report.html`이 그대로다. 해석은 `SeveralArgs`(판단 코드 목록)와 프롬프트 `INTERPRET_SEVERAL`. 터미널 요약은 처리군마다. 화면은 같은 조각과 요약을 쓴다. 예제 `examples/buttons_abn/`(one_better·both_better·one_harms), 기존 예제의 `analysis.json`에는 `"decisions": null`(시간 열 예제는 `"treatment": null`도)만 더해졌다. 내장 브라우저로 밝은·어두운 모드, 폭 440px, 시간 추이를 봤다. 테스트 `tests/test_report_abn.py` 18개. README 두 언어, 한국어 문장.
+- 완료 확인 (2026-11-14): 처리군 하나인 설계는 golden(`report.md`)·예제 `report.md`·`report.html`이 그대로, 시뮬레이션의 가족별 1종 오류율이 α 안, 판단표 전수 테스트(두 그룹 96개, 처리군 둘 3,072개) 통과.
 - 완료 조건: 처리군이 하나인 설계는 지금과 같은 결과, 처리군이 여럿이면 시뮬레이션의 가족별 1종 오류율이 α 이하, 판단표 전수 테스트 통과.
 
 #### NX-3 세그먼트 분석 (O-9)
@@ -2401,6 +2482,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-14 | 기준 문서 1.10(A/B/n 테스트, 소유자 승인). D-68, O-8 닫음, §2 `stats_multiple.py`, §3.2·§3.3 A/B/n, §4.2 `--treatments`, §5.6, §6.2.3, §6.5.5, §6.6, §6.7.7, §6.8 `MAX_TREATMENTS`, §7 D001·D031·D032, §9.5 S23~S27, §10.2.4, §12.14 NX-2a. 같은 날 NX-2b~2e 구현: §2 `report_treatments.py`, 예제 `buttons_abn`, README |
 | 2026-11-13 | 기준 문서 1.9(허용 한도 안의 유의한 Guardrail 악화, 소유자 승인), CLAUDE.md 규칙 5. D-67, O-7 닫음, §6.7.3 규칙 2와 불변 조건, §6.7.4, §6.7.5, §9.5 판단표 96개와 S22, §12.14 NX-1 |
 | 2026-11-13 | 기준 문서 1.8(리포트에서 데이터 살펴보기, 소유자 승인). D-66, §2 `exploration.py`·`exploration_trend.py`·`report_explore.py`·`report_trend.py`·`web/report.js`, §3.3 `Exploration`, §6.8 상수, §6.9, §8.1 시간 열, §10.2.1~§10.2.3, §12.14 순서, §12.15, §16 |
 | 2026-11-13 | 다음 작업 순서(사용자 요청): §12.14 NX-1 허용 한도 안의 유의한 Guardrail 악화 → NX-2 A/B/n과 다중 비교 보정 → NX-3 세그먼트 분석, §0.2 O-7~O-9, §16 |

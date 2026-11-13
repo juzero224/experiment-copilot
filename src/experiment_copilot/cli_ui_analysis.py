@@ -91,7 +91,11 @@ def _checked(spec_path: Path, spec: ExperimentSpec, path: Path, loaded, quality)
         "format": loaded.info.format,
         "warnings": [t("Warning: {warning}", warning=w) for w in loaded.warnings],
         "passed": quality.passed,
-        "problems": [] if quality.passed else cli_analyze.quality_lines(quality, lang),
+        "problems": (
+            []
+            if quality.passed
+            else cli_analyze.quality_lines(quality, lang, spec.several_treatments())
+        ),
         "questions": (
             [
                 {"code": code, "text": question}

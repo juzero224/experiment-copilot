@@ -6,6 +6,8 @@ never gate a value. Form and color follow one rule each: a meter per group for t
 planned sample, and per metric the group values as bars and the difference as an
 interval against 0, the MDE and a guardrail's margin. Treatment, estimates and fills are
 one blue; control is gray; no status color says "good" or "bad" (§10.4). Text is escaped.
+With several treatments (D-68) each gets its own categorical color, in a fixed order, and
+a metric's figure has a bar and an interval row per treatment (§10.2.4).
 """
 
 import math
@@ -16,6 +18,7 @@ from experiment_copilot.analysis_models import AnalysisResult, MetricResult
 from experiment_copilot.exploration import nice_step, roles
 from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import count, metric_change, metric_value, rate, relative
+from experiment_copilot.report import level as confidence
 from experiment_copilot.report_results import SECTION_ROLES, outcome_text
 
 WIDTH = 560  # viewBox width; the SVG scales to its container
@@ -27,6 +30,8 @@ AXIS_START, AXIS_END = 118, 515  # the interval axis, leaving room for its last 
 BAR = 16  # bar thickness (≤ 24, §10.2.1)
 ROW = 28
 REFERENCE = "For reference, not a basis for decisions"
+# Treatments 1-4: blue, orange, aqua, yellow (§10.2.4). The first keeps the one-treatment look.
+SLOTS = ("", " viz-s2", " viz-s3", " viz-s4")
 
 
 def charts(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> str:
@@ -37,8 +42,18 @@ def charts(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> str:
     note = t(REFERENCE) if result.validity.status != "valid" else None
     figures = [_progress(result, spec, lang, note)]
     for role in SECTION_ROLES:
-        figures += [_metric(m, spec, lang, note) for m in result.metrics if m.role == role]
+        names = dict.fromkeys(m.metric for m in result.metrics if m.role == role)
+        figures += [
+            _metric([m for m in result.metrics if m.metric == name], spec, lang, note)
+            for name in names
+        ]
     return "\n".join(figures)
+
+
+def slot(spec: ExperimentSpec, key: str) -> str:
+    """The color class of a treatment: none for the first, then orange, aqua, yellow."""
+    keys = spec.treatment_keys()
+    return SLOTS[keys.index(key) % len(SLOTS)] if key in keys else ""
 
 
 # --- figures ------------------------------------------------------------------------------
@@ -47,30 +62,38 @@ def charts(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> str:
 def _progress(result: AnalysisResult, spec: ExperimentSpec, lang: str, note: str | None) -> str:
     """One meter per group: the planned sample is the full track."""
     t = text.translator(lang)
-    metric = next(m for m in result.metrics if m.role == "primary")
+    primaries = [m for m in result.metrics if m.role == "primary"]
+    # With several treatments the control is gray, as everywhere else (D-68).
+    control_css = " viz-ctrl" if len(primaries) > 1 else ""
+    groups = [(t("Control"), primaries[0].control, result.planned["n_control"], control_css)] + [
+        (
+            t("Treatment"),
+            m.treatment,
+            result.planned["n_treatment"],
+            slot(spec, m.treatment.variant),
+        )
+        for m in primaries
+    ]
     rows = []
-    for name, group, planned in (
-        (t("Control"), metric.control, result.planned["n_control"]),
-        (t("Treatment"), metric.treatment, result.planned["n_treatment"]),
-    ):
+    for name, group, planned, css in groups:
         share = group.users / planned
         label = f"{name} {group.variant}"
         figure = f"{share:.0%} ({count(group.users)} / {count(planned)})"
-        rows.append((label, share, figure))
+        rows.append((label, share, figure, css))
     height = ROW * len(rows) + 8
     parts = []
-    for i, (label, share, figure) in enumerate(rows):
+    for i, (label, share, figure, css) in enumerate(rows):
         y = 4 + i * ROW + ROW / 2
         width = (METER_END - PLOT_START) * min(share, 1.0)
         parts += [
             svg_text(LABEL_END, y, label, "viz-label", anchor="end"),
             f'<rect class="viz-track" x="{PLOT_START}" y="{y - 5:g}" '
             f'width="{METER_END - PLOT_START}" height="10" rx="5"/>',
-            f'<rect class="viz-fill" x="{PLOT_START}" y="{y - 5:g}" width="{width:.1f}" '
+            f'<rect class="viz-fill{css}" x="{PLOT_START}" y="{y - 5:g}" width="{width:.1f}" '
             f'height="10" rx="5"><title>{escape(label)}: {escape(figure)}</title></rect>',
             svg_text(METER_END + 8, y, figure, "viz-value"),
         ]
-    summary = "; ".join(f"{label}: {figure}" for label, _, figure in rows)
+    summary = "; ".join(f"{label}: {figure}" for label, _, figure, _ in rows)
     return figure_html(
         t("Planned sample reached"),
         note,
@@ -78,34 +101,45 @@ def _progress(result: AnalysisResult, spec: ExperimentSpec, lang: str, note: str
     )
 
 
-def _metric(m: MetricResult, spec: ExperimentSpec, lang: str, note: str | None) -> str:
+def _metric(ms: list[MetricResult], spec: ExperimentSpec, lang: str, note: str | None) -> str:
+    """One metric's figure: its result for the one treatment, or for each (D-68)."""
     t = text.translator(lang)
-    title = f"{escape(m.metric)} · {escape(t(m.role))} · {escape(outcome_text(m, t))}"
+    m = ms[0]
+    if len(ms) == 1:
+        outcomes = outcome_text(m, t)
+    else:
+        outcomes = "; ".join(f"{x.treatment.variant}: {outcome_text(x, t)}" for x in ms)
+    title = f"{escape(m.metric)} · {escape(t(m.role))} · {escape(outcomes)}"
     return figure_html(
         title,
         note,
         [
             f'<p class="viz-sub">{escape(t("Group values"))}</p>',
-            _groups(m, lang),
+            _groups(ms, spec, lang),
             f'<p class="viz-sub">{escape(_interval_title(m, spec, lang))}</p>',
-            _interval(m, spec, lang),
+            _interval(ms, spec, lang),
         ],
         code=True,
         metric=m.metric,
     )
 
 
-def _groups(m: MetricResult, lang: str) -> str:
-    """Control and treatment as bars from 0, with the value at the tip."""
+def _groups(ms: list[MetricResult], spec: ExperimentSpec, lang: str) -> str:
+    """Control and each treatment as bars from 0, with the value at the tip."""
     t = text.translator(lang)
-    groups = (
-        (f"{t('Control')} {m.control.variant}", m.control, "viz-ctrl"),
-        (f"{t('Treatment')} {m.treatment.variant}", m.treatment, "viz-treat"),
-    )
-    low = min(0.0, m.control.rate, m.treatment.rate)
-    high = max(0.0, m.control.rate, m.treatment.rate)
+    m = ms[0]
+    groups = [(f"{t('Control')} {m.control.variant}", m.control, "viz-ctrl")] + [
+        (
+            f"{t('Treatment')} {x.treatment.variant}",
+            x.treatment,
+            "viz-treat" + slot(spec, x.treatment.variant),
+        )
+        for x in ms
+    ]
+    rates = [group.rate for _, group, _ in groups]
+    low, high = min(0.0, *rates), max(0.0, *rates)
     scale = linear_scale(low, high if high > low else low + 1, PLOT_START, PLOT_END)
-    height = ROW * 2 + 8
+    height = ROW * len(groups) + 8
     parts = []
     summary = []
     for i, (label, group, css) in enumerate(groups):
@@ -125,24 +159,30 @@ def _groups(m: MetricResult, lang: str) -> str:
     return svg(height, "; ".join(summary), parts)
 
 
-def _interval(m: MetricResult, spec: ExperimentSpec, lang: str) -> str:
-    """The estimate and its interval against 0 and the reference lines, on one axis."""
+def _interval(ms: list[MetricResult], spec: ExperimentSpec, lang: str) -> str:
+    """Each estimate and its interval against 0 and the reference lines, on one axis: one
+    row, or one per treatment (D-68)."""
     t = text.translator(lang)
-    relative_axis = m.margin is not None and m.margin_type == "relative" and m.rel_ci is not None
+    m = ms[0]
+    relative_axis = (
+        m.margin is not None
+        and m.margin_type == "relative"
+        and all(x.rel_ci is not None for x in ms)
+    )
     if relative_axis:
-        estimate, (low, high) = m.rel_lift if m.rel_lift is not None else 0.0, m.rel_ci
+        rows = [(x.rel_lift if x.rel_lift is not None else 0.0, x.rel_ci) for x in ms]
         fmt = relative
     else:
-        estimate, (low, high) = m.abs_diff, m.abs_ci
+        rows = [(x.abs_diff, x.abs_ci) for x in ms]
         fmt = lambda v: metric_change(v, m.type, lang)  # noqa: E731
     refs = references(m, spec, relative_axis, t)
-    values = [0.0, low, high, estimate, *(value for value, _ in refs)]
+    values = [0.0, *(v for e, (lo_, hi_) in rows for v in (e, lo_, hi_)), *(v for v, _ in refs)]
     lo, hi = min(values), max(values)
     pad = (hi - lo) * 0.08 or abs(hi) * 0.1 or 1e-6
     ticks = nice_ticks(lo - pad, hi + pad)
     scale = linear_scale(ticks[0], ticks[-1], AXIS_START, AXIS_END)
-    top, mid, axis = 18, 40, 62
-    height = 84
+    top, axis = 18, 62 + ROW * (len(ms) - 1)
+    height = axis + 22
     parts = [svg_line(scale(tick), top - 4, scale(tick), axis, "viz-grid") for tick in ticks]
     parts.append(svg_line(scale(0.0), top - 4, scale(0.0), axis, "viz-zero"))
     for value, label in refs:
@@ -151,19 +191,25 @@ def _interval(m: MetricResult, spec: ExperimentSpec, lang: str) -> str:
             svg_line(x, top - 4, x, axis, "viz-ref"),
             svg_text(x, top - 8, label, "viz-label viz-small", anchor="middle"),
         ]
-    css = "viz-ci" if m.outcome != "not_testable" else "viz-ci viz-untested"
-    shown = f"{fmt(estimate)} ({fmt(low)} ~ {fmt(high)})"
+    summary = []
+    for i, (x, (estimate, (low, high))) in enumerate(zip(ms, rows, strict=True)):
+        mid = 40 + ROW * i
+        key = x.treatment.variant
+        css = "viz-ci" if x.outcome != "not_testable" else "viz-ci viz-untested"
+        css += slot(spec, key) if x.outcome != "not_testable" else ""
+        shown = f"{fmt(estimate)} ({fmt(low)} ~ {fmt(high)})"
+        summary.append(shown if len(ms) == 1 else f"{key}: {shown}")
+        if len(ms) == 1:
+            name = t("Difference") if not relative_axis else t("Relative")
+        else:
+            name = f"{t('Treatment')} {key}"
+        parts += [
+            svg_text(LABEL_END, mid, name, "viz-label", anchor="end"),
+            f'<g class="{css}"><title>{escape(summary[-1])}</title>'
+            f'<line x1="{scale(low):.1f}" y1="{mid}" x2="{scale(high):.1f}" y2="{mid}"/>'
+            f'<circle cx="{scale(estimate):.1f}" cy="{mid}" r="5"/></g>',
+        ]
     parts += [
-        svg_text(
-            LABEL_END,
-            mid,
-            t("Difference") if not relative_axis else t("Relative"),
-            "viz-label",
-            anchor="end",
-        ),
-        f'<g class="{css}"><title>{escape(shown)}</title>'
-        f'<line x1="{scale(low):.1f}" y1="{mid}" x2="{scale(high):.1f}" y2="{mid}"/>'
-        f'<circle cx="{scale(estimate):.1f}" cy="{mid}" r="5"/></g>',
         svg_line(AXIS_START, axis, AXIS_END, axis, "viz-axis"),
         *(
             svg_text(
@@ -176,7 +222,7 @@ def _interval(m: MetricResult, spec: ExperimentSpec, lang: str) -> str:
             for tick in ticks
         ),
     ]
-    return svg(height, shown, parts)
+    return svg(height, "; ".join(summary), parts)
 
 
 def references(m: MetricResult, spec: ExperimentSpec, relative_axis: bool, t) -> list:
@@ -196,7 +242,7 @@ def references(m: MetricResult, spec: ExperimentSpec, relative_axis: bool, t) ->
 
 def _interval_title(m: MetricResult, spec: ExperimentSpec, lang: str) -> str:
     t = text.translator(lang)
-    level = f"{1 - m.alpha:.0%}"
+    level = confidence(m.alpha)
     if m.margin is not None and m.margin_type == "relative" and m.rel_ci is not None:
         return t("Relative change and {level} confidence interval", level=level)
     return t("Difference and {level} confidence interval", level=level)
@@ -252,11 +298,15 @@ def _group_value(group, kind: str) -> str:
 
 
 def group_names(spec: ExperimentSpec, lang_t) -> list[tuple[str, str, str]]:
-    """(key, name, css) of the control and the treatment, in that order (D-66)."""
-    control, treatment = roles(spec)
+    """(key, name, css) of the control and each treatment, in that order (D-66); each
+    treatment has its color (D-68)."""
+    control, *treatments = roles(spec)
     return [
         (control.key, f"{lang_t('Control')} {control.key}", "ctrl"),
-        (treatment.key, f"{lang_t('Treatment')} {treatment.key}", "treat"),
+        *(
+            (v.key, f"{lang_t('Treatment')} {v.key}", "treat" + SLOTS[i % len(SLOTS)])
+            for i, v in enumerate(treatments)
+        ),
     ]
 
 
@@ -294,14 +344,20 @@ def svg(height: int, label: str, parts: list[str]) -> str:
 
 
 def figure_html(
-    title: str, note: str | None, body: list[str], code: bool = False, metric: str | None = None
+    title: str,
+    note: str | None,
+    body: list[str],
+    code: bool = False,
+    metric: str | None = None,
+    css: str = "",
 ) -> str:
     """A chart with its title; `title` is escaped already when `code` (metric names). A
-    metric's figures carry its name, for the script's metric buttons (D-66)."""
+    metric's figures carry its name, for the script's metric buttons (D-66). `css` adds a
+    treatment's color class to the whole figure (D-68)."""
     heading = title if code else escape(title)
     tag = f' <span class="viz-note">{escape(note)}</span>' if note else ""
     data = f' data-metric="{escape(metric)}"' if metric is not None else ""
     return (
-        f'<figure class="viz-figure"{data}><figcaption>{heading}{tag}</figcaption>'
+        f'<figure class="viz-figure{css}"{data}><figcaption>{heading}{tag}</figcaption>'
         f"{''.join(body)}</figure>"
     )

@@ -7,7 +7,14 @@ out of analysis.py when Guardrail non-inferiority (D-63) took it past 400 lines 
 """
 
 from experiment_copilot import text
-from experiment_copilot.analysis_models import Decision, MetricResult, Provisional, Validity
+from experiment_copilot.analysis_models import (
+    AnalysisResult,
+    Decision,
+    MetricResult,
+    Provisional,
+    TreatmentDecision,
+    Validity,
+)
 from experiment_copilot.models import ExperimentSpec
 
 # §6.7.3 display wording; nothing stronger may be shown for a decision (§10.4).
@@ -26,6 +33,8 @@ NEXT_ACTIONS = {
     "user_no": "The experiment did not run as designed. Consider running it again.",
     "sample": "Keep the experiment running until both groups reach the planned sample size. "
     "Do not draw conclusions from interim results (peeking).",
+    "sample_several": "Keep the experiment running until every group reaches the planned "
+    "sample size. Do not draw conclusions from interim results (peeking).",  # D-68
     "early": "Keep the experiment running until the recommended duration has passed, then "
     "fetch the results again and analyze them. Do not draw conclusions from results seen "
     "earlier (peeking).",
@@ -45,15 +54,69 @@ NEXT_ACTIONS = {
 }
 
 
+def decide_all(
+    spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
+) -> tuple[Decision | None, list[TreatmentDecision] | None]:
+    """The decision of a design with one treatment, or each treatment's decision with
+    several (D-68, §6.7.7): the same rules, the experiment's validity, and that treatment's
+    results alone. Treatments are never compared or ranked."""
+    treatments = spec.treatment_keys()
+    if len(treatments) < 2:
+        return decide(spec, validity, metrics), None
+    return None, [
+        TreatmentDecision(
+            treatment=key,
+            decision=decide(spec, validity, [m for m in metrics if m.treatment.variant == key]),
+        )
+        for key in treatments
+    ]
+
+
+def by_treatment(result: AnalysisResult) -> list[tuple[str | None, Decision]]:
+    """Each decision with its treatment's key; a single decision has no key (D-68)."""
+    if result.decisions is None:
+        return [(None, result.decision)]
+    return [(d.treatment, d.decision) for d in result.decisions]
+
+
+def summary(result: AnalysisResult, lang: str) -> list[str]:
+    """With several treatments, each one's label and, when several are candidates, that
+    they were not compared with each other (§6.7.7). Empty with one treatment."""
+    if result.decisions is None:
+        return []
+    t = text.translator(lang)
+    lines = [f"`{d.treatment}`: {t(DECISION_LABELS[d.decision.code])}" for d in result.decisions]
+    note = candidates_note(result, lang)
+    return lines + ([note] if note else [])
+
+
+def candidates_note(result: AnalysisResult, lang: str) -> str | None:
+    """When several treatments are candidates: they were not compared, the choice is the
+    user's (§6.7.7). The code never picks the best one."""
+    candidates = [
+        d.treatment for d in result.decisions or [] if d.decision.code == "LAUNCH_CANDIDATE"
+    ]
+    if len(candidates) < 2:
+        return None
+    return text.tr(
+        lang,
+        "Several treatments are candidates for launch review ({names}). They were not "
+        "compared with each other, so this result cannot say which is better; choosing one "
+        "is your decision.",
+        names=", ".join(f"`{key}`" for key in candidates),
+    )
+
+
 def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]) -> Decision:
-    """Decision guidance (§6.7.3): the first rule that applies, from the top."""
+    """Decision guidance (§6.7.3): the first rule that applies, from the top. With several
+    treatments, `metrics` are one treatment's results (D-68)."""
     t = text.translator(text.language(spec.request))
     primary = next((m for m in metrics if m.role == "primary"), None)
     guardrails = [m for m in metrics if m.role == "guardrail"]
     worse = [m.metric for m in metrics if m.role != "secondary" and m.outcome == "degradation"]
 
     if validity.status != "valid" or primary is None or primary.outcome == "not_testable":
-        hold = _hold(validity, primary, worse, t)
+        hold = _hold(validity, primary, worse, t, spec.several_treatments())
         return hold.model_copy(update={"provisional": _provisional(spec, primary)})
 
     # D-67: a significant worsening shown inside its acceptable worsening is not rule 2;
@@ -160,7 +223,13 @@ def _accepted(m: MetricResult) -> bool:
     return m.outcome == "degradation" and m.margin is not None and m.non_inferior is True
 
 
-def _hold(validity: Validity, primary: MetricResult | None, worse: list[str], t) -> Decision:
+def _hold(
+    validity: Validity,
+    primary: MetricResult | None,
+    worse: list[str],
+    t,
+    several: bool = False,
+) -> Decision:
     by_status = {
         status: [c for c in validity.checks if c.status == status] for status in ("fail", "unknown")
     }
@@ -183,7 +252,7 @@ def _hold(validity: Validity, primary: MetricResult | None, worse: list[str], t)
         actions.append(t(NEXT_ACTIONS["user_no"]))
     if "V02" in failed:
         reasons.append(t("The planned sample size was not reached (V02)."))
-        actions.append(t(NEXT_ACTIONS["sample"]))
+        actions.append(t(NEXT_ACTIONS["sample_several" if several else "sample"]))
     if "V03" in failed:
         reasons.append(
             t(

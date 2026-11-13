@@ -25,6 +25,11 @@ def points(value: float, lang: str = "en") -> str:
     return f"{value * 100:+.2f}{'%p' if lang == 'ko' else ' pp'}"
 
 
+def level(alpha: float) -> str:
+    """The confidence level of a (1 − α) interval: 0.05 -> '95%', 0.025 -> '97.5%' (D-68)."""
+    return f"{(1 - alpha) * 100:.4g}%"
+
+
 def relative(value: float) -> str:
     """0.1 -> '+10.0%'"""
     return f"{value:+.1%}"
@@ -83,9 +88,34 @@ def amount(n: int, unit: str, lang: str) -> str:
     return f"{count(n)} {'users' if unit == 'user' else unit}"
 
 
+def treatment_label(spec: ExperimentSpec, lang: str) -> str:
+    """'Treatment group', or 'Each treatment group (3 treatments)' in an A/B/n plan (D-68)."""
+    k = len(spec.treatment_keys())
+    if k > 1:
+        return text.tr(lang, "Each treatment group ({k} treatments)", k=k)
+    return text.tr(lang, "Treatment group")
+
+
 def planned_groups(spec: ExperimentSpec, n_control: int, n_treatment: int, lang: str) -> str:
-    """'14,749 control and 14,749 treatment users' (the stopping rule, both reports)."""
+    """'14,749 control and 14,749 treatment users' (the stopping rule, both reports). With
+    several treatments, each has n_treatment and the total counts every group (D-68)."""
     unit = spec.randomization_unit
+    k = len(spec.treatment_keys())
+    if k > 1:
+        total = n_control + k * n_treatment
+        return text.tr(
+            lang,
+            "{control} control {units} and {treatment} in each of the {k} treatments "
+            "({total} in total)",
+            control=count(n_control),
+            treatment=count(n_treatment),
+            k=k,
+            total=count(total),
+            units=units(spec),
+            control_amount=amount(n_control, unit, lang),
+            treatment_amount=amount(n_treatment, unit, lang),
+            total_amount=amount(total, unit, lang),
+        )
     return text.tr(
         lang,
         "{control} control and {treatment} treatment {units}",

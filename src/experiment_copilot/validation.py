@@ -7,7 +7,7 @@ language (D-41). Split from design.py when it passed 400 lines (§2.3).
 
 import re
 
-from experiment_copilot import config, report, stats, stats_means, text
+from experiment_copilot import config, report, stats, stats_means, stats_multiple, text
 from experiment_copilot.models import (
     VOLUME_FIELDS,
     ExperimentSpec,
@@ -105,20 +105,64 @@ def _issue(code: str, severity: str, message: str, field: str | None = None) -> 
 
 
 def variant_issues(spec: ExperimentSpec, t) -> list[ValidationIssue]:
+    """One control and one to MAX_TREATMENTS treatments (D001); with several, an equal
+    split (D031) and the corrected level of the primary (D032, D-68)."""
     issues = []
-    roles = sorted(v.role for v in spec.variants)
-    if roles != ["control", "treatment"]:
+    roles = [v.role for v in spec.variants]
+    treatments = roles.count("treatment")
+    if roles.count("control") != 1 or not 1 <= treatments <= config.MAX_TREATMENTS:
         issues.append(
             _issue(
                 "D001",
                 "error",
-                t("Define exactly two variants: one control and one treatment."),
+                t(
+                    "Define one control and one to {max} treatments (found {control} control "
+                    "and {treatments} treatment variants).",
+                    max=config.MAX_TREATMENTS,
+                    control=roles.count("control"),
+                    treatments=treatments,
+                ),
                 "variants",
             )
         )
     keys = [v.key for v in spec.variants]
     if len(set(keys)) != len(keys):
         issues.append(_issue("D006", "error", t("Variant keys must be unique."), "variants"))
+    if treatments > 1:
+        share = spec.inputs.treatment_share.value
+        if share != config.DEFAULT_TREATMENT_SHARE:
+            issues.append(
+                _issue(
+                    "D031",
+                    "error",
+                    t(
+                        "With more than one treatment every group gets the same share, so the "
+                        "treatment share must stay {default} (it is {value}).",
+                        default=f"{config.DEFAULT_TREATMENT_SHARE:g}",
+                        value=f"{share:g}",
+                    ),
+                    "inputs.treatment_share",
+                )
+            )
+        alpha = spec.inputs.alpha.value
+        if treatments <= config.MAX_TREATMENTS and 0 < alpha < 1:  # else D001 or D005
+            issues.append(
+                _issue(
+                    "D032",
+                    "info",
+                    t(
+                        "{k} treatments: each is compared with the control alone, and the "
+                        "primary metric is tested at {alpha} / {k} = {corrected} (Bonferroni), "
+                        "so the chance of a false positive for any treatment stays at or "
+                        "below {alpha}. The sample size uses the same level. Treatments are "
+                        "not compared with each other.",
+                        k=treatments,
+                        alpha=f"{alpha:g}",
+                        corrected=f"{stats_multiple.bonferroni_alpha(alpha, treatments):.4g}",
+                    ),
+                    "variants",
+                )
+            )
     return issues
 
 

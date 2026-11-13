@@ -72,6 +72,15 @@ pointer-events:none;box-shadow:0 2px 8px rgb(0 0 0 / .2)}
 @media (prefers-color-scheme:dark){.viz-tip{background:#f0efec;color:#1a1a19}}
 """
 
+# Treatments 2-4 of an A/B/n test (§10.2.4, D-68): orange, aqua, yellow from the dataviz
+# categorical order, checked against both surfaces; their bands mix the color into the surface.
+SERIES_STYLE = """
+.viz-s2{--viz-series:#eb6834}.viz-s3{--viz-series:#1baf7a}.viz-s4{--viz-series:#eda100}
+@media (prefers-color-scheme:dark){.viz-s2{--viz-series:#d95926}.viz-s3{--viz-series:#199e70}
+.viz-s4{--viz-series:#c98500}}
+.viz-s2,.viz-s3,.viz-s4{--viz-track:color-mix(in oklab,var(--viz-series) 25%,var(--viz-surface))}
+"""
+
 PAGE_STYLE = """
 :root{color-scheme:light dark;--page:#f9f9f7;--ink:#0b0b0b;--ink-2:#52514e;--rule:#e1e0d9;
 --code:#efeee9}
@@ -107,7 +116,8 @@ def fragment(result: AnalysisResult, spec: ExperimentSpec, report_md: str) -> st
     explore = ["", EXPLORE_MARK, ""] if body else []
     marked = [*lines[:at], "", MARK, "", *lines[at:after], *explore, *lines[after:]]
     rendered = markdown_html.render("\n".join(marked))
-    charts = f"<style>{VIZ_STYLE}</style>{_root(figures, lang)}"
+    style = VIZ_STYLE + (SERIES_STYLE if result.decisions is not None else "")
+    charts = f"<style>{style}</style>{_root(figures, lang)}"
     rendered = rendered.replace(f"<p>{MARK}</p>", charts, 1)
     if body:
         section = f'<section class="viz-explore">{head}{_root(body, lang)}</section>'

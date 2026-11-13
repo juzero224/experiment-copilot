@@ -66,6 +66,17 @@ With a 10% conversion rate, to detect a relative +10% change (10% -> 11%) with 2
 users a day, you need 14,749 users per group: 15 days, 21 days recommended (whole weeks).
 Add `--table` to compare several effect sizes, or `--json` for machine-readable output.
 
+To compare more than one new version with the current one (an A/B/n test, v0.8), give
+the number of treatments, up to 4:
+
+```bash
+uv run expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000 --treatments 2
+```
+
+Every group then gets the same share, and each treatment is compared with the control
+at 0.05 / 2 = 0.025 (Bonferroni), so each group needs 17,860 users: 53,580 in total and
+28 days recommended.
+
 For a metric that is a number per unit, such as revenue per visitor (v0.3), give its
 mean and standard deviation instead of a rate:
 
@@ -375,6 +386,14 @@ Everything except the design conversation works offline:
   inside it); on hold if the primary improved but a guardrail with a limit was
   not shown to stay inside it; candidate for launch review if the primary improved
   significantly; otherwise no evidence of improvement.
+- **Several treatments (v0.8, A/B/n):** one control and up to 4 treatments, every group
+  with the same share. Each treatment is compared with the control alone; the primary
+  metric is tested at α / k (Bonferroni, k treatments) with intervals at the same level,
+  so the chance of a false positive for any treatment stays at or below α, and the
+  sample size uses that level. Guardrail and secondary metrics are not corrected. The
+  sample ratio check covers every group. Each treatment gets its own decision from its
+  own results; treatments are never compared with each other or ranked, and when several
+  are candidates for launch review, choosing one is yours.
 - **Guardrails** are not corrected for multiple comparisons; each one shows the worst
   change its interval allows, because "not significant" is not "safe". Secondary
   metrics are exploratory and never affect the decision.
@@ -393,7 +412,8 @@ Everything except the design conversation works offline:
 
 ## Limitations
 
-- Two groups, one randomized unit (users, or for example customer accounts) analyzed as
+- One control and one treatment, or up to 4 treatments (v0.8), one randomized unit
+  (users, or for example customer accounts) analyzed as
   randomized with one row per unit, a fixed sample analyzed once, two-sided tests only
   (a guardrail's limit uses the harmful end of the same two-sided interval).
 - Metrics (v0.3): 0/1 per unit, a number per unit (its mean, Welch t-test, such as
@@ -401,9 +421,11 @@ Everything except the design conversation works offline:
   the delta method, such as clicks per session), each as primary, guardrail or
   secondary. Means and ratios are not tested when the groups are too small for how
   skewed the values are (at least 25 x skewness squared units per group, and 30).
-- Not supported: medians and other quantiles, A/B/n tests, sequential, Bayesian or CUPED analysis, one-sided
-  tests and non-inferiority for primary or secondary metrics (guardrails have it, v0.5),
-  multiple-comparison correction, segment analysis, session
+- Not supported: medians and other quantiles, factorial (multivariate) tests, comparing
+  treatments with each other, sequential, Bayesian or CUPED analysis, one-sided tests and
+  non-inferiority for primary or secondary metrics (guardrails have it, v0.5),
+  multiple-comparison correction beyond the primary metric across treatments, segment
+  analysis, session
   randomization, randomizing one unit but analyzing another (for example accounts
   assigned, users analyzed), and analysis without a prior design.
 - Not checked, and listed as such in every report: whether assignment was truly random,

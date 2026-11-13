@@ -16,6 +16,7 @@ from experiment_copilot import text
 from experiment_copilot.analysis_models import AnalysisResult, MetricResult, Trend
 from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import count, metric_change, metric_value, relative
+from experiment_copilot.report import level as confidence
 from experiment_copilot.report_charts import (
     figure_html,
     group_names,
@@ -47,20 +48,21 @@ def figures(trend: Trend, result: AnalysisResult, spec: ExperimentSpec, lang: st
     """The assignment figure, then one figure per analyzed metric."""
     t = text.translator(lang)
     groups = group_names(spec, t)
-    (ctrl, ctrl_name, _), (treat, treat_name, _) = groups
     dates = [day.isoformat() for day in trend.days]
-    arrivals = [trend.new_units[ctrl], trend.new_units[treat]]
-    totals = [0, 0]
+    arrivals = [trend.new_units[key] for key, _, _ in groups]
+    totals = [0] * len(groups)
     shares = []
-    for a, b in zip(*arrivals, strict=True):
-        totals = [totals[0] + a, totals[1] + b]
-        shares.append(totals[1] / sum(totals) if sum(totals) else None)
-    planned = spec.inputs.treatment_share.value
+    for day in zip(*arrivals, strict=True):
+        totals = [total + n for total, n in zip(totals, day, strict=True)]
+        shares.append(sum(totals[1:]) / sum(totals) if sum(totals) else None)
+    k = len(groups) - 1  # with several treatments, all of them together (D-68)
+    planned = spec.inputs.treatment_share.value if k == 1 else k / (k + 1)
     share_name = t("Treatment share so far")
     tips = [
-        f"{day}: {ctrl_name} {count(a)} · {treat_name} {count(b)}"
+        f"{day}: "
+        + " · ".join(f"{name} {count(n)}" for (_, name, _), n in zip(groups, ns, strict=True))
         + (f" · {share_name} {s:.1%}" if s is not None else "")
-        for day, a, b, s in zip(dates, *arrivals, shares, strict=True)
+        for day, s, *ns in zip(dates, shares, *arrivals, strict=True)
     ]
     assignment = figure_html(
         t("Assignment"),
@@ -70,7 +72,15 @@ def figures(trend: Trend, result: AnalysisResult, spec: ExperimentSpec, lang: st
             _legend(groups),
             _lines(
                 trend,
-                [(t("Control"), "ctrl", arrivals[0]), (t("Treatment"), "treat", arrivals[1])],
+                [
+                    # one treatment keeps its short names; several are told apart by key
+                    (
+                        name if k > 1 else t("Control") if css == "ctrl" else t("Treatment"),
+                        css,
+                        line,
+                    )
+                    for (_, name, css), line in zip(groups, arrivals, strict=True)
+                ],
                 _whole,
                 tips,
                 floor=0.0,
@@ -85,25 +95,28 @@ def figures(trend: Trend, result: AnalysisResult, spec: ExperimentSpec, lang: st
             ),
             _details(
                 t,
-                [t("Date"), ctrl_name, treat_name, share_name],
+                [t("Date"), *(name for _, name, _ in groups), share_name],
                 [
-                    [day, count(a), count(b), f"{s:.1%}" if s is not None else "—"]
-                    for day, a, b, s in zip(dates, *arrivals, shares, strict=True)
+                    [day, *(count(n) for n in ns), f"{s:.1%}" if s is not None else "—"]
+                    for day, s, *ns in zip(dates, shares, *arrivals, strict=True)
                 ],
             ),
         ],
     )
-    finals = {m.metric: m for m in result.metrics}
+    finals = {(m.metric, m.treatment.variant): m for m in result.metrics}
     figures = [assignment]
     for metric_trend in trend.metrics:
-        final = finals[metric_trend.metric]
-        figures.append(_metric_trend(metric_trend, final, trend, spec, groups, lang))
+        # One treatment, or one figure per treatment with its own color (D-68).
+        key = metric_trend.treatment or groups[1][0]
+        pair = [groups[0], next(g for g in groups if g[0] == key)]
+        final = finals[(metric_trend.metric, key)]
+        figures.append(_metric_trend(metric_trend, final, trend, spec, pair, lang))
     return figures
 
 
 def _metric_trend(metric_trend, final: MetricResult, trend: Trend, spec, groups, lang) -> str:
     t = text.translator(lang)
-    (_, ctrl_name, _), (_, treat_name, _) = groups
+    (_, ctrl_name, _), (treat_key, treat_name, treat_css) = groups
     dates = [day.isoformat() for day in trend.days]
     points = metric_trend.points
     kind = final.type
@@ -120,7 +133,7 @@ def _metric_trend(metric_trend, final: MetricResult, trend: Trend, spec, groups,
         diffs = [p.abs_diff for p in points]
         intervals = [p.abs_ci for p in points]
         diff_title = DIFFERENCE_TITLE
-    level = f"{1 - final.alpha:.0%}"
+    level = confidence(final.alpha)
     value = lambda v: "—" if v is None else metric_value(v, kind)  # noqa: E731
     shown = [
         "—"
@@ -136,6 +149,9 @@ def _metric_trend(metric_trend, final: MetricResult, trend: Trend, spec, groups,
     ]
     diff_tips = [f"{day}: {s}" for day, s in zip(dates, shown, strict=True)]
     title = f"{escape(final.metric)} · {escape(t(final.role))}"
+    several = metric_trend.treatment is not None
+    if several:  # D-68: whose comparison this is
+        title += f" · {escape(treat_name)}"
     return figure_html(
         title,
         None,
@@ -179,6 +195,7 @@ def _metric_trend(metric_trend, final: MetricResult, trend: Trend, spec, groups,
         ],
         code=True,
         metric=final.metric,
+        css=treat_css[len("treat") :] if several else "",
     )
 
 

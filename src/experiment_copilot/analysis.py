@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from experiment_copilot import (
     __version__,
+    design,
     exploration,
     stats,
     stats_means,
@@ -40,7 +41,7 @@ from experiment_copilot.checks import (
     user_questions,
     validity_status,
 )
-from experiment_copilot.decision import decide
+from experiment_copilot.decision import decide_all
 from experiment_copilot.models import ExperimentSpec
 
 if TYPE_CHECKING:  # data loads pandas, which every CLI command would otherwise pay for
@@ -80,30 +81,30 @@ def analyze(
     aggregated = loaded.info.format == "aggregated"  # adds U05 (D-53), and U06 (D-58)
     unit = text.unit_name(spec.randomization_unit, lang)
     early = sum(look.early for look in history.earlier) if history else 0
+    several = spec.several_treatments()  # A/B/n (D-68)
     questions = user_questions(
-        plan.recommended_days, unit, lang, aggregated, quality.skew_unknown, early
+        plan.recommended_days, unit, lang, aggregated, quality.skew_unknown, early, several
     )
     unexpected = set(answers) - {code for code, _ in questions}
     if unexpected or not set(answers.values()) <= {"yes", "no", "unknown"}:
         raise ValueError(f"unexpected answers: {answers}")
 
     numeric = has_numeric_metrics(spec)
-    descriptions = dict(data_checks(lang, aggregated, numeric))
+    descriptions = dict(data_checks(lang, aggregated, numeric, several))
     checks = [quality_check(code, descriptions[code], quality, t) for code in data.QUALITY_CODES]
     # V03 reads when a fetched copy was taken, not its rows, so it runs either way (D-62).
     query = loaded.info.query
     fetched = [fetched_check(spec, query.fetched_at, lang)] if query else []
     srm, metrics, progress = None, [], None
     if quality.passed:
-        control, treatment = _roles(spec)
+        control, treatments = spec.control_key(), spec.treatment_keys()
         users, groups = data.metric_groups(loaded, spec, quality)
-        share = spec.inputs.treatment_share.value
         srm = stats.srm_check(
-            {control: users[control], treatment: users[treatment]},
-            {control: 1 - share, treatment: share},
+            {key: users[key] for key in (control, *treatments)}, _expected_shares(spec)
         )
-        reached = users[control] >= plan.n_control and users[treatment] >= plan.n_treatment
-        progress = min(users[control] / plan.n_control, users[treatment] / plan.n_treatment)
+        planned = {control: plan.n_control, **dict.fromkeys(treatments, plan.n_treatment)}
+        reached = all(users[key] >= n for key, n in planned.items())
+        progress = min(users[key] / n for key, n in planned.items())
         checks += [
             data_check("V01", descriptions["V01"], not srm.detected, "invalid"),
             data_check("V02", descriptions["V02"], reached, "incomplete"),
@@ -113,19 +114,22 @@ def analyze(
             if metric.type not in COMPARE:
                 continue
             by_variant = groups[metric.name]
-            result = COMPARE[metric.type](
-                metric.name,
-                metric.role,
-                metric.desired_direction,
-                by_variant[control],
-                by_variant[treatment],
-                spec.inputs.alpha.value,
-            )
-            metrics.append(
-                result.model_copy(
-                    update={"method": t(result.method), **_margin(spec, metric, result)}
+            # The primary at α / k with several treatments; the others at α (§6.5.5, D-68).
+            level = design.primary_alpha(spec) if metric.role == "primary" else None
+            for treatment in treatments:
+                result = COMPARE[metric.type](
+                    metric.name,
+                    metric.role,
+                    metric.desired_direction,
+                    by_variant[control],
+                    by_variant[treatment],
+                    level or spec.inputs.alpha.value,
                 )
-            )
+                metrics.append(
+                    result.model_copy(
+                        update={"method": t(result.method), **_margin(spec, metric, result)}
+                    )
+                )
         checks += [user_check(code, text, answers.get(code, "unknown")) for code, text in questions]
     else:
         not_run = t("Not checked because a data quality check failed.")
@@ -159,6 +163,7 @@ def analyze(
     ]
 
     validity = Validity(status=validity_status(checks), checks=checks)
+    decision, decisions = decide_all(spec, validity, metrics)
     return AnalysisResult(
         spec_id=spec.id,
         analyzed_at=analyzed_at,
@@ -168,11 +173,23 @@ def analyze(
         srm=srm,
         metrics=metrics,
         validity=validity,
-        decision=decide(spec, validity, metrics),
+        decision=decision,
+        decisions=decisions,
         assumed_baseline=_assumed_baseline(spec, metrics),
-        history=_looks(history, progress, spec.inputs.alpha.value),
+        # The primary's own level: per treatment with several (§6.7.7, D-68).
+        history=_looks(history, progress, design.primary_alpha(spec)),
         exploration=exploration.explore(loaded, spec, quality, COMPARE),
     )
+
+
+def _expected_shares(spec: ExperimentSpec) -> dict[str, float]:
+    """The planned split (§6.6): the treatment share with one treatment, an equal share
+    for every group with several (D-68)."""
+    control, treatments = spec.control_key(), spec.treatment_keys()
+    if len(treatments) > 1:
+        return {key: 1 / (len(treatments) + 1) for key in (control, *treatments)}
+    share = spec.inputs.treatment_share.value
+    return {control: 1 - share, treatments[0]: share}
 
 
 def _looks(
@@ -194,9 +211,11 @@ def _assumed_baseline(spec: ExperimentSpec, metrics: list[MetricResult]) -> Assu
     """The assumed baseline rate next to the observed control rate (D-50). The closest
     detectable rate is worked out again at the observed rate with the real group sizes."""
     baseline = spec.inputs.baseline_rate
-    primary = next((m for m in metrics if m.role == "primary"), None)
-    if baseline is None or baseline.source != "assumed" or primary is None:
+    primaries = [m for m in metrics if m.role == "primary"]
+    if baseline is None or baseline.source != "assumed" or not primaries:
         return None
+    # With several treatments the smallest one decides what could be told apart (D-68).
+    primary = min(primaries, key=lambda m: m.treatment.users)
     observed = primary.control.rate
     detectable = None
     if 0 < observed < 1:
@@ -206,7 +225,7 @@ def _assumed_baseline(spec: ExperimentSpec, metrics: list[MetricResult]) -> Assu
             primary.control.users,
             primary.treatment.users,
             next(m for m in spec.metrics if m.role == "primary").desired_direction,
-            inputs.alpha.value,
+            design.primary_alpha(spec),
             inputs.power.value,
             inputs.treatment_share.value,
         )
@@ -233,8 +252,3 @@ def _margin(spec: ExperimentSpec, metric, result: MetricResult) -> dict:
             result, margin, kind, metric.desired_direction
         ),
     }
-
-
-def _roles(spec: ExperimentSpec) -> tuple[str, str]:
-    by_role = {variant.role: variant.key for variant in spec.variants}
-    return by_role["control"], by_role["treatment"]

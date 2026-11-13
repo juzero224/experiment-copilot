@@ -36,6 +36,11 @@ DATA_CHECKS = (
     ),
     ("V02", "Both groups reached the planned sample size."),
 )
+# The same checks when the design has several treatments (A/B/n, D-68).
+SEVERAL_CHECKS = {
+    "Q06": "No id appears in more than one group.",
+    "V02": "Every group reached the planned sample size.",
+}
 
 # (c) Not checked in v0.1; always listed as not checked.
 UNVERIFIABLE = (
@@ -77,12 +82,17 @@ def has_numeric_metrics(spec: ExperimentSpec) -> bool:
 
 
 def data_checks(
-    lang: str = "en", aggregated: bool = False, numeric: bool = False
+    lang: str = "en", aggregated: bool = False, numeric: bool = False, several: bool = False
 ) -> list[tuple[str, str]]:
-    """(a) The data checks as shown to the user, for one row per unit or for totals, and
-    for 0/1 metrics only or with continuous and ratio metrics too."""
+    """(a) The data checks as shown to the user, for one row per unit or for totals, for
+    0/1 metrics only or with continuous and ratio metrics too, and for one treatment or
+    several (D-68)."""
     threshold = f"{config.SRM_P_THRESHOLD:g}"
-    wording = {**dict(DATA_CHECKS), **(TOTALS_CHECKS if aggregated else {})}
+    wording = {
+        **dict(DATA_CHECKS),
+        **(SEVERAL_CHECKS if several else {}),
+        **(TOTALS_CHECKS if aggregated else {}),
+    }
     if numeric:
         wording["Q04"] = NUMERIC_CHECKS[aggregated]
     return [(code, text.tr(lang, wording[code], threshold=threshold)) for code, _ in DATA_CHECKS]
@@ -105,8 +115,18 @@ def skew_question(metrics: list[str], lang: str = "en") -> tuple[str, str]:
     )
 
 
-def totals_question(unit: str = "user", lang: str = "en") -> tuple[str, str]:
+def totals_question(unit: str = "user", lang: str = "en", several: bool = False) -> tuple[str, str]:
     """(b) U05, asked only for an aggregated CSV: what its totals cannot show (D-53)."""
+    if several:  # D-68
+        return (
+            "U05",
+            text.tr(
+                lang,
+                "Before totaling, did you check in the source data that no value was missing, "
+                "and that no {unit} appeared twice in a group or in more than one group?",
+                unit=unit,
+            ),
+        )
     return (
         "U05",
         text.tr(
@@ -125,10 +145,12 @@ def user_questions(
     aggregated: bool = False,
     skew_unknown: tuple[str, ...] = (),
     early_looks: int = 0,
+    several: bool = False,
 ) -> list[tuple[str, str]]:
     """(b) Questions asked at analysis time; "yes" means the condition was kept. U05 is
     added for an aggregated CSV, and U06 for its continuous metrics without skewness.
     U02 starts with the number of analyses before the plan, when there were any (D-64).
+    `several`: the design has several treatments (D-68).
 
     unit is the randomization unit as written in text (text.unit_name).
     """
@@ -154,10 +176,18 @@ def user_questions(
             # Only a stop driven by the results biases them; an unavoidable stop is "yes" and
             # leaves the result incomplete through V02 (D-42).
             looked
-            + t(
-                "Did you avoid stopping the experiment or drawing conclusions because of "
-                "results you saw before both groups reached the planned sample size? (A stop "
-                'for a reason unrelated to the results counts as "yes".)'
+            + (
+                t(
+                    "Did you avoid stopping the experiment or drawing conclusions because of "
+                    "results you saw before every group reached the planned sample size? (A "
+                    'stop for a reason unrelated to the results counts as "yes".)'
+                )
+                if several
+                else t(
+                    "Did you avoid stopping the experiment or drawing conclusions because of "
+                    "results you saw before both groups reached the planned sample size? (A "
+                    'stop for a reason unrelated to the results counts as "yes".)'
+                )
             ),
         ),
         (
@@ -175,7 +205,7 @@ def user_questions(
                 unit=unit,
             ),
         ),
-        *([totals_question(unit, lang)] if aggregated else []),
+        *([totals_question(unit, lang, several)] if aggregated else []),
         *([skew_question(list(skew_unknown), lang)] if skew_unknown else []),
     ]
 

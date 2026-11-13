@@ -169,7 +169,8 @@ def render_design(spec: ExperimentSpec) -> str:
             f"({report.metric_change(plan.absolute_effect, primary.type, lang)}, "
             f"{report.relative(plan.relative_effect)}) |",
             f"| {t('Control group')} | {report.amount(plan.n_control, unit, lang)} |",
-            f"| {t('Treatment group')} | {report.amount(plan.n_treatment, unit, lang)} |",
+            f"| {report.treatment_label(spec, lang)} "
+            f"| {report.amount(plan.n_treatment, unit, lang)} |",
             f"| {t('Total')} | {report.amount(plan.n_total, unit, lang)} |",
             f"| {t('Required duration')} | {required} |",
             f"| {t('Recommended duration')} | {recommended} |",
@@ -198,7 +199,11 @@ def render_design(spec: ExperimentSpec) -> str:
         "",
         *[
             f"- **{code}** {text_}"
-            for code, text_ in checks.data_checks(lang, numeric=checks.has_numeric_metrics(spec))
+            for code, text_ in checks.data_checks(
+                lang,
+                numeric=checks.has_numeric_metrics(spec),
+                several=spec.several_treatments(),
+            )
         ],
         f"- **V03** {t('(Only with results fetched by `expcopilot fetch`)')} "
         + checks.fetched_description(
@@ -218,6 +223,7 @@ def render_design(spec: ExperimentSpec) -> str:
                 plan.recommended_days if plan else None,
                 text.unit_name(spec.randomization_unit, lang),
                 lang,
+                several=spec.several_treatments(),
             )
         ],
         *design_data.totals_questions(spec, lang),

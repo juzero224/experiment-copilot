@@ -174,5 +174,6 @@
     "looks": [],
     "false_positive": null
   },
-  "exploration": null
+  "exploration": null,
+  "decisions": null
 }

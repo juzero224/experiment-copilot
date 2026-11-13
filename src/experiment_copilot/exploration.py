@@ -80,9 +80,9 @@ def explore(
 
 
 def roles(spec: ExperimentSpec):
-    """The control variant, then the treatment."""
-    by_role = {v.role: v for v in spec.variants}
-    return by_role["control"], by_role["treatment"]
+    """The control variant, then each treatment in spec order (several with A/B/n, D-68)."""
+    control = [v for v in spec.variants if v.role == "control"]
+    return [*control, *(v for v in spec.variants if v.role == "treatment")]
 
 
 # --- distributions (§6.9.1) ---------------------------------------------------------------

@@ -17,6 +17,7 @@ from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import (
     cell,
     count,
+    level,
     metric_change,
     metric_value,
     p_phrase,
@@ -59,11 +60,11 @@ def results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[str
             "",
         ]
     roles = {role: [m for m in result.metrics if m.role == role] for role in SECTION_ROLES}
-    lines += [
-        f"### {t('Primary metric')}",
-        "",
-        *_metric_table(roles["primary"], lang, worst_case=False),
-    ]
+    several = len(spec.treatment_keys()) > 1  # one row per metric and treatment (D-68)
+    lines += [f"### {t('Primary metric')}", ""]
+    if several:
+        lines += [_corrected(spec, roles["primary"][0].alpha, lang), ""]
+    lines += _metric_table(roles["primary"], lang, worst_case=False, several=several)
     if result.assumed_baseline is not None:
         lines += ["", _assumed_baseline(result.assumed_baseline, lang)]
 
@@ -74,6 +75,16 @@ def results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[str
         k, shown_alpha, total = len(guardrails), f"{alpha:g}", f"{len(guardrails) * alpha:g}"
         tested = (
             t(
+                "{n} guardrail comparisons (each guardrail for each of the {k} treatments) "
+                "were each tested at {alpha} without correction, so the chance of at least one "
+                "false alarm can reach {total}.",
+                n=k,
+                k=len(spec.treatment_keys()),
+                alpha=shown_alpha,
+                total=f"{min(1.0, k * alpha):g}",
+            )
+            if several
+            else t(
                 "{k} guardrail was tested at {alpha} without correction, so the chance of at "
                 "least one false alarm can reach {total}.",
                 k=k,
@@ -114,7 +125,11 @@ def results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[str
             tested,
             "",
             *_metric_table(
-                guardrails, lang, worst_case=True, margins=_directions(spec) if margins else None
+                guardrails,
+                lang,
+                worst_case=True,
+                margins=_directions(spec) if margins else None,
+                several=several,
             ),
         ]
     else:
@@ -126,7 +141,7 @@ def results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[str
         "",
     ]
     lines += (
-        _metric_table(roles["secondary"], lang, worst_case=False)
+        _metric_table(roles["secondary"], lang, worst_case=False, several=several)
         if roles["secondary"]
         else [t("None.")]
     )
@@ -138,6 +153,22 @@ def results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[str
         for m in unsupported
     ] or [t("None.")]
     return lines
+
+
+def _corrected(spec: ExperimentSpec, corrected: float, lang: str) -> str:
+    """How the primary is tested with several treatments (§6.5.5, D-68)."""
+    k = len(spec.treatment_keys())
+    return text.tr(
+        lang,
+        "Each treatment is compared with the control at {alpha} / {k} = {corrected} "
+        "(Bonferroni), with {level} confidence intervals, so the chance of a false positive "
+        "for any treatment stays at or below {alpha}. Treatments are not compared with each "
+        "other.",
+        alpha=f"{spec.inputs.alpha.value:g}",
+        k=k,
+        corrected=f"{corrected:.4g}",
+        level=level(corrected),
+    )
 
 
 def _assumed_baseline(compared: AssumedBaseline, lang: str) -> str:
@@ -182,15 +213,18 @@ def _metric_table(
     *,
     worst_case: bool,
     margins: dict[str, str] | None = None,
+    several: bool = False,
 ) -> list[str]:
     """One row per metric. `worst_case` adds the guardrails' worst case, and `margins` (each
-    metric's desired direction) their acceptable worsening and verdict (D-63)."""
+    metric's desired direction) their acceptable worsening and verdict (D-63). `several`
+    adds the treatment each row compares with the control (D-68)."""
     t = text.translator(lang)
+    variant = f" {t('Variant')} |" if several else ""
     header = (
-        f"| {t('Metric')} | {t('Control')} | {t('Treatment')} | {t('Difference (CI)')} "
-        f"| {t('Relative (CI)')} | p-value | {t('Result')} |"
+        f"| {t('Metric')} |{variant} {t('Control')} | {t('Treatment')} "
+        f"| {t('Difference (CI)')} | {t('Relative (CI)')} | p-value | {t('Result')} |"
     )
-    rule = "|---|---|---|---|---|---|---|"
+    rule = "|---|---|---|---|---|---|---|" + ("---|" if several else "")
     if worst_case:
         header, rule = header + f" {t('Worst case')} |", rule + "---|"
     if margins is not None:
@@ -202,8 +236,10 @@ def _metric_table(
             relative_cell += " (" + _span(relative(m.rel_ci[0]), relative(m.rel_ci[1]), t) + ")"
         low, high = (metric_change(end, m.type, lang) for end in m.abs_ci)
         difference = _span(low, high, t)
+        key = f" `{cell(m.treatment.variant)}` |" if several else ""
         row = (
-            f"| `{cell(m.metric)}` | {_group(m.control, m.type)} | {_group(m.treatment, m.type)} "
+            f"| `{cell(m.metric)}` |{key} {_group(m.control, m.type)} "
+            f"| {_group(m.treatment, m.type)} "
             f"| {metric_change(m.abs_diff, m.type, lang)} ({difference}) "
             f"| {relative_cell} | {'-' if m.p_value is None else p_value(m.p_value)} "
             f"| {outcome_text(m, t)} |"
@@ -248,6 +284,29 @@ def _directions(spec: ExperimentSpec) -> dict[str, str]:
 def _span(low: str, high: str, t) -> str:
     """'-0.50 pp to +1.20 pp' (an interval)."""
     return t("{low} to {high}", low=low, high=high)
+
+
+def primary_line(primary: MetricResult | None, lang: str) -> str:
+    """The primary result in one line: values, change, interval, p-value and outcome."""
+    t = text.translator(lang)
+    if primary is None:
+        return t("not computed (a data quality check failed).")
+    kind = primary.type
+    line = (
+        f"`{cell(primary.metric)}` {metric_value(primary.control.rate, kind)} → "
+        f"{metric_value(primary.treatment.rate, kind)} "
+        f"({metric_change(primary.abs_diff, kind, lang)}"
+    )
+    if primary.p_value is not None:
+        low, high = primary.abs_ci
+        interval = t(
+            "{level} CI {low} to {high}",
+            level=level(primary.alpha),
+            low=metric_change(low, kind, lang),
+            high=metric_change(high, kind, lang),
+        )
+        line += f", {interval}, {p_phrase(primary.p_value)}"
+    return f"{line}): {outcome_text(primary, t)}."
 
 
 def outcome_text(m: MetricResult, t) -> str:

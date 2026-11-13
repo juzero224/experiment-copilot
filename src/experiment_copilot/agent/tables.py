@@ -7,7 +7,7 @@ language (D-41).
 
 from dataclasses import dataclass
 
-from experiment_copilot import config, report, text
+from experiment_copilot import config, design, report, text
 from experiment_copilot.models import ExperimentSpec, Feasibility, MdeOption
 
 
@@ -52,7 +52,7 @@ def plan_table(spec: ExperimentSpec) -> Shown:
     rows = (
         (t("Target rate") if metric == "binary" else t("Target value"), target),
         (t("Control group"), report.amount(plan.n_control, unit, lang)),
-        (t("Treatment group"), report.amount(plan.n_treatment, unit, lang)),
+        (report.treatment_label(spec, lang), report.amount(plan.n_treatment, unit, lang)),
         (t("Total"), report.amount(plan.n_total, unit, lang)),
         (
             t("Required duration"),
@@ -94,7 +94,7 @@ def tradeoff_table(spec: ExperimentSpec, options: list[MdeOption]) -> Shown:
         t("Relative MDE"),
         t("Target rate") if metric == "binary" else t("Target value"),
         t("Control"),
-        t("Treatment"),
+        t("Each treatment") if spec.several_treatments() else t("Treatment"),
         t("Required days"),
         t("Recommended days"),
         t("Note"),
@@ -113,7 +113,24 @@ def tradeoff_table(spec: ExperimentSpec, options: list[MdeOption]) -> Shown:
         )
         for o in options
     )
-    return Shown(t("Computed by code: sample size by MDE"), columns, rows)
+    return Shown(t("Computed by code: sample size by MDE"), columns, rows, several_note(spec))
+
+
+def several_note(spec: ExperimentSpec) -> tuple[str, ...]:
+    """With several treatments (D-68): every group the same size, the primary at α / k."""
+    if not spec.several_treatments():
+        return ()
+    k = len(spec.treatment_keys())
+    return (
+        text.tr(
+            text.language(spec.request),
+            "{k} treatments: every group gets the same share, and each treatment is compared "
+            "with the control at {alpha} / {k} = {corrected} (Bonferroni).",
+            k=k,
+            alpha=f"{spec.inputs.alpha.value:g}",
+            corrected=f"{design.primary_alpha(spec):.4g}",
+        ),
+    )
 
 
 def feasibility_table(spec: ExperimentSpec, result: Feasibility) -> Shown:
@@ -123,7 +140,7 @@ def feasibility_table(spec: ExperimentSpec, result: Feasibility) -> Shown:
     first = t("Baseline rate") if metric == "binary" else t("Baseline mean (or ratio)")
     columns = (first, *(period_name(h.days, lang) for h in result.horizons))
     sizes = (
-        t("Control / treatment"),
+        t("Control / each treatment") if spec.several_treatments() else t("Control / treatment"),
         *(f"{report.count(h.n_control)} / {report.count(h.n_treatment)}" for h in result.horizons),
     )
     rows = [sizes]
@@ -142,9 +159,10 @@ def feasibility_table(spec: ExperimentSpec, result: Feasibility) -> Shown:
             "Each cell is the closest rate the groups gathered in that period could tell apart "
             "from the baseline (alpha {alpha} two-sided, power {power}); a smaller change would "
             "likely be missed.",
-            alpha=f"{inputs.alpha.value:g}",
+            alpha=f"{design.primary_alpha(spec):.4g}",
             power=report.rate(inputs.power.value),
-        )
+        ),
+        *several_note(spec),
     ]
     if metric == "binary" and inputs.baseline_rate is None:
         notes.append(t("The baseline rate is not known yet, so several are shown."))

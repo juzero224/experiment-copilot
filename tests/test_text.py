@@ -21,6 +21,7 @@ from experiment_copilot import (
     cli_ui_strings,
     config,
     decision,
+    design,
     design_report,
     interim,
     report,
@@ -101,6 +102,8 @@ def literal_values(model, field: str) -> set[str]:
 # Sentences translated through a variable: wording constants and model values.
 CONSTANTS = {
     *(check for _, check in checks.DATA_CHECKS),
+    *checks.SEVERAL_CHECKS.values(),
+    *design.SEVERAL_GROUPS.values(),
     *checks.TOTALS_CHECKS.values(),
     *checks.NUMERIC_CHECKS.values(),
     *(item for _, item in checks.UNVERIFIABLE),
@@ -110,6 +113,7 @@ CONSTANTS = {
     *analysis_report.USER_STATUS.values(),
     *analysis_report.VALIDITY_TEXT.values(),
     analysis_report.VALID_FROM_TOTALS,
+    analysis_report.VALID_FROM_TOTALS_SEVERAL,
     *analysis_report.RESULTS_HEADING.values(),
     *report_results.OUTCOME_TEXT.values(),
     stats.SAMPLE_SIZE_METHOD,

@@ -18,6 +18,7 @@ from experiment_copilot import (
     analysis_report,
     checks,
     cli,
+    decision,
     history,
     interim,
     report_html,
@@ -131,7 +132,7 @@ def analyze_command(
     earlier = history.earlier(spec_path, spec, loaded.info.sha256)  # D-64
     try:
         if not quality.passed:
-            for line in quality_lines(quality, lang):
+            for line in quality_lines(quality, lang, spec.several_treatments()):
                 console.print(Text(line))
             answers = {}
         elif no_input:
@@ -180,7 +181,13 @@ def questions(
     unit = text.unit_name(spec.randomization_unit, lang)
     early = sum(look.early for look in earlier.earlier) if earlier else 0
     return checks.user_questions(
-        spec.plan.recommended_days, unit, lang, quality.from_totals, quality.skew_unknown, early
+        spec.plan.recommended_days,
+        unit,
+        lang,
+        quality.from_totals,
+        quality.skew_unknown,
+        early,
+        spec.several_treatments(),
     )
 
 
@@ -242,15 +249,22 @@ def _ask(console: Console, asked: list[tuple[str, str]], lang: str) -> dict[str,
     return answers
 
 
-def quality_lines(quality, lang: str) -> list[str]:
+def quality_lines(quality, lang: str, several: bool = False) -> list[str]:
     """What failed in the quality checks, as the terminal shows it. The Q06 example ids are
-    shown, never saved."""
+    shown, never saved. `several`: the design has several treatments (D-68)."""
     t = text.translator(lang)
     lines = [t("Data quality checks failed, so nothing was computed and no questions were asked:")]
     lines += [f"  {code} {problem}" for code, problem in quality.failures.items()]
     if quality.skipped:
         lines.append(t("  Not run because Q01 failed: {codes}.", codes=", ".join(quality.skipped)))
-    if quality.cross_assigned_examples:
+    if quality.cross_assigned_examples and several:
+        lines.append(
+            t(
+                "  Example ids in more than one group (shown here only, not saved): {ids}",
+                ids=", ".join(quality.cross_assigned_examples),
+            )
+        )
+    elif quality.cross_assigned_examples:
         lines.append(
             t(
                 "  Example ids in both groups (shown here only, not saved): {ids}",
@@ -266,14 +280,28 @@ def summary_lines(
     """The closing summary: decision, validity, reasons, direction so far, the false
     positive rate of looking more than once (D-64), saved files and the kept copy."""
     t = text.translator(lang)
-    label = analysis_report.decision_label(result.decision.code, lang)
-    lines = [
-        t("Decision guidance: {label}", label=label),
-        t("Experiment validity: {status}", status=t(result.validity.status)),
-    ]
-    lines += [f"  - {reason}" for reason in result.decision.reasons]
-    if result.decision.provisional is not None:
-        lines.append(interim.terminal_line(result, lang))
+    if result.decisions is None:
+        label = analysis_report.decision_label(result.decision.code, lang)
+        lines = [
+            t("Decision guidance: {label}", label=label),
+            t("Experiment validity: {status}", status=t(result.validity.status)),
+        ]
+        lines += [f"  - {reason}" for reason in result.decision.reasons]
+        if result.decision.provisional is not None:
+            lines.append(interim.terminal_line(result, lang))
+    else:  # D-68: each treatment's decision; treatments are never ranked
+        lines = [
+            t("Decision guidance for each treatment, each compared with the control:"),
+        ]
+        for key, guidance in decision.by_treatment(result):
+            label = analysis_report.decision_label(guidance.code, lang)
+            lines.append(f"  `{key}`: {label}")
+            lines += [f"    - {reason}" for reason in guidance.reasons]
+            if guidance.provisional is not None:
+                lines.append(f"    {interim.terminal_line(result, lang, key)}")
+        note = decision.candidates_note(result, lang)
+        lines += [note] if note else []
+        lines.append(t("Experiment validity: {status}", status=t(result.validity.status)))
     looked = result.history
     if looked is not None and looked.false_positive is not None:
         lines.append(
@@ -281,7 +309,7 @@ def summary_lines(
                 "Looking more than once: stopping at the first significant look would give a "
                 "false positive {rate} of the time instead of {alpha} (see Analysis history).",
                 rate=f"{looked.false_positive:.1%}",
-                alpha=f"{result.metrics[0].alpha * 100:g}%",
+                alpha=f"{interim.primary_of(result).alpha * 100:g}%",
             )
         )
     lines.append(

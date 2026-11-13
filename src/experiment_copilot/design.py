@@ -11,6 +11,7 @@ from experiment_copilot import (
     report,
     stats,
     stats_means,
+    stats_multiple,
     stats_noninferiority,
     text,
     validation,
@@ -65,6 +66,22 @@ def primary_metric(spec: ExperimentSpec) -> Metric | None:
     return primaries[0] if len(primaries) == 1 else None
 
 
+def primary_alpha(spec: ExperimentSpec) -> float:
+    """The primary metric's significance level for each treatment: α, or α / k with k ≥ 2
+    treatments (Bonferroni, §6.5.5, D-68). Guardrails and secondary metrics keep α."""
+    alpha = spec.inputs.alpha.value
+    k = len(spec.treatment_keys())
+    return stats_multiple.bonferroni_alpha(alpha, k) if k > 1 else alpha
+
+
+# What a design with several treatments says instead (D-68); one treatment keeps the rest.
+SEVERAL_GROUPS = {
+    "Fixed sample: analyze once, after both groups reach the planned size.": (
+        "Fixed sample: analyze once, after every group reaches the planned size."
+    ),
+}
+
+
 def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
     """Sample size plan, or None while inputs are missing or invalid (D002-D005)."""
     primary = primary_metric(spec)
@@ -72,11 +89,12 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
         return None
 
     inputs = spec.inputs
+    k = max(1, len(spec.treatment_keys()))
     common = (
         inputs.mde.value,
         inputs.mde_type.value,
         primary.desired_direction,
-        inputs.alpha.value,
+        primary_alpha(spec),  # α / k with several treatments (§6.2.3, D-68)
         inputs.power.value,
         inputs.treatment_share.value,
     )
@@ -103,10 +121,11 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
         )
     n_control = max([size.n_control, *(need.n_control for need in needs)])
     n_treatment = max([size.n_treatment, *(need.n_treatment for need in needs)])
+    n_total = n_control + k * n_treatment  # every treatment gets n_treatment (D-68)
     days = None
     daily = inputs.daily_eligible()
     if daily is not None:
-        days = stats.duration(n_control + n_treatment, daily, inputs.traffic_fraction.value)
+        days = stats.duration(n_total, daily, inputs.traffic_fraction.value)
 
     groups = report.planned_groups(spec, n_control, n_treatment, lang)
     # Outcomes keep arriving for the measurement window after the last unit enters (D-40).
@@ -120,11 +139,26 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
         if (spec.measurement_window or "").strip()
         else ""
     )
-    if days is None:
+    if days is None and k > 1:  # D-68
+        stopping_rule = t(
+            "Analyze once, after every group reaches the planned sample ({groups}).{wait} "
+            "Do not draw conclusions from interim results.",
+            groups=groups,
+            wait=wait,
+        )
+    elif days is None:
         stopping_rule = t(
             "Analyze once, after both groups reach the planned sample ({groups}).{wait} "
             "Do not draw conclusions from interim results.",
             groups=groups,
+            wait=wait,
+        )
+    elif k > 1:
+        stopping_rule = t(
+            "Analyze once, after every group reaches the planned sample ({groups}) and "
+            "{days} days have passed.{wait} Do not draw conclusions from interim results.",
+            groups=groups,
+            days=days.recommended_days,
             wait=wait,
         )
     else:
@@ -136,11 +170,22 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
             wait=wait,
         )
     assumptions = [
-        t(a)
+        t(SEVERAL_GROUPS.get(a, a) if k > 1 else a)
         for a in (
             stats.SAMPLE_SIZE_ASSUMPTIONS if binary else stats_means.MEAN_SAMPLE_SIZE_ASSUMPTIONS
         )
     ]
+    if k > 1:  # D-68
+        assumptions.append(
+            t(
+                "Each of the {k} treatments is compared with the control at {alpha} / {k} = "
+                "{corrected} (Bonferroni), so the chance of a false positive for any treatment "
+                "stays at or below {alpha}. Treatments are not compared with each other.",
+                k=k,
+                alpha=f"{inputs.alpha.value:g}",
+                corrected=f"{primary_alpha(spec):.4g}",
+            )
+        )
     if needs:
         assumptions.append(t(stats_noninferiority.NONINFERIORITY_ASSUMPTION))
     if days is not None:
@@ -154,7 +199,7 @@ def _plan(spec: ExperimentSpec) -> SampleSizePlan | None:
         relative_effect=size.relative_effect,
         n_control=n_control,
         n_treatment=n_treatment,
-        n_total=n_control + n_treatment,
+        n_total=n_total,
         required_days=days.required_days if days else None,
         recommended_days=days.recommended_days if days else None,
         stopping_rule=stopping_rule,

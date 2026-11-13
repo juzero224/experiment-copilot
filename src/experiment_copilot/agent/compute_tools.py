@@ -28,21 +28,26 @@ def mde_tradeoff(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
         return ToolOutcome(spec, error_result(NEEDS_MEAN))
     if not numeric and inputs.baseline_rate is None:
         return ToolOutcome(spec, error_result("Record baseline_rate first."))
-    settings = (
-        primary.desired_direction,
-        inputs.alpha.value,
-        inputs.power.value,
-        inputs.treatment_share.value,
-        inputs.daily_eligible(),
-        inputs.traffic_fraction.value,
-    )
     try:
+        settings = (
+            primary.desired_direction,
+            design.primary_alpha(spec),  # α / k with several treatments (D-68)
+            inputs.power.value,
+            inputs.treatment_share.value,
+            inputs.daily_eligible(),
+            inputs.traffic_fraction.value,
+        )
         if numeric:
             options = stats_means.mean_mde_tradeoff(
-                inputs.baseline_mean.value, inputs.baseline_sd.value, *settings
+                inputs.baseline_mean.value,
+                inputs.baseline_sd.value,
+                *settings,
+                groups=_groups(spec),
             )
         else:
-            options = stats.mde_tradeoff(inputs.baseline_rate.value, *settings)
+            options = stats.mde_tradeoff(
+                inputs.baseline_rate.value, *settings, groups=_groups(spec)
+            )
     except ValueError as error:
         return ToolOutcome(spec, error_result(f"Cannot compute the table: {error}"))
     target = "target_value" if numeric else "target_rate"
@@ -86,23 +91,28 @@ def feasibility(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
     if numeric and (inputs.baseline_mean is None or inputs.baseline_sd is None):
         return ToolOutcome(spec, error_result(NEEDS_MEAN))
     known = numeric or inputs.baseline_rate is not None
-    settings = (
-        daily,
-        inputs.traffic_fraction.value,
-        primary.desired_direction,
-        inputs.alpha.value,
-        inputs.power.value,
-        inputs.treatment_share.value,
-    )
+    groups = _groups(spec)
     try:
+        settings = (
+            daily,
+            inputs.traffic_fraction.value,
+            primary.desired_direction,
+            design.primary_alpha(spec),  # α / k with several treatments (D-68)
+            inputs.power.value,
+            inputs.treatment_share.value,
+        )
         if numeric:
             skewness = inputs.baseline_skewness.value if inputs.baseline_skewness else None
             result = stats_means.mean_feasibility(
-                inputs.baseline_mean.value, inputs.baseline_sd.value, skewness, *settings
+                inputs.baseline_mean.value,
+                inputs.baseline_sd.value,
+                skewness,
+                *settings,
+                groups=groups,
             )
         else:
             baselines = [inputs.baseline_rate.value] if known else list(config.BASELINE_GRID)
-            result = stats.feasibility(baselines, *settings)
+            result = stats.feasibility(baselines, *settings, groups=groups)
     except ValueError as error:
         return ToolOutcome(spec, error_result(f"Cannot compute the table: {error}"))
     baseline_key = "baseline_mean" if numeric else "baseline_rate"
@@ -119,7 +129,7 @@ def feasibility(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
                     "name": tables.period_name(h.days, "en"),
                     "n_control": h.n_control,
                     "n_treatment": h.n_treatment,
-                    "n_total": h.n_control + h.n_treatment,
+                    "n_total": h.n_control + (groups - 1) * h.n_treatment,
                 }
                 for h in result.horizons
             ],
@@ -142,3 +152,8 @@ def feasibility(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
         },
         shown=tables.feasibility_table(spec, result),
     )
+
+
+def _groups(spec: ExperimentSpec) -> int:
+    """The control and every treatment: 2, or more in an A/B/n design (D-68)."""
+    return max(2, len(spec.treatment_keys()) + 1)

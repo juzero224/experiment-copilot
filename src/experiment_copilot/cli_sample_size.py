@@ -11,7 +11,16 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from experiment_copilot import cli, config, report, stats, stats_means, text
+from experiment_copilot import (
+    cli,
+    config,
+    design,
+    report,
+    stats,
+    stats_means,
+    stats_multiple,
+    text,
+)
 from experiment_copilot.models import DesignInputs, Duration, MdeOption
 
 HELP = cli.HELP
@@ -70,6 +79,18 @@ def sample_size_command(
             )
         ),
     ] = None,
+    treatments: Annotated[
+        int,
+        typer.Option(
+            "--treatments",
+            min=1,
+            max=config.MAX_TREATMENTS,
+            help=HELP(
+                "Treatments beside the control (A/B/n): each is compared with the control at "
+                "alpha / treatments, and every group gets the same share [default: 1]."
+            ),
+        ),
+    ] = 1,
     daily_users: Annotated[
         int | None,
         typer.Option(
@@ -116,6 +137,10 @@ def sample_size_command(
     _require_between("--mde-abs", mde_abs, 0, math.inf)
     _require_between("--alpha", alpha, *config.ALPHA_RANGE, include_high=True)
     _require_between("--treatment-share", treatment_share, 0, 1)
+    if treatments > 1 and treatment_share is not None:  # D-68: every group the same share
+        raise typer.BadParameter(
+            t("With --treatments above 1 every group gets the same share; drop --treatment-share.")
+        )
     _require_between("--traffic-fraction", traffic_fraction, 0, 1, include_high=True)
 
     mde_option = "--mde-rel" if mde_rel is not None else "--mde-abs"
@@ -132,16 +157,23 @@ def sample_size_command(
         traffic_fraction=(traffic_fraction, "--traffic-fraction"),
     )
     direction: Literal["increase", "decrease"] = "decrease" if decrease else "increase"
-    settings = (inputs.alpha.value, inputs.power.value, inputs.treatment_share.value)
+    # The primary's level for each treatment (§6.2.3, D-68); one treatment keeps alpha.
+    level = (
+        stats_multiple.bonferroni_alpha(inputs.alpha.value, treatments)
+        if treatments > 1
+        else inputs.alpha.value
+    )
+    settings = (level, inputs.power.value, inputs.treatment_share.value)
+    groups = treatments + 1
 
     try:
         if table and numeric:
             options = stats_means.mean_mde_tradeoff(
-                mean, sd, direction, *settings, daily_users, inputs.traffic_fraction.value
+                mean, sd, direction, *settings, daily_users, inputs.traffic_fraction.value, groups
             )
         elif table:
             options = stats.mde_tradeoff(
-                baseline, direction, *settings, daily_users, inputs.traffic_fraction.value
+                baseline, direction, *settings, daily_users, inputs.traffic_fraction.value, groups
             )
         else:
             if numeric:
@@ -152,6 +184,7 @@ def sample_size_command(
                 size = stats.sample_size(
                     baseline, inputs.mde.value, inputs.mde_type.value, direction, *settings
                 )
+            size = stats.all_groups(size, groups)
             days = None
             if daily_users is not None:
                 days = stats.duration(size.n_total, daily_users, inputs.traffic_fraction.value)
@@ -159,14 +192,31 @@ def sample_size_command(
         cli._fail(str(error), lang)
 
     base = stats_means.MEAN_SAMPLE_SIZE_ASSUMPTIONS if numeric else stats.SAMPLE_SIZE_ASSUMPTIONS
-    assumptions = [t(a) for a in (*base, stats.DURATION_ASSUMPTION)]
+    assumptions = [
+        t(design.SEVERAL_GROUPS.get(a, a) if treatments > 1 else a)
+        for a in (*base, stats.DURATION_ASSUMPTION)
+    ]
     kind = "continuous" if numeric else "binary"
+    several = []
+    if treatments > 1:
+        several = [
+            t(
+                "{k} treatments: every group gets the same share, and each treatment is "
+                "compared with the control at {alpha} / {k} = {corrected} (Bonferroni).",
+                k=treatments,
+                alpha=f"{inputs.alpha.value:g}",
+                corrected=f"{level:.4g}",
+            )
+        ]
     if as_json:
         payload = {
             "inputs": inputs.model_dump(mode="json"),
             "direction": direction,
             "assumptions": assumptions,
         }
+        if treatments > 1:  # D-68: only then, so the two-group JSON stays as it was
+            payload["treatments"] = treatments
+            payload["alpha_per_treatment"] = level
         if table:
             payload["options"] = [o.model_dump(mode="json") for o in options]
         else:
@@ -178,7 +228,7 @@ def sample_size_command(
 
     console = Console()
     if table:
-        _print_tradeoff(console, inputs, direction, options, lang, kind)
+        _print_tradeoff(console, inputs, direction, options, lang, kind, treatments)
     else:
         direction_source = t("user (CLI --decrease)") if decrease else t("default")
         console.print(
@@ -200,6 +250,7 @@ def sample_size_command(
                 t("pass --daily-users to estimate the duration"),
                 "user",
                 lang,
+                treatments,
             )
         )
         if _exceeds_max_days(days):
@@ -210,6 +261,8 @@ def sample_size_command(
                     max_days=config.MAX_RECOMMENDED_DAYS,
                 )
             )
+    for line in several:
+        console.print(line)
     console.print(t("Assumptions:"))
     for assumption in assumptions:
         console.print(f"  - {assumption}")
@@ -257,6 +310,7 @@ def _print_tradeoff(
     options: list[MdeOption],
     lang: str,
     kind: str = "binary",
+    treatments: int = 1,
 ) -> None:
     t = text.translator(lang)
     baseline = (
@@ -279,7 +333,8 @@ def _print_tradeoff(
     )
     grid = Table(title=title, title_justify="left")
     target = t("Target rate") if kind == "binary" else t("Target value")
-    for column in (t("Relative MDE"), target, t("Control"), t("Treatment")):
+    treatment = t("Each treatment") if treatments > 1 else t("Treatment")
+    for column in (t("Relative MDE"), target, t("Control"), treatment):
         grid.add_column(column, justify="right")
     grid.add_column(t("Required days"), justify="right")
     grid.add_column(t("Recommended days"), justify="right")

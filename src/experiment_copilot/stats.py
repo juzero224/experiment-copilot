@@ -123,11 +123,13 @@ def mde_tradeoff(
     treatment_share: float,
     daily_eligible_users: int | None = None,
     traffic_fraction: float = 1.0,
+    groups: int = 2,
 ) -> list[MdeOption]:
     """Sample size and duration for each relative MDE in MDE_GRID_RELATIVE (§6.4).
 
     Candidates come from config, never from the LLM. Rows whose target rate falls
-    outside (0, 1) are left out.
+    outside (0, 1) are left out. With more than two groups (A/B/n, §6.2.3) every
+    treatment gets n_treatment, so the total is n_control + (groups − 1)·n_treatment.
     """
     # Checked up front so a bad input raises instead of silently filtering every row.
     require_open_unit("p_control", p_control)
@@ -139,8 +141,11 @@ def mde_tradeoff(
     for relative_mde in config.MDE_GRID_RELATIVE:
         if not 0 < target_rate(p_control, relative_mde, "relative", direction) < 1:
             continue
-        size = sample_size(
-            p_control, relative_mde, "relative", direction, alpha, power, treatment_share
+        size = all_groups(
+            sample_size(
+                p_control, relative_mde, "relative", direction, alpha, power, treatment_share
+            ),
+            groups,
         )
         days = None
         if daily_eligible_users is not None:
@@ -155,6 +160,14 @@ def mde_tradeoff(
             )
         )
     return options
+
+
+def all_groups(size: SampleSize, groups: int) -> SampleSize:
+    """The size with n_total over every group: one control and groups − 1 treatments of
+    n_treatment each (A/B/n, §6.2.3). Two groups leave it as it is."""
+    if groups < 2:
+        raise ValueError(f"groups must be at least 2, got {groups}")
+    return size.model_copy(update={"n_total": size.n_control + (groups - 1) * size.n_treatment})
 
 
 def min_detectable_rate(
@@ -202,19 +215,20 @@ def feasibility(
     alpha: float,
     power: float,
     treatment_share: float,
+    groups: int = 2,
 ) -> Feasibility:
     """Smallest detectable rate for each baseline over horizons chosen by volume (§6.4.1).
 
     Horizons come from HORIZON_GRID_DAYS (D-44): the shortest one that gives each group
     FEASIBILITY_MIN_UNITS_PER_GROUP units and the next two, or the last three when fewer
-    remain or none gets there.
+    remain or none gets there. With more than two groups each gets an equal part (D-68).
     """
     if daily_eligible <= 0:
         raise ValueError(f"daily_eligible must be positive, got {daily_eligible}")
     if not 0 < traffic_fraction <= 1:
         raise ValueError(f"traffic_fraction must be in (0, 1], got {traffic_fraction}")
 
-    horizons = feasibility_horizons(daily_eligible, traffic_fraction, treatment_share)
+    horizons = feasibility_horizons(daily_eligible, traffic_fraction, treatment_share, groups)
     rows = []
     for p_control in p_controls:
         rates = [
@@ -232,14 +246,21 @@ def feasibility(
 
 
 def feasibility_horizons(
-    daily_eligible: float, traffic_fraction: float, treatment_share: float
+    daily_eligible: float, traffic_fraction: float, treatment_share: float, groups: int = 2
 ) -> list[FeasibilityHorizon]:
     """The three horizons a feasibility table shows (D-44): the shortest one in
     HORIZON_GRID_DAYS that gives each group FEASIBILITY_MIN_UNITS_PER_GROUP units and the
-    next two, or the last three when fewer remain or none gets there."""
+    next two, or the last three when fewer remain or none gets there. With more than two
+    groups (A/B/n, D-68) every group gets ⌊units / groups⌋ and the share is not used."""
+    if groups < 2:
+        raise ValueError(f"groups must be at least 2, got {groups}")
     horizons = []
     for days in config.HORIZON_GRID_DAYS:
         n_total = math.floor(round(daily_eligible * traffic_fraction * days, 9))
+        if groups > 2:
+            each = n_total // groups
+            horizons.append(FeasibilityHorizon(days=days, n_control=each, n_treatment=each))
+            continue
         n_treatment = math.floor(round(n_total * treatment_share, 9))
         horizons.append(
             FeasibilityHorizon(days=days, n_control=n_total - n_treatment, n_treatment=n_treatment)
@@ -334,12 +355,12 @@ def compare_proportions(
 
 
 def srm_check(observed: dict[str, int], expected_share: dict[str, float]) -> SRMResult:
-    """Sample ratio mismatch: chi-square goodness of fit, 1 degree of freedom (§6.6).
-
-    Keys are the two variant keys. SRM is detected when p < SRM_P_THRESHOLD.
+    """Sample ratio mismatch: chi-square goodness of fit, groups − 1 degrees of freedom
+    (§6.6). Keys are the variant keys, two or more (D-68). SRM is detected when
+    p < SRM_P_THRESHOLD.
     """
-    if len(observed) != 2 or observed.keys() != expected_share.keys():
-        raise ValueError("observed and expected_share need the same two variant keys")
+    if len(observed) < 2 or observed.keys() != expected_share.keys():
+        raise ValueError("observed and expected_share need the same variant keys, at least two")
     if any(users < 0 for users in observed.values()) or sum(observed.values()) == 0:
         raise ValueError(f"user counts must be non-negative and not all 0, got {observed}")
     for key, share in expected_share.items():

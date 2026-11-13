@@ -272,3 +272,16 @@ class ExperimentSpec(_Model):
     risks: list[str] = []  # risks to the experiment and how each is handled (D-40)
     open_questions: list[str] = []
     assumptions: list[str] = []
+
+    def control_key(self) -> str | None:
+        """The control variant's key; None while the variants are not defined."""
+        return next((v.key for v in self.variants if v.role == "control"), None)
+
+    def treatment_keys(self) -> list[str]:
+        """The treatments' keys in spec order: one, or several in an A/B/n test (D-68)."""
+        return [v.key for v in self.variants if v.role == "treatment"]
+
+    def several_treatments(self) -> bool:
+        """An A/B/n design (D-68): every group gets an equal share and the primary is tested
+        at α / k. One treatment keeps everything as it was."""
+        return len(self.treatment_keys()) > 1

@@ -63,7 +63,8 @@ class UpdateExperimentArgs(ToolArgs):
         None, description="Only the hypothesis fields you pass are changed."
     )
     variants: list[Variant] | None = Field(
-        None, description="Replaces all variants: exactly one control and one treatment."
+        None,
+        description="Replaces all variants: one control and one to four treatments (A/B/n).",
     )
     randomization_unit: str | None = Field(
         None,

@@ -71,3 +71,8 @@ def test_stats_noninferiority_uses_only_models_config_and_stats():
 def test_stats_peeking_uses_only_config():
     """The false positive rate of looking more than once (D-64) needs no models."""
     assert project_modules(PACKAGE / "stats_peeking.py") <= {"config"}
+
+
+def test_stats_multiple_uses_no_project_module():
+    """The A/B/n correction (D-68) is plain arithmetic on α."""
+    assert project_modules(PACKAGE / "stats_multiple.py") == set()

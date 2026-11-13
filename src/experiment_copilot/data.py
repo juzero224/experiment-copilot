@@ -8,8 +8,7 @@ and describes them in the request's language (D-41).
 Two formats (§8.1): one row per unit, or one row per variant with totals (aggregated,
 D-53, checked in data_totals.py). Totals cannot show missing values, duplicates or
 cross-assignment, so those checks are not run on them and question U05 asks instead.
-Metrics are 0/1 (binary), one number per unit (continuous) or a numerator and a
-denominator per unit (ratio, D-56).
+Metrics are 0/1, one number per unit, or a numerator and a denominator per unit (D-56).
 """
 
 from dataclasses import dataclass
@@ -248,15 +247,26 @@ def check_quality(
             n=repeated,
         )
 
+    # An id in more than one group: with several treatments, two of them are enough (D-68).
     in_groups = again.groupby(user_col)[variant_col].nunique()
-    both = sorted(in_groups.index[in_groups == len(keys)]) if keys else []
+    both = sorted(in_groups.index[in_groups > 1]) if keys else []
     if both:
-        failures["Q06"] = t(
-            "{ids} in both groups. They are not removed automatically. Possible causes: the "
-            "assignment logic, user id mapping, or how logs were joined. Fix the source data, "
-            "then analyze again.",
-            ids=_ids(len(both)),
-            n=len(both),
+        failures["Q06"] = (
+            t(
+                "{ids} in more than one group. They are not removed automatically. Possible "
+                "causes: the assignment logic, user id mapping, or how logs were joined. Fix "
+                "the source data, then analyze again.",
+                ids=_ids(len(both)),
+                n=len(both),
+            )
+            if spec.several_treatments()
+            else t(
+                "{ids} in both groups. They are not removed automatically. Possible causes: "
+                "the assignment logic, user id mapping, or how logs were joined. Fix the "
+                "source data, then analyze again.",
+                ids=_ids(len(both)),
+                n=len(both),
+            )
         )
 
     sizes = known[variant_col].value_counts()

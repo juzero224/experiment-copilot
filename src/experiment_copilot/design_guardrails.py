@@ -62,7 +62,7 @@ def needs_table(spec: ExperimentSpec, lang: str) -> list[str]:
         "",
         t("Sample each test needs; the plan uses the largest:"),
         "",
-        f"| {t('Test')} | {t('Control group')} | {t('Treatment group')} |",
+        f"| {t('Test')} | {t('Control group')} | {report.treatment_label(spec, lang)} |",
         "|---|---|---|",
     ]
     for need in plan.needs:

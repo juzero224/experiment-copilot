@@ -179,9 +179,6 @@ KO: dict[str, str] = {
         "데이터 출처가 적혀 있지 않은 지표: {names}. 각 값이 어디에 기록되는지 적어야 결과를 "
         "모을 수 있습니다."
     ),
-    "Define exactly two variants: one control and one treatment.": (
-        "변형을 정확히 두 개 정의하세요: 대조군 하나, 처리군 하나."
-    ),
     "Variant keys must be unique.": "변형 키는 서로 달라야 합니다.",
     "Define exactly one primary metric (found {n}).": (
         "Primary 지표를 정확히 하나 정의하세요 (현재 {n}개)."
@@ -1587,5 +1584,143 @@ KO: dict[str, str] = {
     "whether you accept this worsening.": (
         "Guardrail `{name}`: 허용 한도 안이지만 유의하게 나빠졌습니다. 이 악화를 받아들일지 "
         "결정하세요."
+    ),
+    # A/B/n tests (D-68) -------------------------------------------------------------
+    "Define one control and one to {max} treatments (found {control} control and "
+    "{treatments} treatment variants).": (
+        "대조군 1개와 처리군 1~{max}개를 정하세요 (지금 대조군 {control}개, 처리군 {treatments}개)."
+    ),
+    "With more than one treatment every group gets the same share, so the treatment share "
+    "must stay {default} (it is {value}).": (
+        "처리군이 둘 이상이면 모든 그룹이 같은 비율로 배정되므로 처리군 배정 비율은 {default}"
+        "여야 합니다 (지금 {value})."
+    ),
+    "{k} treatments: each is compared with the control alone, and the primary metric is "
+    "tested at {alpha} / {k} = {corrected} (Bonferroni), so the chance of a false positive "
+    "for any treatment stays at or below {alpha}. The sample size uses the same level. "
+    "Treatments are not compared with each other.": (
+        "처리군 {k}개: 각 처리군을 대조군과만 비교하고, Primary 지표는 {alpha} / {k} = "
+        "{corrected}(Bonferroni)로 검정합니다. 그래서 어느 처리군에서든 우연히 유의함이 나올 "
+        "확률이 {alpha} 이하입니다. 표본 크기도 같은 수준으로 계산합니다. 처리군끼리는 "
+        "비교하지 않습니다."
+    ),
+    "Fixed sample: analyze once, after every group reaches the planned size.": (
+        "고정 표본: 모든 그룹이 계획 크기에 도달한 뒤 한 번만 분석한다."
+    ),
+    "Analyze once, after every group reaches the planned sample ({groups}).{wait} Do not "
+    "draw conclusions from interim results.": (
+        "모든 그룹이 계획 표본({groups})에 도달한 뒤 한 번만 분석하세요.{wait} "
+        "중간 결과로 결론을 내리지 마세요."
+    ),
+    "Analyze once, after every group reaches the planned sample ({groups}) and {days} days "
+    "have passed.{wait} Do not draw conclusions from interim results.": (
+        "모든 그룹이 계획 표본({groups})에 도달하고 {days}일이 지난 뒤 한 번만 분석하세요."
+        "{wait} 중간 결과로 결론을 내리지 마세요."
+    ),
+    "Each of the {k} treatments is compared with the control at {alpha} / {k} = "
+    "{corrected} (Bonferroni), so the chance of a false positive for any treatment stays "
+    "at or below {alpha}. Treatments are not compared with each other.": (
+        "처리군 {k}개를 각각 대조군과 {alpha} / {k} = {corrected}(Bonferroni)로 비교한다. "
+        "그래서 효과가 없을 때 어느 처리군에서든 유의함이 나올 확률이 {alpha} 이하다. "
+        "처리군끼리는 비교하지 않는다."
+    ),
+    "{control} control {units} and {treatment} in each of the {k} treatments ({total} in total)": (
+        "대조군 {control_amount}, 처리군 {k}개에 각각 {treatment_amount} (합계 {total_amount})"
+    ),
+    "Each treatment group ({k} treatments)": "처리군마다 (처리군 {k}개)",
+    "No id appears in more than one group.": "둘 이상의 그룹에 나오는 id가 없다.",
+    "Every group reached the planned sample size.": "모든 그룹이 계획 표본에 도달했다.",
+    "Before totaling, did you check in the source data that no value was missing, and "
+    "that no {unit} appeared twice in a group or in more than one group?": (
+        "집계하기 전 원본에서 빈 값이 없고, {unit} 중 같은 그룹에 두 번 나오거나 둘 이상의 "
+        "그룹에 나온 것이 없음을 확인했나요?"
+    ),
+    "Did you avoid stopping the experiment or drawing conclusions because of results you "
+    "saw before every group reached the planned sample size? (A stop for a reason "
+    'unrelated to the results counts as "yes".)': (
+        "모든 그룹이 계획 표본에 도달하기 전에 결과를 보고 실험을 멈추거나 결론을 내리지 "
+        '않았나요? (결과와 상관없는 사정으로 멈췄다면 "예")'
+    ),
+    "Each treatment": "처리군마다",
+    "Control / each treatment": "대조군 / 처리군마다 수",
+    "{k} treatments: every group gets the same share, and each treatment is compared with "
+    "the control at {alpha} / {k} = {corrected} (Bonferroni).": (
+        "처리군 {k}개: 모든 그룹이 같은 비율로 배정되고, 각 처리군을 대조군과 {alpha} / {k} = "
+        "{corrected}(Bonferroni)로 비교합니다."
+    ),
+    "Treatments beside the control (A/B/n): each is compared with the control at alpha / "
+    "treatments, and every group gets the same share [default: 1].": (
+        "대조군 밖의 처리군 수 (A/B/n): 각 처리군을 대조군과 alpha / 처리군 수로 비교하고, "
+        "모든 그룹이 같은 비율로 배정됩니다 [기본값: 1]"
+    ),
+    "With --treatments above 1 every group gets the same share; drop --treatment-share.": (
+        "--treatments가 1보다 크면 모든 그룹이 같은 비율로 배정됩니다. --treatment-share를 빼세요."
+    ),
+    "Keep the experiment running until every group reaches the planned sample size. Do not "
+    "draw conclusions from interim results (peeking).": (
+        "모든 그룹이 계획 표본에 도달할 때까지 실험을 계속하세요. 중간 결과로 결론을 내리지 "
+        "마세요(peeking)."
+    ),
+    "Several treatments are candidates for launch review ({names}). They were not compared "
+    "with each other, so this result cannot say which is better; choosing one is your "
+    "decision.": (
+        "출시 검토 후보인 처리군이 여럿입니다({names}). 처리군끼리는 비교하지 않았으므로 이 "
+        "결과로 어느 쪽이 더 나은지 말할 수 없습니다. 하나를 고르는 것은 사용자의 결정입니다."
+    ),
+    "{ids} in more than one group. They are not removed automatically. Possible causes: "
+    "the assignment logic, user id mapping, or how logs were joined. Fix the source data, "
+    "then analyze again.": (
+        "둘 이상의 그룹에 나온 id가 {n}개 있습니다. 자동으로 제외하지 않습니다. 가능한 원인: "
+        "배정 로직, id 매핑, 로그 결합 방식. 원본 데이터를 고친 뒤 다시 분석하세요."
+    ),
+    "With several treatments these rates are for one treatment's comparison with the "
+    "control, at its corrected significance level.": (
+        "처리군이 여럿이면 이 확률은 처리군 하나와 대조군의 비교를 보정된 유의수준으로 본 것입니다."
+    ),
+    "  Example ids in more than one group (shown here only, not saved): {ids}": (
+        "  둘 이상의 그룹에 있는 id 예시 (여기에만 보이고 저장하지 않음): {ids}"
+    ),
+    "Decision guidance for each treatment, each compared with the control:": (
+        "처리군마다의 의사결정 가이드 (각각 대조군과 비교):"
+    ),
+    "- Fixed sample: only the analysis after every group reaches the planned sample and "
+    "the planned duration has passed supports a decision. Earlier results are for reference "
+    "only.": (
+        "- 고정 표본: 모든 그룹이 계획 표본에 도달하고 계획 기간이 지난 뒤의 분석만 의사결정 "
+        "근거가 됩니다. 그 전 결과는 참고용입니다."
+    ),
+    "Each treatment is compared with the control at {alpha} / {k} = {corrected} "
+    "(Bonferroni), with {level} confidence intervals, so the chance of a false positive for "
+    "any treatment stays at or below {alpha}. Treatments are not compared with each other.": (
+        "각 처리군을 대조군과 {alpha} / {k} = {corrected}(Bonferroni)로 비교하고 {level} "
+        "신뢰구간을 씁니다. 그래서 효과가 없을 때 어느 처리군에서든 유의함이 나올 확률이 "
+        "{alpha} 이하입니다. 처리군끼리는 비교하지 않습니다."
+    ),
+    "{n} guardrail comparisons (each guardrail for each of the {k} treatments) were each "
+    "tested at {alpha} without correction, so the chance of at least one false alarm can "
+    "reach {total}.": (
+        "Guardrail 비교 {n}개(Guardrail마다 처리군 {k}개 각각)를 보정 없이 유의수준 {alpha}로 "
+        "검정했으므로, 하나 이상에서 거짓 경보가 날 확률이 최대 {total}까지 커질 수 있습니다."
+    ),
+    "- Several treatments: each is compared with the control alone. The primary metric is "
+    "tested at {alpha} / {k} = {corrected} (Bonferroni) with {level} confidence intervals; "
+    "guardrail and secondary metrics are not corrected. Treatments are not compared with "
+    "each other.": (
+        "- 처리군 여럿: 각 처리군을 대조군과만 비교합니다. Primary 지표는 {alpha} / {k} = "
+        "{corrected}(Bonferroni)로 검정하고 {level} 신뢰구간을 씁니다. Guardrail과 Secondary "
+        "지표는 보정하지 않습니다. 처리군끼리는 비교하지 않습니다."
+    ),
+    "Each treatment is compared with the control and decided on its own. Treatments are not "
+    "compared with each other, and this guidance does not rank them.": (
+        "각 처리군을 대조군과 비교해 따로 판단합니다. 처리군끼리는 비교하지 않았고, 이 "
+        "가이드는 처리군의 순위를 매기지 않습니다."
+    ),
+    "Every data check that totals allow passed and you answered yes to every question. "
+    "Missing values, duplicates and ids in more than one group cannot be checked from "
+    "totals; your answer to U05 is a statement. The items this analysis could not check are "
+    "still open.": (
+        "합계로 할 수 있는 데이터 검사는 모두 통과했고 모든 질문에 예라고 답했습니다. 빈 값, "
+        "중복, 둘 이상의 그룹에 나온 id는 합계로 확인할 수 없고, U05의 답은 사용자 "
+        "진술입니다. 이 분석이 확인하지 못한 항목은 여전히 남아 있습니다."
     ),
 }

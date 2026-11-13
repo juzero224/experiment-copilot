@@ -6,16 +6,20 @@ describe a decision. Number formats come from report.py (§10.3). The report is 
 in the request's language (D-41).
 """
 
-from experiment_copilot import config, decision, interim, report_results, text
-from experiment_copilot.analysis_models import AnalysisResult, MetricResult
+from experiment_copilot import (
+    config,
+    decision,
+    interim,
+    report_results,
+    report_treatments,
+    text,
+)
+from experiment_copilot.analysis_models import AnalysisResult
 from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import (
     bullets,
     cell,
     count,
-    metric_change,
-    metric_value,
-    p_phrase,
     planned_groups,
     timestamp,
     units,
@@ -37,6 +41,12 @@ VALID_FROM_TOTALS = (
     "Missing values, duplicates and ids in both groups cannot be checked from totals; your "
     "answer to U05 is a statement. The items this analysis could not check are still open."
 )
+VALID_FROM_TOTALS_SEVERAL = (  # D-68
+    "Every data check that totals allow passed and you answered yes to every question. "
+    "Missing values, duplicates and ids in more than one group cannot be checked from "
+    "totals; your answer to U05 is a statement. The items this analysis could not check are "
+    "still open."
+)
 RESULTS_HEADING = {
     "valid": "Results",
     "incomplete": "Interim observations (for reference only, not a basis for decisions)",
@@ -56,11 +66,31 @@ def render_report(
     """report.md for an analysis (§10.2). Wording follows the expression rules (§10.4)."""
     lang = text.language(spec.request)
     t = text.translator(lang)
-    decision, validity = result.decision, result.validity
-    label = decision_label(decision.code, lang)
+    validity = result.validity
+    several = result.decisions is not None  # each treatment decided on its own (D-68)
     status = t(validity.status)
-    primary = next((m for m in result.metrics if m.role == "primary"), None)
-    warning = t("Warning:")
+    if several:
+        label = report_treatments.header_cell(result, lang)
+        summary = report_treatments.summary(result, lang, status, _validity_text(validity, t, True))
+    else:
+        guidance = result.decision
+        label = decision_label(guidance.code, lang)
+        primary = next((m for m in result.metrics if m.role == "primary"), None)
+        warning = t("Warning:")
+        summary = [
+            f"- **{t('Decision guidance')}:** {label}",
+            f"- **{t('Experiment validity')}:** {status}. {_validity_text(validity, t)}",
+            f"- **{t('Primary metric')}:** {report_results.primary_line(primary, lang)}",
+            *(
+                [
+                    f"- **{t('Direction so far (not a conclusion)')}:** "
+                    f"{interim.summary(result, lang)}"
+                ]
+                if guidance.provisional is not None
+                else []
+            ),
+            *[f"- **{reason}**" for reason in guidance.reasons if reason.startswith(warning)],
+        ]
     lines = [
         t("# Analysis report: {title}", title=spec.title),
         "",
@@ -79,15 +109,7 @@ def render_report(
         "",
         f"## {t('Summary')}",
         "",
-        f"- **{t('Decision guidance')}:** {label}",
-        f"- **{t('Experiment validity')}:** {status}. {_validity_text(validity, t)}",
-        f"- **{t('Primary metric')}:** {_primary_line(primary, lang)}",
-        *(
-            [f"- **{t('Direction so far (not a conclusion)')}:** {interim.summary(result, lang)}"]
-            if decision.provisional is not None
-            else []
-        ),
-        *[f"- **{reason}**" for reason in decision.reasons if reason.startswith(warning)],
+        *summary,
         "",
         f"## {t('Experiment')}",
         "",
@@ -122,7 +144,7 @@ def render_report(
         "",
         f"## {t('Experiment validity')}",
         "",
-        f"**{status}.** {_validity_text(validity, t)}",
+        f"**{status}.** {_validity_text(validity, t, several)}",
         "",
         f"### {t('Checked from the data')}",
         "",
@@ -156,28 +178,31 @@ def render_report(
     ]
     lines += report_results.results(result, spec, lang)
 
-    lines += [
-        "",
-        f"## {t('Decision guidance')}",
-        "",
-        f"**{label}**",
-        "",
-        *bullets(decision.reasons, lang),
-    ]
-    if decision.provisional is not None:  # D-42: never a decision, never a conclusion
+    if several:
+        lines += ["", *report_treatments.decision_section(result, lang)]
+    else:
         lines += [
             "",
-            f"### {t('Direction so far (not a conclusion)')}",
+            f"## {t('Decision guidance')}",
             "",
-            *bullets(interim.report_items(result, lang), lang),
+            f"**{label}**",
+            "",
+            *bullets(guidance.reasons, lang),
         ]
-    if decision.before_launch:
-        lines += [
-            "",
-            f"### {t('Check before launch')}",
-            "",
-            *bullets(decision.before_launch, lang),
-        ]
+        if guidance.provisional is not None:  # D-42: never a decision, never a conclusion
+            lines += [
+                "",
+                f"### {t('Direction so far (not a conclusion)')}",
+                "",
+                *bullets(interim.report_items(result, lang), lang),
+            ]
+        if guidance.before_launch:
+            lines += [
+                "",
+                f"### {t('Check before launch')}",
+                "",
+                *bullets(guidance.before_launch, lang),
+            ]
 
     alpha = spec.inputs.alpha.value
     lines += [
@@ -190,6 +215,7 @@ def render_report(
             alpha=f"{alpha:g}",
             level=f"{1 - alpha:.0%}",
         ),
+        *([report_treatments.method_line(spec, lang)] if several else []),
         t(
             "- Difference interval: Δ ± z·SE with SE = √(p_c(1−p_c)/n_c + p_t(1−p_t)/n_t). "
             "Relative interval: on the log scale of p_t / p_c."
@@ -219,6 +245,12 @@ def render_report(
             threshold=f"{config.SRM_P_THRESHOLD:g}",
         ),
         t(
+            "- Fixed sample: only the analysis after every group reaches the planned sample "
+            "and the planned duration has passed supports a decision. Earlier results are for "
+            "reference only."
+        )
+        if several
+        else t(
             "- Fixed sample: only the analysis after both groups reach the planned sample and "
             "the planned duration has passed supports a decision. Earlier results are for "
             "reference only."
@@ -250,7 +282,8 @@ def render_report(
         ]
 
     suggestions = result.interpretation.next_actions if result.interpretation else []
-    lines += ["", f"## {t('Next steps')}", "", *bullets(decision.next_actions + suggestions, lang)]
+    actions = report_treatments.next_actions(result) if several else guidance.next_actions
+    lines += ["", f"## {t('Next steps')}", "", *bullets(actions + suggestions, lang)]
 
     answers = [f"{c.code} {t(USER_STATUS[c.status])}" for c in by_kind["user"]]
     lines += [
@@ -294,31 +327,9 @@ def render_report(
     return "\n".join(lines)
 
 
-def _primary_line(primary: MetricResult | None, lang: str) -> str:
-    t = text.translator(lang)
-    if primary is None:
-        return t("not computed (a data quality check failed).")
-    kind = primary.type
-    line = (
-        f"`{cell(primary.metric)}` {metric_value(primary.control.rate, kind)} → "
-        f"{metric_value(primary.treatment.rate, kind)} "
-        f"({metric_change(primary.abs_diff, kind, lang)}"
-    )
-    if primary.p_value is not None:
-        low, high = primary.abs_ci
-        interval = t(
-            "{level} CI {low} to {high}",
-            level=f"{1 - primary.alpha:.0%}",
-            low=metric_change(low, kind, lang),
-            high=metric_change(high, kind, lang),
-        )
-        line += f", {interval}, {p_phrase(primary.p_value)}"
-    return f"{line}): {report_results.outcome_text(primary, t)}."
-
-
-def _validity_text(validity, t) -> str:
+def _validity_text(validity, t, several: bool = False) -> str:
     """What the validity status means; a valid result from totals says what went unchecked."""
     unrun = any(c.kind == "data" and c.status == "skipped" for c in validity.checks)
     if validity.status == "valid" and unrun:
-        return t(VALID_FROM_TOTALS)
+        return t(VALID_FROM_TOTALS_SEVERAL if several else VALID_FROM_TOTALS)
     return t(VALIDITY_TEXT[validity.status])

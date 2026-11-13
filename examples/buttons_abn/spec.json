@@ -1,0 +1,157 @@
+{
+  "schema_version": "0.1",
+  "id": "20261114-signup-buttons",
+  "title": "Two new signup buttons",
+  "status": "designed",
+  "created_at": "2026-11-07T00:00:00Z",
+  "updated_at": "2026-11-07T00:00:00Z",
+  "confirmed_at": "2026-11-07T00:00:00Z",
+  "request": "Does either of two new signup button designs raise the signup rate?",
+  "context": {
+    "situation": "About 10% of visitors to the signup page complete signup",
+    "decision": "Whether to replace the signup button, and with which new design"
+  },
+  "hypothesis": {
+    "change": "Replace the signup button with one of two new designs",
+    "population": "Visitors who reach the signup page",
+    "exposure_trigger": "First view of the signup page during the experiment",
+    "expected_effect": "More visitors complete signup",
+    "null_hypothesis": "The signup completion rate is the same for each new button as for the current one",
+    "alternative_hypothesis": "The signup completion rate of a new button differs from the current one's"
+  },
+  "variants": [
+    {
+      "key": "A",
+      "role": "control",
+      "description": "Current button"
+    },
+    {
+      "key": "B",
+      "role": "treatment",
+      "description": "New button design"
+    },
+    {
+      "key": "C",
+      "role": "treatment",
+      "description": "Larger current button"
+    }
+  ],
+  "randomization_unit": "user",
+  "metrics": [
+    {
+      "name": "signup",
+      "role": "primary",
+      "type": "binary",
+      "definition": "Share of visitors who complete signup",
+      "desired_direction": "increase",
+      "column": null,
+      "denominator_column": null,
+      "data_source": "The signup_completed event in the product analytics log",
+      "note": null
+    },
+    {
+      "name": "had_error",
+      "role": "guardrail",
+      "type": "binary",
+      "definition": "Share of visitors who hit an error during signup",
+      "desired_direction": "decrease",
+      "column": null,
+      "denominator_column": null,
+      "data_source": "The signup_error event in the product analytics log",
+      "note": null
+    }
+  ],
+  "measurement_window": "Signup within 7 days of the first view of the signup page",
+  "assignment_source": "The experiment assignment table: visitor id, button, first view time",
+  "inputs": {
+    "baseline_rate": {
+      "value": 0.1,
+      "source": "user",
+      "evidence": "about 10% sign up now"
+    },
+    "baseline_mean": null,
+    "baseline_sd": null,
+    "baseline_skewness": null,
+    "mde": {
+      "value": 0.2,
+      "source": "user",
+      "evidence": "a 20% relative lift"
+    },
+    "mde_type": {
+      "value": "relative",
+      "source": "user",
+      "evidence": "a 20% relative lift"
+    },
+    "alpha": {
+      "value": 0.05,
+      "source": "default",
+      "evidence": null
+    },
+    "power": {
+      "value": 0.8,
+      "source": "default",
+      "evidence": null
+    },
+    "treatment_share": {
+      "value": 0.5,
+      "source": "default",
+      "evidence": null
+    },
+    "daily_eligible_users": {
+      "value": 1000,
+      "source": "user",
+      "evidence": "1,000 new visitors a day"
+    },
+    "weekly_eligible_users": null,
+    "monthly_eligible_users": null,
+    "traffic_fraction": {
+      "value": 1.0,
+      "source": "default",
+      "evidence": null
+    },
+    "guardrails": {}
+  },
+  "baseline_data": null,
+  "plan": {
+    "method": "two-sided two-proportion z-test, unpooled variance",
+    "p_control": 0.1,
+    "p_treatment": 0.12000000000000001,
+    "absolute_effect": 0.020000000000000004,
+    "relative_effect": 0.20000000000000004,
+    "n_control": 4648,
+    "n_treatment": 4648,
+    "n_total": 13944,
+    "required_days": 14,
+    "recommended_days": 14,
+    "stopping_rule": "Analyze once, after every group reaches the planned sample (4,648 control users and 4,648 in each of the 2 treatments (13,944 in total)) and 14 days have passed. Wait until the measurement window (Signup within 7 days of the first view of the signup page) has passed for the last user that entered. Do not draw conclusions from interim results.",
+    "assumptions": [
+      "Users are independent and randomly assigned.",
+      "The normal approximation to the binomial holds.",
+      "Fixed sample: analyze once, after every group reaches the planned size.",
+      "Each of the 2 treatments is compared with the control at 0.05 / 2 = 0.025 (Bonferroni), so the chance of a false positive for any treatment stays at or below 0.05. Treatments are not compared with each other.",
+      "Daily eligible users means new unique users per day; returning users make the real duration longer."
+    ],
+    "computed_with": "experiment-copilot 0.1.0",
+    "needs": []
+  },
+  "validation": [
+    {
+      "code": "D032",
+      "severity": "info",
+      "message": "2 treatments: each is compared with the control alone, and the primary metric is tested at 0.05 / 2 = 0.025 (Bonferroni), so the chance of a false positive for any treatment stays at or below 0.05. The sample size uses the same level. Treatments are not compared with each other.",
+      "field": "variants"
+    },
+    {
+      "code": "D028",
+      "severity": "info",
+      "message": "No acceptable worsening for: `had_error`. A result that is not significant will not mean these are safe, and they do not count toward launch. Set the largest worsening you could accept to have it checked.",
+      "field": "inputs.guardrails"
+    }
+  ],
+  "risks": [
+    "Returning visitors could see both buttons; assignment is stored per visitor",
+    "A release during the test could change the page; no other signup changes ship"
+  ],
+  "open_questions": [],
+  "assumptions": []
+}
