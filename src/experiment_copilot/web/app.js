@@ -79,6 +79,7 @@ function showDocument(view) {
   if (!data) return;
   const html = data[HTML_OF[view]];
   if (html) doc.innerHTML = html; // built and escaped by markdown_html on the server
+  if (html && view === "report") window.expcopilotReport?.(doc); // report.js (D-66)
   else doc.append(element("p", "empty", t("Nothing recorded yet.")));
   const headings = view === "record" ? [] : [...doc.querySelectorAll("h2")];
   headings.forEach((heading, index) => {

@@ -173,5 +173,6 @@
     "unreadable": 0,
     "looks": [],
     "false_positive": null
-  }
+  },
+  "exploration": null
 }

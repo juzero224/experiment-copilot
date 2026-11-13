@@ -39,6 +39,7 @@ STATIC = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "analysis.js": "text/javascript; charset=utf-8",
+    "report.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
 }
 FOLDER = re.compile(r"[A-Za-z0-9][\w.-]*")
@@ -154,8 +155,6 @@ class LocalServer(ThreadingHTTPServer):
             else design_report.render_design(design.recompute(spec))
         )
         record = conversation_md.read_text(encoding="utf-8") if conversation_md.is_file() else ""
-        report_md = path.with_name("report.md")
-        results = report_md.read_text(encoding="utf-8") if report_md.is_file() else ""
         return {
             "id": name,
             "title": spec.title,
@@ -168,7 +167,7 @@ class LocalServer(ThreadingHTTPServer):
             "query": cli_ui_analysis.query_view(path, spec),  # D-61
             "design_html": markdown_html.render(written),
             "conversation_html": markdown_html.render(record) if record else "",
-            "report_html": markdown_html.render(results) if results else "",
+            "report_html": cli_ui_analysis.saved_report(path, spec),  # with charts (D-65)
         }
 
     def receive(self, name: str, options: dict, body: "cli_ui_analysis.Body") -> dict:

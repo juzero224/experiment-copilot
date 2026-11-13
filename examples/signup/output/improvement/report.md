@@ -125,7 +125,7 @@ None.
 
 - Tool version: 0.1.0
 - Input: `examples/signup/data/improvement.csv` (8,000 rows, utf-8-sig)
-- Input SHA-256: `ec14904d6db55c1e323f809802790326a991f3fb1e842f50a9c37197a78b35a4`
+- Input SHA-256: `cee78c2092f347346960c837bde41c9630e226a6446a0ade2ddbeb4b6627e5a0`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/improvement.csv --spec examples/signup/spec.json --no-llm`
 - Your answers: U01 yes, U02 yes, U03 yes, U04 yes (recorded 2026-11-07 00:00 UTC)

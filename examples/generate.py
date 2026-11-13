@@ -10,12 +10,19 @@ scenario as an aggregated CSV (D-53): it must give the same statistics and decis
 """
 
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 
-from experiment_copilot import analysis, analysis_report, checks, design_report, storage
+from experiment_copilot import (
+    analysis,
+    analysis_report,
+    checks,
+    design_report,
+    report_html,
+    storage,
+)
 from experiment_copilot.analysis_models import AnalysisHistory
 from experiment_copilot.data import check_quality, group_counts, load_csv
 from experiment_copilot.design import recompute
@@ -25,6 +32,10 @@ HERE = Path(__file__).resolve().parent
 SHOWN_ROOT = Path("examples/signup")  # paths as they appear in the outputs
 CONFIRMED_AT = datetime(2026, 11, 7, 0, 0, tzinfo=UTC)
 SEED = 20261107
+# The improvement scenario also says when each visitor was assigned (D-66): 14 days from
+# FIRST_DAY, drawn from its own seed so the other scenarios' data stays the same.
+TIMED = "improvement"
+FIRST_DAY, DAYS = date(2026, 10, 24), 14
 YES = {code: "yes" for code, _ in checks.user_questions(None)}
 YES_TOTALS = {code: "yes" for code, _ in checks.user_questions(None, aggregated=True)}
 
@@ -99,17 +110,25 @@ SCENARIOS = {
 }
 
 
-def results_csv(rng, users_a, users_b, signup_a, signup_b, error_a, error_b, cross) -> str:
-    lines = ["user_id,variant,signup,had_error"]
+def results_csv(
+    rng, users_a, users_b, signup_a, signup_b, error_a, error_b, cross, days=None
+) -> str:
+    """The rows; with `days` (a generator), an assigned_at date for each visitor too."""
+    lines = ["user_id,variant,signup,had_error" + (",assigned_at" if days else "")]
     for key, users, signup, error in (
         ("A", users_a, signup_a, error_a),
         ("B", users_b, signup_b, error_b),
     ):
         signed_up = rng.random(users) < signup
         errored = rng.random(users) < error
+        when = (
+            [f",{FIRST_DAY + timedelta(days=int(d))}" for d in days.integers(0, DAYS, users)]
+            if days
+            else [""] * users
+        )
         lines += [
-            f"{key}{i:05d},{key},{int(s)},{int(e)}"
-            for i, (s, e) in enumerate(zip(signed_up, errored, strict=True))
+            f"{key}{i:05d},{key},{int(s)},{int(e)}{w}"
+            for i, (s, e, w) in enumerate(zip(signed_up, errored, when, strict=True))
         ]
     lines += [f"A{i:05d},B,0,0" for i in range(cross)]  # the same users again, in group B
     return "\n".join(lines) + "\n"
@@ -124,7 +143,8 @@ def main(root: Path = HERE / "signup") -> None:
     results = {}
     for name, (*shape, cross, expected) in SCENARIOS.items():
         csv_path = root / "data" / f"{name}.csv"
-        storage.save_text(csv_path, results_csv(rng, *shape, cross))
+        days = np.random.default_rng(SEED + 1) if name == TIMED else None
+        storage.save_text(csv_path, results_csv(rng, *shape, cross, days))
         results[name] = analyze(root, spec, name, YES, expected)
 
     # The improvement scenario again, as one row per variant with totals (D-53).
@@ -158,10 +178,9 @@ def analyze(root: Path, spec: ExperimentSpec, name: str, answers: dict, expected
     command = f"expcopilot analyze {shown_csv.as_posix()} --spec {spec_shown} --no-llm"
     out = root / "output" / name
     storage.save_text(out / "analysis.json", result.model_dump_json(indent=2) + "\n")
-    storage.save_text(
-        out / "report.md",
-        analysis_report.render_report(result, spec, spec_path=spec_shown, command=command),
-    )
+    report_md = analysis_report.render_report(result, spec, spec_path=spec_shown, command=command)
+    storage.save_text(out / "report.md", report_md)
+    storage.save_text(out / "report.html", report_html.document(result, spec, report_md))
     print(f"{name}: {result.decision.code}")
     return result
 

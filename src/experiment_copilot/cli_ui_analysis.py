@@ -28,9 +28,11 @@ from experiment_copilot import (
     history,
     markdown_html,
     report,
+    report_html,
     storage,
     text,
 )
+from experiment_copilot.analysis_models import AnalysisResult
 from experiment_copilot.cli_ui_design import ApiError
 from experiment_copilot.models import ExperimentSpec
 
@@ -271,7 +273,7 @@ def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) ->
     return {
         "summary": cli_analyze.summary_lines(result, folder, lang, kept),
         "notes": notes,
-        "report_html": markdown_html.render(report_md),
+        "report_html": report_html.fragment(result, spec, report_md),  # with charts (D-65)
     }
 
 
@@ -333,3 +335,19 @@ def _save_failed(folder: Path, error: OSError, lang: str) -> ApiError:
         HTTPStatus.INTERNAL_SERVER_ERROR,
         text.tr(lang, "Cannot save to {folder}: {error}", folder=folder, error=cli._reason(error)),
     )
+
+
+def saved_report(spec_path: Path, spec: ExperimentSpec) -> str:
+    """The saved report as the experiment view shows it: with charts from analysis.json,
+    or the text alone when that cannot be read (D-65). "" before any analysis."""
+    report_md = spec_path.with_name("report.md")
+    if not report_md.is_file():
+        return ""
+    written = report_md.read_text(encoding="utf-8")
+    try:
+        result = AnalysisResult.model_validate_json(
+            spec_path.with_name("analysis.json").read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeDecodeError, ValueError):
+        return markdown_html.render(written)
+    return report_html.fragment(result, spec, written)

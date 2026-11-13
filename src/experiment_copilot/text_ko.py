@@ -932,8 +932,10 @@ KO: dict[str, str] = {
     ),
     "Decision guidance: {label}": "의사결정 가이드: {label}",
     "Experiment validity: {status}": "실험 타당성: {status}",
-    "Saved {analysis} and {report} (numbers in the report).": (
-        "{analysis}, {report}에 저장했습니다 (수치는 리포트에 있습니다)."
+    "Saved {analysis} and {report} (numbers in the report), and {page} (the report with "
+    "charts, opens in a browser).": (
+        "{analysis}, {report}에 저장했습니다 (수치는 리포트에 있습니다). 차트를 더한 리포트는 "
+        "{page}에 있습니다(브라우저로 열기)."
     ),
     # --- AI interpretation (agent/interpret.py) ------------------------------------------
     "The AI interpretation was left out: {reason}": "AI 해석을 넣지 않았습니다: {reason}",
@@ -1511,4 +1513,64 @@ KO: dict[str, str] = {
         "결과를 본 횟수({looks}번)를 모두 세면, 처음 유의할 때 멈춘다면 변경에 효과가 없어도 거짓 "
         "양성이 나올 확률은 {alpha} 대신 {rate}입니다."
     ),
+    # Charts in report.html (D-65) ----------------------------------------------------
+    "Group values": "그룹별 값",
+    "Difference and {level} confidence interval": "차이와 {level} 신뢰구간",
+    "Relative change and {level} confidence interval": "상대 변화와 {level} 신뢰구간",
+    "Difference": "차이",
+    "Relative": "상대 변화",
+    "For reference, not a basis for decisions": "참고용, 의사결정 근거 아님",
+    # Looking at the data in report.html (D-66) ---------------------------------------
+    "{column} has empty values ({n}).": "{column}에 빈 값이 있습니다({n}개).",
+    "{column} has values that are not dates: {values}. Write YYYY-MM-DD, optionally "
+    "followed by a time.": (
+        "{column}에 날짜가 아닌 값이 있습니다: {values}. YYYY-MM-DD로 쓰고, 필요하면 뒤에 시각을 "
+        "붙이세요."
+    ),
+    "The time trend is left out. {reason} Nothing is filled in.": (
+        "시간 추이를 그리지 않았습니다. {reason} 값을 추측해서 채우지 않습니다."
+    ),
+    "The time trend is left out. {column} spans {days} days, more than {limit}. Check the dates.": (
+        "시간 추이를 그리지 않았습니다. {column}의 기간이 {days}일로 {limit}일보다 깁니다. 날짜를 "
+        "확인하세요."
+    ),
+    "Looking at the data (for reference, not used for decisions)": (
+        "데이터 살펴보기 (참고용, 판단에 쓰지 않음)"
+    ),
+    "Nothing in this section is used for the decision. The code computed every number from "
+    "the data, and none of it is sent to the AI.": (
+        "이 섹션의 내용은 판단에 쓰지 않습니다. 숫자는 모두 코드가 데이터에서 계산했고, AI에게는 "
+        "보내지 않습니다."
+    ),
+    "Each day shows the units assigned by that day, measured at this analysis: not what "
+    "could be seen on that day.": (
+        "날짜마다 그날까지 배정된 단위를 이번 분석 시점에 잰 값입니다. 그날 실제로 볼 수 있었던 "
+        "값이 아닙니다."
+    ),
+    "The daily intervals are not a basis for decisions. Looking at results every day makes "
+    "false positives more likely.": (
+        "날짜별 구간은 판단 근거가 아닙니다. 결과를 매일 보면 거짓 양성이 나오기 쉬워집니다."
+    ),
+    "Numerator": "분자",
+    "Denominator": "분모",
+    "Distribution by group": "그룹별 분포",
+    "Over time": "시간에 따른 추이",
+    "Median": "중앙값",
+    "Share of each group in each range": "구간마다 그룹 단위 수 대비 비율",
+    "Group": "그룹",
+    "Units": "단위 수",
+    "Share of zeros": "0인 비율",
+    "Maximum": "최댓값",
+    "{edge} or more": "{edge} 이상",
+    "Treatment share so far": "누적 처리군 비율",
+    "New units per day": "날짜별 새 단위 수",
+    "Planned {share}": "계획 {share}",
+    "Date": "날짜",
+    "Group values so far": "그룹별 누적 값",
+    "Difference so far and {level} confidence interval": "누적 차이와 {level} 신뢰구간",
+    "Relative change so far and {level} confidence interval": "누적 상대 변화와 {level} 신뢰구간",
+    "no interval": "구간 없음",
+    "Table by day": "날짜별 표",
+    "All metrics": "모든 지표",
+    "Show the charts of": "차트 보기",
 }

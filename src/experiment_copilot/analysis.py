@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from experiment_copilot import (
     __version__,
+    exploration,
     stats,
     stats_means,
     stats_noninferiority,
@@ -45,6 +46,13 @@ from experiment_copilot.models import ExperimentSpec
 if TYPE_CHECKING:  # data loads pandas, which every CLI command would otherwise pay for
     from experiment_copilot import data
 
+# Each metric type's comparison; the time trend uses the same ones (D-66).
+COMPARE = {
+    "binary": stats.compare_proportions,
+    "continuous": stats_means.compare_means,
+    "ratio": stats_means.compare_ratios,
+}
+
 
 def analyze(
     spec: ExperimentSpec,
@@ -59,6 +67,8 @@ def analyze(
     When a data quality check fails nothing else is computed and no question counts.
     `history` is history.earlier() for this input: U02 says how often the results were
     looked at before the plan, and the result gets the looks' false positive rate (D-64).
+    Rows per unit that pass the checks also get a look at the data for report.html (D-66),
+    computed apart from every judgment.
     """
     from experiment_copilot import data
 
@@ -99,16 +109,11 @@ def analyze(
             data_check("V02", descriptions["V02"], reached, "incomplete"),
             *fetched,
         ]
-        compare = {
-            "binary": stats.compare_proportions,
-            "continuous": stats_means.compare_means,
-            "ratio": stats_means.compare_ratios,
-        }
         for metric in spec.metrics:
-            if metric.type not in compare:
+            if metric.type not in COMPARE:
                 continue
             by_variant = groups[metric.name]
-            result = compare[metric.type](
+            result = COMPARE[metric.type](
                 metric.name,
                 metric.role,
                 metric.desired_direction,
@@ -166,6 +171,7 @@ def analyze(
         decision=decide(spec, validity, metrics),
         assumed_baseline=_assumed_baseline(spec, metrics),
         history=_looks(history, progress, spec.inputs.alpha.value),
+        exploration=exploration.explore(loaded, spec, quality, COMPARE),
     )
 
 

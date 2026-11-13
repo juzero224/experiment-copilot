@@ -3,6 +3,7 @@ validity checks, the decision and the analysis history. Split from models.py whe
 analysis history (D-64) took it past 400 lines (§2.3).
 """
 
+from datetime import date
 from typing import Literal
 
 from pydantic import AwareDatetime
@@ -159,6 +160,62 @@ class AnalysisHistory(_Model):
     false_positive: float | None = None  # None with a single look
 
 
+class Quantiles(_Model):
+    """One group's quantiles of one column (D-66, §6.9.1)."""
+
+    n: int
+    zero_share: float  # share of units whose value is 0
+    minimum: float
+    maximum: float
+    values: dict[str, float]  # "p10", "p25", "p50", "p75", "p90", "p99"
+
+
+class Distribution(_Model):
+    """One column's values by group, on bins shared by the groups (D-66, §6.9.1)."""
+
+    metric: str
+    part: Literal["value", "numerator", "denominator"]
+    column: str
+    edges: list[float]  # e_0 < … < e_k; bin i is [e_i, e_{i+1})
+    counts: dict[str, list[int]]  # variant key -> units per bin
+    above: dict[str, int]  # units at e_k or above (the top bin)
+    quantiles: dict[str, Quantiles]
+
+
+class TrendPoint(_Model):
+    """One metric on one day: the units assigned by that day (D-66, §6.9.2)."""
+
+    control: float | None  # None when the group has no units (or a ratio no denominator)
+    treatment: float | None
+    abs_diff: float | None
+    abs_ci: tuple[float, float] | None  # None when not testable
+    rel_lift: float | None
+    rel_ci: tuple[float, float] | None
+
+
+class MetricTrend(_Model):
+    metric: str
+    points: list[TrendPoint]  # one per day of Trend.days
+
+
+class Trend(_Model):
+    """Arrivals and cumulative results by day of first assignment (D-66, §6.9.2)."""
+
+    days: list[date]  # every day from the first to the last
+    new_units: dict[str, list[int]]  # variant key -> new units per day
+    metrics: list[MetricTrend]
+
+
+class Exploration(_Model):
+    """A look at the data for report.html (D-66, §6.9). Never a decision, never sent to the
+    LLM; only report.html draws it."""
+
+    distributions: list[Distribution] = []
+    time_column: str | None = None  # the time column's name when the CSV had one
+    trend: Trend | None = None  # None without a usable time column
+    trend_problem: str | None = None  # why the time column could not be used
+
+
 class AnalysisResult(_Model):
     """Contents of analysis.json (§3.3)."""
 
@@ -175,3 +232,4 @@ class AnalysisResult(_Model):
     interpretation: Interpretation | None = None
     assumed_baseline: AssumedBaseline | None = None  # only for an assumed rate (D-50)
     history: AnalysisHistory | None = None  # earlier analyses (D-64); None before D-64
+    exploration: Exploration | None = None  # rows per unit that passed the checks (D-66)

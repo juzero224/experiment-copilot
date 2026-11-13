@@ -152,9 +152,9 @@ def needed_columns(
     spec: ExperimentSpec, user_col: str = "user_id", variant_col: str = "variant"
 ) -> set[str]:
     """Every column an analysis of this design may read, in either format (D-60): the id,
-    the variant, `users`, each metric's columns and an aggregated continuous metric's
-    `_mean`, `_sd` and `_skew`."""
-    columns = {user_col, variant_col, USERS_COLUMN}
+    the variant, `users`, the time column (D-66), each metric's columns and an aggregated
+    continuous metric's `_mean`, `_sd` and `_skew`."""
+    columns = {user_col, variant_col, USERS_COLUMN, config.TIME_COLUMN}
     for metric_cols in value_columns(spec).values():
         columns.update(metric_cols)
     for m in spec.metrics:
@@ -319,13 +319,13 @@ def metric_groups(
                 )
             elif m.type == "continuous":
                 by_variant[v.key] = stats_means.mean_stats(
-                    v.key, _numbers(frame.loc[rows, columns[0]])
+                    v.key, numbers(frame.loc[rows, columns[0]])
                 )
             else:
                 by_variant[v.key] = stats_means.ratio_stats(
                     v.key,
-                    _numbers(frame.loc[rows, columns[0]]),
-                    _numbers(frame.loc[rows, columns[1]]),
+                    numbers(frame.loc[rows, columns[0]]),
+                    numbers(frame.loc[rows, columns[1]]),
                 )
         groups[m.name] = by_variant
     return users, groups
@@ -382,7 +382,7 @@ def _true_spellings(column: pd.Series) -> list[str]:
     return [value for value in column.unique() if value.lower() in TRUE_VALUES]
 
 
-def _numbers(column: pd.Series) -> np.ndarray:
+def numbers(column: pd.Series) -> np.ndarray:
     """A checked numeric column as floats (Q02 and Q04 passed)."""
     return pd.to_numeric(column, errors="raise").to_numpy(dtype=float)
 

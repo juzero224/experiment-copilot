@@ -69,6 +69,14 @@ FETCH_CHUNK_ROWS = 10000
 # look, and the integration grid is this share of the smallest step's SD.
 PEEKING_MERGE_FRACTION = 0.001
 PEEKING_GRID_STEP = 0.1
+# Looking at the data in report.html (D-66, §6.9): the optional time column of a results
+# CSV, the target number of histogram bins, the quantile above which values share one bin,
+# the quantiles shown, and the longest span of days drawn.
+TIME_COLUMN = "assigned_at"
+DIST_BINS = 20
+DIST_TAIL_QUANTILE = 0.99
+DIST_QUANTILES = (0.1, 0.25, 0.5, 0.75, 0.9, 0.99)
+TREND_MAX_DAYS = 366
 
 
 def model_name(override: str | None = None) -> str:

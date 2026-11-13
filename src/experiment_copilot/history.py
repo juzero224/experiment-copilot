@@ -20,9 +20,11 @@ FOLDER = "analyses"
 LATEST = "analysis.json"  # the newest analysis, also where analyses from before D-64 are
 
 
-def save(result: AnalysisResult, report_md: str, spec_path: Path) -> Path:
+def save(
+    result: AnalysisResult, report_md: str, spec_path: Path, report_html: str | None = None
+) -> Path:
     """Keep this analysis as analyses/<analyzed_at UTC>/ beside the spec (-2, -3 within the
-    same second); returns that folder. Raises OSError."""
+    same second), with report.html when given (D-65); returns that folder. Raises OSError."""
     base = spec_path.parent / FOLDER
     stamp = f"{result.analyzed_at.astimezone(UTC):%Y%m%dT%H%M%SZ}"
     folder, n = base / stamp, 2
@@ -31,6 +33,8 @@ def save(result: AnalysisResult, report_md: str, spec_path: Path) -> Path:
     folder.mkdir(parents=True)
     storage.save_text(folder / LATEST, result.model_dump_json(indent=2) + "\n")
     storage.save_text(folder / "report.md", report_md)
+    if report_html is not None:
+        storage.save_text(folder / "report.html", report_html)
     return folder
 
 

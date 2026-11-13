@@ -20,6 +20,7 @@ from experiment_copilot import (
     cli,
     history,
     interim,
+    report_html,
     storage,
     text,
 )
@@ -202,12 +203,15 @@ def interpreted(
 def save(
     result: AnalysisResult, spec: ExperimentSpec, spec_path: Path, folder: Path, line: str
 ) -> tuple[str, Path]:
-    """Write analysis.json and report.md into folder, and keep a copy in the spec's
-    analyses/ (D-64). Returns the report and the copy's folder; raises OSError."""
+    """Write analysis.json, report.md and report.html (D-65) into folder, and keep a copy
+    in the spec's analyses/ (D-64). Returns report.md's text and the copy's folder; raises
+    OSError."""
     report_md = analysis_report.render_report(result, spec, spec_path=str(spec_path), command=line)
+    page = report_html.document(result, spec, report_md)
     storage.save_text(folder / "analysis.json", result.model_dump_json(indent=2) + "\n")
     storage.save_text(folder / "report.md", report_md)
-    return report_md, history.save(result, report_md, spec_path)
+    storage.save_text(folder / "report.html", page)
+    return report_md, history.save(result, report_md, spec_path, page)
 
 
 def _ask(console: Console, asked: list[tuple[str, str]], lang: str) -> dict[str, str]:
@@ -282,9 +286,11 @@ def summary_lines(
         )
     lines.append(
         t(
-            "Saved {analysis} and {report} (numbers in the report).",
+            "Saved {analysis} and {report} (numbers in the report), and {page} (the report "
+            "with charts, opens in a browser).",
             analysis=folder / "analysis.json",
             report=folder / "report.md",
+            page=folder / "report.html",
         )
     )
     if kept is not None:

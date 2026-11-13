@@ -187,6 +187,11 @@ u00002,B,1,0
 uv run expcopilot analyze results.csv --spec experiments/<folder>/spec.json
 ```
 
+An optional `assigned_at` column, the day each unit was first assigned (`2026-11-03`, or
+with a time such as `2026-11-03T09:15:00+09:00`), adds the trend over time to
+`report.html` (v0.7). It is never used for the decision. If a value is empty or not a
+date, nothing is guessed: the trend is left out and the report says why.
+
 If you can only export totals, one row per variant works too: `users` is how many
 were assigned to the group, and each metric column how many of them have 1. A file
 with a `users` column and no id column is read as totals; `--format user` or
@@ -212,8 +217,22 @@ B,4000,503,33
   four decision guidances: candidate for launch review, no evidence of improvement,
   launch not recommended, or on hold. A result on hold also says where the data
   points so far ("Direction so far, not a conclusion") and what would settle it.
+- **Charts (v0.6).** `report.html` is saved beside `report.md`: the same report with
+  charts, one file that opens in any browser (nothing downloaded, light and dark). It shows each group's share of the planned sample, and for every metric the
+  group values and the difference with its confidence interval against 0, the primary
+  metric's MDE and a guardrail's acceptable worsening. Charts of results before the plan
+  say they are for reference. The local screen shows the same charts.
+- **Look at the data (v0.7).** With one row per unit, `report.html` adds a section after
+  the results, for reference only: each continuous metric's values (and a ratio metric's
+  numerator and denominator) by group as histograms with quantiles, and with an
+  `assigned_at` column, new units per day, the treatment share, and each metric's
+  values and difference with its interval so far. Each day is the units assigned by then,
+  measured at this analysis; the report says the daily intervals are not a basis for
+  decisions, since looking every day makes false positives more likely. A small script
+  inside the file adds tooltips, sortable tables and buttons to show one metric; without
+  it every number is still there. None of this is sent to the AI.
 - **Every analysis is kept (v0.5).** Each run also saves its `analysis.json` and
-  `report.md` under `analyses/<time>/` next to the spec. When results were looked at
+  `report.md` (and `report.html`) under `analyses/<time>/` next to the spec. When results were looked at
   before the planned sample or duration, the question about stopping early says how
   often, and the report's "Analysis history" lists the earlier analyses. It also gives
   the false positive rate of looking more than once: the chance of a "significant"

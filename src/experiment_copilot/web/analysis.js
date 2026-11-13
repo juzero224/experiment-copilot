@@ -178,6 +178,7 @@ function resultParts() {
 
   const report = element("article", "doc");
   report.innerHTML = result.report_html; // built and escaped by markdown_html on the server
+  window.expcopilotReport?.(report); // report.js: tooltips, sorting, metric buttons (D-66)
   return [card, report];
 }
 
