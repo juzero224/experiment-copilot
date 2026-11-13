@@ -1573,4 +1573,19 @@ KO: dict[str, str] = {
     "Table by day": "날짜별 표",
     "All metrics": "모든 지표",
     "Show the charts of": "차트 보기",
+    # A significant worsening inside the acceptable worsening (D-67) ------------------
+    "Guardrail `{name}` got significantly worse, but within its acceptable worsening "
+    "(non-inferiority shown).": (
+        "Guardrail `{name}`에서 유의한 악화가 나타났지만 허용 한도 안입니다(비열등 확인)."
+    ),
+    "No other guardrail got significantly worse. That is not evidence that the guardrails "
+    "are unaffected; review their worst-case changes.": (
+        "그 밖에 유의하게 나빠진 Guardrail은 없습니다. 그렇다고 Guardrail에 영향이 없다는 "
+        "증거는 아니니 최대 악화 폭을 검토하세요."
+    ),
+    "Guardrail `{name}` got significantly worse within its acceptable worsening; decide "
+    "whether you accept this worsening.": (
+        "Guardrail `{name}`: 허용 한도 안이지만 유의하게 나빠졌습니다. 이 악화를 받아들일지 "
+        "결정하세요."
+    ),
 }

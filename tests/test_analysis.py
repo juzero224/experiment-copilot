@@ -19,6 +19,7 @@ VALIDITY = {
 }
 OUTCOMES = ("improvement", "degradation", "not_significant", "not_testable")
 # D-63 adds a guardrail with an acceptable worsening: shown inside it, or not shown.
+# D-67 adds the same guardrail significantly worse: shown inside it, or not shown.
 GUARDRAILS = (
     "none",
     "no_degradation",
@@ -26,6 +27,16 @@ GUARDRAILS = (
     "not_testable",
     "margin_shown",
     "margin_unshown",
+    "margin_worse",
+    "margin_worse_unshown",
+)
+ACCEPTED = (
+    "Guardrail `guardrail_metric` got significantly worse, but within its acceptable worsening "
+    "(non-inferiority shown)."
+)
+ACCEPT_ITEM = (
+    "Guardrail `guardrail_metric` got significantly worse within its acceptable worsening; "
+    "decide whether you accept this worsening."
 )
 
 
@@ -52,8 +63,9 @@ def metric(role, outcome, worst=None, ci=(-0.002, 0.004)):
 def metrics_for(primary, guardrail):
     results = [metric("primary", primary)]
     if guardrail.startswith("margin"):
-        shown = guardrail == "margin_shown"
-        result = metric("guardrail", "not_significant", worst=0.002)
+        shown = guardrail in ("margin_shown", "margin_worse")
+        outcome = "degradation" if guardrail.startswith("margin_worse") else "not_significant"
+        result = metric("guardrail", outcome, worst=0.002)
         update = {"margin": 0.005, "margin_type": "absolute", "non_inferior": shown}
         results.append(result.model_copy(update=update))
     elif guardrail != "none":
@@ -67,7 +79,8 @@ def expected_code(validity, primary, guardrail):
     """§6.7.3, read top to bottom."""
     if validity != "valid" or primary == "not_testable":
         return "HOLD"
-    if primary == "degradation" or guardrail == "degradation":
+    # Rule 2: a significant worsening not shown inside an acceptable worsening (D-67).
+    if primary == "degradation" or guardrail in ("degradation", "margin_worse_unshown"):
         return "DO_NOT_LAUNCH"
     if primary == "improvement" and guardrail == "margin_unshown":
         return "HOLD"  # rule 3 (D-63)
@@ -87,10 +100,17 @@ def test_every_combination_follows_the_decision_table(spec_data, validity, prima
     assert decision.reasons and decision.next_actions
     if decision.code == "LAUNCH_CANDIDATE":
         assert validity == "valid" and primary == "improvement"
-        assert guardrail not in ("degradation", "margin_unshown")
+        assert guardrail not in ("degradation", "margin_unshown", "margin_worse_unshown")
         assert decision.before_launch
+        assert (ACCEPT_ITEM in decision.before_launch) is (guardrail == "margin_worse")
     else:
         assert decision.before_launch == []
+    # D-67: a worsening without a margin, or not shown inside it, is never a candidate or
+    # "no evidence of improvement"; one shown inside it is always named outside a hold.
+    if guardrail in ("degradation", "margin_worse_unshown") and decision.code != "HOLD":
+        assert decision.code == "DO_NOT_LAUNCH"
+    if decision.code != "HOLD":
+        assert (ACCEPTED in decision.reasons) is (guardrail == "margin_worse")
     # D-42: a direction only for a result on hold with a testable primary; never a new code.
     if decision.code == "HOLD" and primary != "not_testable":
         expected = "unclear" if primary == "not_significant" else primary
@@ -100,8 +120,30 @@ def test_every_combination_follows_the_decision_table(spec_data, validity, prima
         assert decision.provisional is None
 
 
-def test_the_combination_table_has_72_rows():
-    assert len(list(itertools.product(VALIDITY, OUTCOMES, GUARDRAILS))) == 72
+def test_the_combination_table_has_96_rows():
+    assert len(list(itertools.product(VALIDITY, OUTCOMES, GUARDRAILS))) == 96
+
+
+def test_a_worsening_inside_its_margin_is_named_beside_the_other_guardrails(spec_data):
+    spec = designed_spec(spec_data)
+    valid = Validity(status="valid", checks=[VALIDITY["valid"]])
+    other = metric("guardrail", "not_significant", worst=0.002).model_copy(
+        update={"metric": "other_guardrail"}
+    )
+
+    decision = decide(spec, valid, [*metrics_for("improvement", "margin_worse"), other])
+
+    assert decision.code == "LAUNCH_CANDIDATE"
+    assert decision.reasons[2:] == [
+        ACCEPTED,
+        "No other guardrail got significantly worse. That is not evidence that the guardrails "
+        "are unaffected; review their worst-case changes.",
+    ]
+    assert decision.before_launch[:2] == [
+        ACCEPT_ITEM,
+        "Guardrail `other_guardrail`: a worsening up to its worst-case change cannot be ruled "
+        "out; decide whether you can accept it.",
+    ]
 
 
 def test_a_guardrail_not_shown_inside_its_margin_holds_an_improvement(spec_data):

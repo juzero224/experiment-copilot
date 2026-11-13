@@ -79,14 +79,61 @@ def test_s21_a_guardrail_not_shown_inside_its_margin_holds(
     assert ": not shown |" in report
 
 
-def test_s22_a_small_significant_harm_inside_the_margin_is_still_not_launched(tmp_path, spec_data):
-    result, _ = run(tmp_path, with_margin(spec_data, 0.01), SMALL_HARM)
+INSIDE = (
+    "Guardrail `had_error` got significantly worse, but within its acceptable worsening "
+    "(non-inferiority shown)."
+)
+
+
+def test_s22_a_small_significant_harm_inside_the_margin_is_a_launch_candidate(tmp_path, spec_data):
+    result, report = run(tmp_path, with_margin(spec_data, 0.01), SMALL_HARM)
 
     had_error = guardrail(result)
     assert had_error.outcome == "degradation"
     assert had_error.non_inferior is True
+    assert result.decision.code == "LAUNCH_CANDIDATE"  # D-67
+    assert result.decision.reasons[0] == "The primary metric improved significantly."
+    assert result.decision.reasons[2:] == [INSIDE]
+    assert result.decision.before_launch[0] == (
+        "Guardrail `had_error` got significantly worse within its acceptable worsening; decide "
+        "whether you accept this worsening."
+    )
+    assert INSIDE in report
+    assert "| +1.00 pp: non-inferior |" in report
+
+
+def test_s22_the_same_harm_with_the_primary_unchanged_is_no_clear_benefit(tmp_path, spec_data):
+    unchanged = {"A": (20000, 2000, 200), "B": (20000, 2000, 300)}
+
+    result, _ = run(tmp_path, with_margin(spec_data, 0.01), unchanged)
+
+    assert guardrail(result).outcome == "degradation"
+    assert result.decision.code == "NO_CLEAR_BENEFIT"
+    assert result.decision.reasons[-1] == INSIDE
+    assert result.decision.before_launch == []
+
+
+@pytest.mark.parametrize(("margin", "shown"), [(None, None), (0.005, False)])
+def test_s22_the_same_harm_without_a_margin_or_beyond_it_is_not_launched(
+    tmp_path, spec_data, margin, shown
+):
+    data = spec_data if margin is None else with_margin(spec_data, margin)
+
+    result, _ = run(tmp_path, data, SMALL_HARM)
+
+    assert guardrail(result).non_inferior is shown
     assert result.decision.code == "DO_NOT_LAUNCH"
     assert result.decision.reasons == ["Guardrail `had_error` got significantly worse."]
+
+
+def test_s22_in_korean(tmp_path, spec_data, spec_data_ko):
+    result, report = run(
+        tmp_path, with_margin(spec_data, 0.01, spec_language=spec_data_ko), SMALL_HARM
+    )
+
+    assert result.decision.code == "LAUNCH_CANDIDATE"
+    assert "Guardrail `had_error`에서 유의한 악화가 나타났지만 허용 한도 안입니다" in report
+    assert "이 악화를 받아들일지 결정하세요." in report
 
 
 def test_an_untestable_guardrail_with_a_margin_cannot_be_told(tmp_path, spec_data):

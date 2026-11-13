@@ -56,14 +56,27 @@ def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
         hold = _hold(validity, primary, worse, t)
         return hold.model_copy(update={"provisional": _provisional(spec, primary)})
 
-    worse_guardrails = [m.metric for m in guardrails if m.outcome == "degradation"]
+    # D-67: a significant worsening shown inside its acceptable worsening is not rule 2;
+    # every decision below still names it.
+    accepted = [
+        t(
+            "Guardrail `{name}` got significantly worse, but within its acceptable worsening "
+            "(non-inferiority shown).",
+            name=m.metric,
+        )
+        for m in guardrails
+        if _accepted(m)
+    ]
+    worse_guardrails = [
+        m.metric for m in guardrails if m.outcome == "degradation" and not _accepted(m)
+    ]
     if primary.outcome == "degradation" or worse_guardrails:
         reasons = [
             t("Guardrail `{name}` got significantly worse.", name=name) for name in worse_guardrails
         ]
         if primary.outcome == "degradation":
             reasons.insert(0, t("The primary metric got significantly worse."))
-        return _decision("DO_NOT_LAUNCH", reasons, t)
+        return _decision("DO_NOT_LAUNCH", [*reasons, *accepted], t)
 
     # D-63: a guardrail with a margin must be shown to stay inside it.
     unshown = [m.metric for m in guardrails if m.margin is not None and m.non_inferior is not True]
@@ -78,6 +91,7 @@ def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
                 )
                 for name in unshown
             ),
+            *accepted,
         ]
         hold = Decision(
             code="HOLD",
@@ -99,7 +113,9 @@ def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
             if from_totals
             else t("Every data check passed and every question was answered yes."),
         ]
-        shown = [m.metric for m in guardrails if m.margin is not None]
+        shown = [
+            m.metric for m in guardrails if m.margin is not None and m.outcome != "degradation"
+        ]
         if shown:
             reasons.append(
                 t(
@@ -108,9 +124,15 @@ def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
                     names=", ".join(f"`{name}`" for name in shown),
                 )
             )
-        if len(shown) < len(guardrails) or not guardrails:
+        reasons += accepted
+        if any(m.margin is None for m in guardrails) or not guardrails:
             reasons.append(
                 t(
+                    "No other guardrail got significantly worse. That is not evidence that the "
+                    "guardrails are unaffected; review their worst-case changes."
+                )
+                if accepted
+                else t(
                     "No guardrail got significantly worse. That is not evidence that the "
                     "guardrails are unaffected; review their worst-case changes."
                 )
@@ -127,8 +149,15 @@ def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
     else:
         bound = t("This is not evidence that there is no effect.")
     return _decision(
-        "NO_CLEAR_BENEFIT", [t("The primary metric did not change significantly."), bound], t
+        "NO_CLEAR_BENEFIT",
+        [t("The primary metric did not change significantly."), bound, *accepted],
+        t,
     )
+
+
+def _accepted(m: MetricResult) -> bool:
+    """D-67: significantly worse, but shown to stay inside its acceptable worsening."""
+    return m.outcome == "degradation" and m.margin is not None and m.non_inferior is True
 
 
 def _hold(validity: Validity, primary: MetricResult | None, worse: list[str], t) -> Decision:
@@ -229,6 +258,14 @@ def _before_launch(spec: ExperimentSpec, guardrails: list[MetricResult], t) -> l
                 t(
                     "Guardrail `{name}` could not be tested (too few units for how skewed its "
                     "values are); check it by hand.",
+                    name=result.metric,
+                )
+            )
+        elif result.outcome == "degradation":  # inside its margin, or no candidate (D-67)
+            items.append(
+                t(
+                    "Guardrail `{name}` got significantly worse within its acceptable worsening; "
+                    "decide whether you accept this worsening.",
                     name=result.metric,
                 )
             )

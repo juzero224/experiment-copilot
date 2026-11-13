@@ -371,7 +371,8 @@ Everything except the design conversation works offline:
 - **Decision guidance:** on hold if the experiment is not fully valid (a failed check, a
   planned sample not reached, or a question answered no or don't know) or the primary
   metric could not be tested; launch not recommended if the primary or any guardrail got
-  significantly worse; on hold if the primary improved but a guardrail with a limit was
+  significantly worse (unless the guardrail has a limit and its whole interval stays
+  inside it); on hold if the primary improved but a guardrail with a limit was
   not shown to stay inside it; candidate for launch review if the primary improved
   significantly; otherwise no evidence of improvement.
 - **Guardrails** are not corrected for multiple comparisons; each one shows the worst
@@ -382,8 +383,11 @@ Everything except the design conversation works offline:
   one-sided test at α/2; a relative limit is compared with the relative interval. Its
   sample: n_c = (z₁₋α/₂ + z₁₋β)² · v · (1 + 1/k) / m², with v = σ² and m = the limit
   (absolute), or v = (σ/μ)² and m = −ln(1 − limit) or ln(1 + limit) (relative), assuming
-  the change leaves the guardrail as it is. A small but significant worsening inside the
-  limit is still "launch not recommended".
+  the change leaves the guardrail as it is. A significant worsening whose interval stays
+  inside the limit does not by itself make it "launch not recommended": the reasons name
+  it, and a candidate for launch review lists deciding whether you accept it. Without a
+  limit, or when the interval may go past it, a significant worsening is still "launch
+  not recommended".
 - **How it is tested:** reference values, cross-checks against statsmodels, and
   20,000-run simulations of the type I error rate, power and interval coverage.
 
