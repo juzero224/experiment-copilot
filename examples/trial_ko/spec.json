@@ -1,0 +1,201 @@
+{
+  "schema_version": "0.1",
+  "id": "20261113-free-trial-14d",
+  "title": "무료 체험 기간 14일 연장",
+  "status": "designed",
+  "created_at": "2026-11-12T01:00:00Z",
+  "updated_at": "2026-11-13T00:00:00Z",
+  "confirmed_at": "2026-11-13T00:00:00Z",
+  "request": "무료 체험 기간을 7일에서 14일로 늘리면 유료 전환이 늘어날까요?",
+  "context": {
+    "situation": "체험 사용자 중 일부만 유료로 전환하고, 체험이 짧아 핵심 기능을 다 써 보기 전에 끝난다는 문의가 많다",
+    "decision": "무료 체험 기간을 14일로 바꿀지"
+  },
+  "hypothesis": {
+    "change": "무료 체험 기간을 7일에서 14일로 늘린다",
+    "population": "가입 후 무료 체험을 시작한 신규 사용자",
+    "exposure_trigger": "무료 체험 시작",
+    "expected_effect": "체험 중에 핵심 기능을 충분히 써 보고 유료로 전환하는 사용자가 늘어난다",
+    "null_hypothesis": "두 그룹의 체험 시작 후 30일 안 유료 전환율이 같다",
+    "alternative_hypothesis": "두 그룹의 체험 시작 후 30일 안 유료 전환율이 다르다"
+  },
+  "variants": [
+    {
+      "key": "A",
+      "role": "control",
+      "description": "지금처럼 7일 무료 체험"
+    },
+    {
+      "key": "B",
+      "role": "treatment",
+      "description": "14일 무료 체험"
+    }
+  ],
+  "randomization_unit": "user",
+  "metrics": [
+    {
+      "name": "paid",
+      "role": "primary",
+      "type": "binary",
+      "definition": "무료 체험 시작 후 30일 안에 유료 결제를 한 사용자의 비율",
+      "desired_direction": "increase",
+      "column": null,
+      "denominator_column": null,
+      "data_source": "결제 시스템의 첫 결제 기록",
+      "note": null
+    },
+    {
+      "name": "refund_request",
+      "role": "guardrail",
+      "type": "binary",
+      "definition": "체험 시작 후 30일 안에 첫 결제의 환불을 요청한 사용자의 비율",
+      "desired_direction": "decrease",
+      "column": null,
+      "denominator_column": null,
+      "data_source": "고객센터의 환불 요청 기록",
+      "note": null
+    },
+    {
+      "name": "first_month_revenue",
+      "role": "secondary",
+      "type": "continuous",
+      "definition": "체험 시작 후 30일 안에 결제한 금액(원), 결제하지 않았으면 0",
+      "desired_direction": "increase",
+      "column": null,
+      "denominator_column": null,
+      "data_source": "결제 시스템의 결제 금액",
+      "note": null
+    }
+  ],
+  "measurement_window": "무료 체험 시작 후 30일",
+  "assignment_source": "체험 시작 때 기록되는 실험 배정 테이블(사용자 ID, 그룹, 시작 시각)",
+  "inputs": {
+    "baseline_rate": {
+      "value": 0.08,
+      "source": "user",
+      "evidence": "지금 체험 사용자의 8% 정도가 유료로 전환해요"
+    },
+    "baseline_mean": null,
+    "baseline_sd": null,
+    "baseline_skewness": null,
+    "mde": {
+      "value": 0.15,
+      "source": "user",
+      "evidence": "전환율이 상대적으로 15%는 올라야 바꿀 가치가 있어요"
+    },
+    "mde_type": {
+      "value": "relative",
+      "source": "user",
+      "evidence": "전환율이 상대적으로 15%는 올라야 바꿀 가치가 있어요"
+    },
+    "alpha": {
+      "value": 0.05,
+      "source": "default",
+      "evidence": null
+    },
+    "power": {
+      "value": 0.8,
+      "source": "default",
+      "evidence": null
+    },
+    "treatment_share": {
+      "value": 0.5,
+      "source": "default",
+      "evidence": null
+    },
+    "daily_eligible_users": {
+      "value": 1500,
+      "source": "user",
+      "evidence": "하루에 1,500명 정도가 무료 체험을 시작해요"
+    },
+    "weekly_eligible_users": null,
+    "monthly_eligible_users": null,
+    "traffic_fraction": {
+      "value": 1.0,
+      "source": "default",
+      "evidence": null
+    },
+    "guardrails": {
+      "refund_request": {
+        "margin": {
+          "value": 0.01,
+          "source": "user",
+          "evidence": "환불 요청이 1%p 넘게 늘면 받아들일 수 없어요"
+        },
+        "margin_type": {
+          "value": "absolute",
+          "source": "user",
+          "evidence": "환불 요청이 1%p 넘게 늘면 받아들일 수 없어요"
+        },
+        "baseline_rate": {
+          "value": 0.015,
+          "source": "user",
+          "evidence": "환불 요청은 지금 1.5% 정도예요"
+        },
+        "baseline_mean": null,
+        "baseline_sd": null,
+        "baseline_skewness": null
+      }
+    }
+  },
+  "baseline_data": null,
+  "plan": {
+    "method": "양측 두 비율 z-검정, 비합동 분산",
+    "p_control": 0.08,
+    "p_treatment": 0.092,
+    "absolute_effect": 0.011999999999999997,
+    "relative_effect": 0.14999999999999997,
+    "n_control": 8565,
+    "n_treatment": 8565,
+    "n_total": 17130,
+    "required_days": 12,
+    "recommended_days": 14,
+    "stopping_rule": "두 그룹이 계획 표본(대조군 8,565명, 처리군 8,565명)에 도달하고 14일이 지난 뒤 한 번만 분석하세요. 마지막으로 들어온 사용자의 측정 기간(무료 체험 시작 후 30일)이 지날 때까지 기다리세요. 중간 결과로 결론을 내리지 마세요.",
+    "assumptions": [
+      "배정 단위는 서로 독립이고 무작위로 배정된다.",
+      "이항분포의 정규 근사가 성립한다.",
+      "고정 표본: 두 그룹이 계획 크기에 도달한 뒤 한 번만 분석한다.",
+      "Guardrail마다 비열등 검정은 변경이 그 지표를 바꾸지 않는다고 가정하고, 설계의 검정력에 따로 맞춥니다. 모든 Guardrail이 함께 통과할 확률은 이보다 낮습니다.",
+      "하루 신규 대상 수는 하루에 새로 들어오는 중복 없는 대상 수다. 다시 들어오는 대상이 많으면 실제 기간은 더 길어진다."
+    ],
+    "computed_with": "experiment-copilot 0.1.0",
+    "needs": [
+      {
+        "metric": "paid",
+        "role": "primary",
+        "method": "양측 두 비율 z-검정, 비합동 분산",
+        "n_control": 8565,
+        "n_treatment": 8565
+      },
+      {
+        "metric": "refund_request",
+        "role": "guardrail",
+        "method": "비열등: 양측 신뢰구간의 악화 쪽 끝이 허용 한도 안(단측 alpha/2), 실제 차이 0 가정",
+        "n_control": 2320,
+        "n_treatment": 2320
+      }
+    ]
+  },
+  "validation": [
+    {
+      "code": "D034",
+      "severity": "info",
+      "message": "세그먼트 channel: 분석은 값마다 Primary 지표를 탐색용으로만 보여 줍니다. 판단을 바꾸지 않고, 신뢰구간은 값 수로 보정합니다.",
+      "field": "segments"
+    }
+  ],
+  "risks": [
+    "같은 사람이 다른 계정으로 다시 체험할 수 있음: 결제 수단 기준으로 중복 체험을 막는다",
+    "실험 중 요금제나 가격이 바뀔 수 있음: 실험 기간에는 요금제를 바꾸지 않는다"
+  ],
+  "open_questions": [],
+  "assumptions": [
+    "체험 기간 말고는 두 그룹의 가입·결제 화면이 같다"
+  ],
+  "segments": [
+    {
+      "column": "channel",
+      "description": "가입 경로(검색, 광고, 추천)"
+    }
+  ]
+}

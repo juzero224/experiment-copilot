@@ -35,7 +35,7 @@ uv sync
 uv run expcopilot analyze examples/signup/data/improvement.csv --spec examples/signup/spec.json --no-llm --out my-first-report
 ```
 
-질문 네 개에 `y`로 답한 뒤 `my-first-report/report.md`를 열어 보세요. 이 예제는 요청이 영어라 리포트도 영어로 나옵니다. 다른 시나리오(효과 없음, 표본 부족, 배정 비율 이상, 두 그룹에 모두 속한 사용자, Guardrail 악화)는 [examples/README.md](examples/README.md)에 있습니다.
+질문 네 개에 `y`로 답한 뒤 `my-first-report/report.md`를 열어 보세요. 이 예제는 요청이 영어라 리포트도 영어로 나옵니다. 다른 시나리오(효과 없음, 표본 부족, 배정 비율 이상, 두 그룹에 모두 속한 사용자, Guardrail 악화)는 [examples/README.md](examples/README.md)에 있습니다. 설계부터 리포트까지 한국어로 된 예제는 [examples/trial_ko](examples/trial_ko)(무료 체험 기간 7일 → 14일)입니다. `examples/trial_ko/output/results/report.html`을 브라우저로 열어 보세요.
 
 ## 단계별 사용법
 

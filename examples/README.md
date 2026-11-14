@@ -50,6 +50,27 @@ platform, exploratory only.
 uv run expcopilot analyze examples/buttons_abn/data/one_better.csv --spec examples/buttons_abn/spec.json --no-llm --out my-output
 ```
 
+## A Korean case from design to report
+
+`trial_ko/` is a whole experiment in Korean: a subscription service asks whether a
+14-day free trial (B) turns more trial users into paying ones within 30 days than the
+current 7-day trial (A). The request is in Korean, so the design and the reports are
+too. The data is made up from a fixed seed: 21,000 users who started a trial over 14
+days, with their channel, platform and start date.
+
+| File | What it is |
+|---|---|
+| `trial_ko/spec.json`, `trial_ko/design.md` | The confirmed design: paid within 30 days as the primary metric (8% now, a relative 15% lift to detect, 8,565 users per group and 14 days), refund requests as a guardrail with a 1 point limit, first-month revenue as a secondary metric, and the signup channel registered as a segment |
+| `trial_ko/data/results.csv` | The results, one row per user |
+| `trial_ko/output/results/` | `analysis.json`, `report.md` and `report.html`: a candidate for launch review, refunds shown inside their limit, the effect by channel (it differs: larger for ads) and by platform (looked at after the results), and the look at the data with the revenue distribution and the trend by day |
+
+The design was written as a draft `spec.json` and confirmed as `expcopilot validate
+--confirm` does; the analysis is what this gives when every question is answered yes:
+
+```bash
+uv run expcopilot analyze examples/trial_ko/data/results.csv --spec examples/trial_ko/spec.json --no-llm --out my-output
+```
+
 ## A design conversation in Korean
 
 `studio_call/` is one real `expcopilot design` run (model `gpt-6-luna`, 2026-12-25) of a

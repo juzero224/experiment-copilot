@@ -1,5 +1,6 @@
-"""Build the examples: the signup design with seven results CSVs and their reports, and
-the same experiment with two new buttons (an A/B/n test, D-68) with three.
+"""Build the examples: the signup design with seven results CSVs and their reports, the
+same experiment with two new buttons (an A/B/n test, D-68) with three, and a Korean
+subscription trial experiment from its design to its report.
 
 Run from anywhere with `uv run python examples/generate.py`. The data comes from fixed
 seeds, so every run writes the same files. Each scenario must land on its intended
@@ -181,6 +182,142 @@ ABN_SCENARIOS = {
 }
 
 
+# A Korean case from start to finish: a subscription service asks whether a 14-day free
+# trial converts more users to paid plans than the current 7-day one. The request is in
+# Korean, so every document is too. The data is made up from a fixed seed.
+TRIAL_ROOT = Path("examples/trial_ko")
+TRIAL_SEED = 20261201
+TRIAL_START, TRIAL_DAYS, TRIAL_DAILY = date(2026, 11, 16), 14, 1500
+# Analyzed once the last user who started a trial has had the 30-day window.
+TRIAL_ANALYZED_AT = datetime(2026, 12, 30, 1, 0, tzinfo=UTC)
+
+
+def said(value, words: str) -> dict:
+    """An input the user stated, quoted as said."""
+    return {"value": value, "source": "user", "evidence": words}
+
+
+TRIAL_SPEC = {
+    "id": "20261113-free-trial-14d",
+    "title": "무료 체험 기간 14일 연장",
+    "status": "draft",
+    "created_at": "2026-11-12T01:00:00+00:00",
+    "updated_at": "2026-11-13T00:00:00+00:00",
+    "request": "무료 체험 기간을 7일에서 14일로 늘리면 유료 전환이 늘어날까요?",
+    "context": {
+        "situation": "체험 사용자 중 일부만 유료로 전환하고, 체험이 짧아 핵심 기능을 다 써 보기 "
+        "전에 끝난다는 문의가 많다",
+        "decision": "무료 체험 기간을 14일로 바꿀지",
+    },
+    "hypothesis": {
+        "change": "무료 체험 기간을 7일에서 14일로 늘린다",
+        "population": "가입 후 무료 체험을 시작한 신규 사용자",
+        "exposure_trigger": "무료 체험 시작",
+        "expected_effect": "체험 중에 핵심 기능을 충분히 써 보고 유료로 전환하는 사용자가 늘어난다",
+        "null_hypothesis": "두 그룹의 체험 시작 후 30일 안 유료 전환율이 같다",
+        "alternative_hypothesis": "두 그룹의 체험 시작 후 30일 안 유료 전환율이 다르다",
+    },
+    "variants": [
+        {"key": "A", "role": "control", "description": "지금처럼 7일 무료 체험"},
+        {"key": "B", "role": "treatment", "description": "14일 무료 체험"},
+    ],
+    "metrics": [
+        {
+            "name": "paid",
+            "role": "primary",
+            "type": "binary",
+            "definition": "무료 체험 시작 후 30일 안에 유료 결제를 한 사용자의 비율",
+            "desired_direction": "increase",
+            "data_source": "결제 시스템의 첫 결제 기록",
+        },
+        {
+            "name": "refund_request",
+            "role": "guardrail",
+            "type": "binary",
+            "definition": "체험 시작 후 30일 안에 첫 결제의 환불을 요청한 사용자의 비율",
+            "desired_direction": "decrease",
+            "data_source": "고객센터의 환불 요청 기록",
+        },
+        {
+            "name": "first_month_revenue",
+            "role": "secondary",
+            "type": "continuous",
+            "definition": "체험 시작 후 30일 안에 결제한 금액(원), 결제하지 않았으면 0",
+            "desired_direction": "increase",
+            "data_source": "결제 시스템의 결제 금액",
+        },
+    ],
+    "segments": [{"column": "channel", "description": "가입 경로(검색, 광고, 추천)"}],
+    "randomization_unit": "user",
+    "measurement_window": "무료 체험 시작 후 30일",
+    "assignment_source": "체험 시작 때 기록되는 실험 배정 테이블(사용자 ID, 그룹, 시작 시각)",
+    "risks": [
+        "같은 사람이 다른 계정으로 다시 체험할 수 있음: 결제 수단 기준으로 중복 체험을 막는다",
+        "실험 중 요금제나 가격이 바뀔 수 있음: 실험 기간에는 요금제를 바꾸지 않는다",
+    ],
+    "open_questions": [],
+    "assumptions": ["체험 기간 말고는 두 그룹의 가입·결제 화면이 같다"],
+    "inputs": {
+        "baseline_rate": said(0.08, "지금 체험 사용자의 8% 정도가 유료로 전환해요"),
+        "mde": said(0.15, "전환율이 상대적으로 15%는 올라야 바꿀 가치가 있어요"),
+        "mde_type": said("relative", "전환율이 상대적으로 15%는 올라야 바꿀 가치가 있어요"),
+        "daily_eligible_users": said(1500, "하루에 1,500명 정도가 무료 체험을 시작해요"),
+        "guardrails": {
+            "refund_request": {
+                "margin": said(0.01, "환불 요청이 1%p 넘게 늘면 받아들일 수 없어요"),
+                "margin_type": said("absolute", "환불 요청이 1%p 넘게 늘면 받아들일 수 없어요"),
+                "baseline_rate": said(0.015, "환불 요청은 지금 1.5% 정도예요"),
+            }
+        },
+    },
+}
+# Signups by channel: (share, paid rate with 7 days, paid rate with 14 days).
+TRIAL_CHANNELS = {
+    "검색": (0.45, 0.080, 0.090),
+    "광고": (0.35, 0.070, 0.100),
+    "추천": (0.20, 0.100, 0.105),
+}
+TRIAL_PLATFORMS = (("ios", 0.40), ("android", 0.45), ("web", 0.15))
+TRIAL_REFUND = {"A": 0.19, "B": 0.18}  # share of paying users who ask for a refund
+TRIAL_PLANS = ((9900, 0.65), (19900, 0.35))  # monthly plans in won
+
+
+def trial_csv(rng) -> str:
+    """One row per user who started a trial, in the order they started it."""
+    names = list(TRIAL_CHANNELS)
+    shares = [TRIAL_CHANNELS[n][0] for n in names]
+    lines = ["user_id,variant,paid,refund_request,first_month_revenue,channel,platform,assigned_at"]
+    users = TRIAL_DAYS * TRIAL_DAILY
+    for i in range(users):
+        day = TRIAL_START + timedelta(days=i * TRIAL_DAYS // users)
+        variant = "A" if rng.random() < 0.5 else "B"
+        channel = names[rng.choice(len(names), p=shares)]
+        platform = TRIAL_PLATFORMS[rng.choice(3, p=[w for _, w in TRIAL_PLATFORMS])][0]
+        rate = TRIAL_CHANNELS[channel][1 if variant == "A" else 2]
+        paid = rng.random() < rate
+        refund = paid and rng.random() < TRIAL_REFUND[variant]
+        plan = TRIAL_PLANS[rng.choice(2, p=[w for _, w in TRIAL_PLANS])][0]
+        lines.append(
+            f"u{i + 1:06d},{variant},{int(paid)},{int(refund)},{plan if paid else 0},"
+            f"{channel},{platform},{day.isoformat()}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def main_trial(root: Path = HERE / "trial_ko") -> None:
+    """The Korean case: the draft design confirmed as `validate --confirm` would, then its
+    results analyzed once after the measurement window."""
+    draft = ExperimentSpec.model_validate(TRIAL_SPEC)
+    confirmed_at = datetime(2026, 11, 13, 0, 0, tzinfo=UTC)
+    spec = recompute(draft).model_copy(update={"status": "designed", "confirmed_at": confirmed_at})
+    if any(issue.severity == "error" for issue in spec.validation):
+        sys.exit(f"trial_ko: the design has errors: {spec.validation}")
+    storage.save_spec(spec, root / "spec.json")
+    storage.save_text(root / "design.md", design_report.render_design(spec))
+    storage.save_text(root / "data" / "results.csv", trial_csv(np.random.default_rng(TRIAL_SEED)))
+    analyze(root, spec, "results", YES, "LAUNCH_CANDIDATE", TRIAL_ROOT, TRIAL_ANALYZED_AT)
+
+
 def main(root: Path = HERE / "signup") -> None:
     spec = recompute(ExperimentSpec.model_validate(SPEC))
     storage.save_spec(spec, root / "spec.json")
@@ -235,6 +372,7 @@ def analyze(
     answers: dict,
     expected: str | dict[str, str],
     shown_root: Path = SHOWN_ROOT,
+    analyzed_at: datetime = CONFIRMED_AT,
 ):
     """Analyze data/<name>.csv and save output/<name>/; stop if the decision is not expected
     (with several treatments, each treatment's decision)."""
@@ -242,7 +380,7 @@ def analyze(
     loaded = load_csv(root / "data" / f"{name}.csv")
     # Each scenario is the experiment's first analysis, as `analyze` would see it (D-64).
     quality = check_quality(loaded, spec)
-    result = analysis.analyze(spec, loaded, quality, answers, CONFIRMED_AT, AnalysisHistory())
+    result = analysis.analyze(spec, loaded, quality, answers, analyzed_at, AnalysisHistory())
     result = result.model_copy(
         # "/" on every OS, so the outputs do not depend on where they were generated.
         update={"input": result.input.model_copy(update={"path": shown_csv.as_posix()})}
@@ -269,3 +407,4 @@ def analyze(
 if __name__ == "__main__":
     main()
     main_abn()
+    main_trial()
