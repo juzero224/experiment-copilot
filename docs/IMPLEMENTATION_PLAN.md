@@ -141,7 +141,7 @@
 | ID | 질문 | 제안 (기본 가정) |
 |---|---|---|
 | O-1 | 주당 투입 시간 | 주 5일, 하루 5~6시간 수준을 가정한다. 주 10~15시간이면 §12.5의 Must 범위만 목표로 한다 |
-| O-2 | 언어 정책 | 코드·식별자·CLI 메시지·README·리포트 고정 문구는 영어, `README.ko.md`를 따로 둔다. 대화와 LLM 해석은 사용자 언어를 따른다. 한국어 리포트 템플릿은 Could. **2026-11-07 D-41로 바뀜:** 출력 문구는 요청 언어(영어·한국어)를 따른다. 코드·식별자·README는 그대로 |
+| O-2 | 언어 정책 | 코드·식별자·CLI 메시지·README·리포트 고정 문구는 영어, `README.ko.md`를 따로 둔다. 대화와 LLM 해석은 사용자 언어를 따른다. 한국어 리포트 템플릿은 Could. **2026-11-07 D-41로 바뀜:** 출력 문구는 요청 언어(영어·한국어)를 따른다. 코드·식별자는 그대로. **2026-11-14 사용자 결정:** README는 한국어 하나(`README.md`)만 두고, 설치·빠른 시작·명령 흐름·통계 가정과 한계·설정만 짧게 적는다. 세부 사항은 이 문서와 `examples/README.md`가 맡는다(`README.ko.md`와 영어 README는 지움) |
 | O-6 | 배포 경로 | v0.1은 `uv tool install git+https://github.com/<owner>/experiment-copilot`와 저장소 clone 후 `uv run`을 기준으로 한다. PyPI 배포는 Could |
 
 ### 0.3 4주 타당성 요약
@@ -230,7 +230,7 @@ spec.json(designed) + CSV → data.load (인코딩·형식·컬럼 매핑) → d
 experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 ├── pyproject.toml            # uv 관리, 엔트리포인트 expcopilot
 ├── uv.lock
-├── README.md / README.ko.md / LICENSE / CHANGELOG.md / CONTRIBUTING.md
+├── README.md(한국어) / LICENSE / CHANGELOG.md / CONTRIBUTING.md
 ├── CLAUDE.md
 ├── .github/workflows/ci.yml  # Ubuntu + Windows, ruff + pytest
 ├── docs/
@@ -2601,6 +2601,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
 | 2026-11-14 | 확정된 그대로 끝난 설계 대화의 안내 문장(§4.2). `cli_design.py`가 400줄을 넘어 `cli_design_files.py`로 나눔(§2) |
+| 2026-11-14 | README를 한국어 하나로 줄임(O-2, 사용자 결정). `README.ko.md`와 영어 README를 지움 |
 | 2026-11-14 | 로컬 화면: 실험마다 "대화"에 그 실험의 대화를 말풍선으로, 대화 여러 개 동시에(대화 중 새 실험·다른 실험 열기), 목록의 "대화 중" 표시(§4.5, 사용자 보고: 다른 실험이 클릭되지 않음, "대화"가 다른 실험의 대화로 넘어감) |
 | 2026-11-14 | D-71 확정된 설계 이어 가기: 사용자가 말하기 전에는 확정된 설계를 바꾸지 않음(§5.1, §12.16 RS-4) |
 | 2026-11-14 | D-70 설계 대화 이어 가기(사용자 결정: 모델도 이전 대화 기억, 이전 숫자 근거 인정, 기록 파일이 없으면 md를 참고로). §2 `conversation_log.py`, §3.5 `conversation.jsonl`, §4.2, §4.5, §5.1, §5.3, 상수 `RESUME_MAX_CHARS`, §9.1, §12.16 |
