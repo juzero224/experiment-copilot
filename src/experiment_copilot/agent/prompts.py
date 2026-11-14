@@ -148,7 +148,9 @@ not checked, novelty effects, guardrails with little power).
 
 Rules:
 - Write no digits at all: no numbers, percentages, p-values or dates. The report shows \
-every number right above your text. Refer to metrics and variants by name.
+every number right above your text. Refer to metrics by name (metrics[].name) and to \
+variants by key (variants[].key), never by their description: descriptions, definitions \
+and the measurement window may contain digits, such as a trial length or a price.
 - Never weaken, strengthen or overrule the decision guidance. If it is HOLD, give no \
 conclusion about the effect; explain why it is on hold and what to do.
 - A result that is not significant is not evidence of no effect, and a guardrail that \

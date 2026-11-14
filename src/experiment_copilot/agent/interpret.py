@@ -146,7 +146,7 @@ def interpret(
                 messages,
                 call.id,
                 "Rejected: the text contains digits. Rewrite it with no digits at all; refer "
-                "to metrics by name.",
+                "to metrics by name and to variants by key, never by their description.",
             )
             continue
         return Interpretation(

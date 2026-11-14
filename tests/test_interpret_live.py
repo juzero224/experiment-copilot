@@ -44,3 +44,19 @@ def test_the_interpretation_passes_its_checks(tmp_path, spec_data_ko, case):
     assert warning is None, warning
     text = " ".join([note.summary, note.interpretation, *note.limitations, *note.next_actions])
     assert not FOREIGN_LETTER.search(text)
+
+
+def test_variants_described_with_numbers_are_called_by_key(tmp_path, spec_data_ko):
+    """Variant descriptions with digits, such as a trial length or a button label (§5.6):
+    the model calls the variants by key, so the interpretation passes the digit check."""
+    spec_data_ko["variants"][0]["description"] = "지금 버튼, 문구 '1분 만에 가입'"
+    spec_data_ko["variants"][1]["description"] = "새 버튼, 문구 '30초 만에 가입'"
+    spec = designed_spec(spec_data_ko)
+    loaded = load_csv(results_csv(tmp_path / "results.csv", SCENARIO_B))
+    result = analyze(spec, loaded, check_quality(loaded, spec), YES, ANALYZED_AT)
+
+    note, warning = interpret(OpenAIClient(), result, spec)
+
+    if note is not None:
+        print(note.model_dump_json(indent=2))
+    assert warning is None, warning

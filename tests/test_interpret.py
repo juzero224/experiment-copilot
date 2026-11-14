@@ -84,6 +84,24 @@ def test_digits_get_one_retry(analyzed, changes):
     retry = fake.requests[1]["messages"]
     assert retry[-1]["role"] == "tool"
     assert "contains digits" in retry[-1]["content"]
+    assert "to variants by key, never by their description" in retry[-1]["content"]
+
+
+def test_digits_from_a_variant_description_are_still_digits_so_variants_go_by_key(analyzed):
+    """A description such as a trial length is design text, yet its digits are not allowed
+    (D-26): the prompt and the retry ask for the variant's key instead (§5.6)."""
+    result, spec = analyzed
+    longer = spec.variants[1].model_copy(update={"description": "A 14-day trial"})
+    spec = spec.model_copy(update={"variants": [spec.variants[0], longer]})
+    first, second = answer(summary="The 14-day trial did better."), answer(summary="B did better.")
+    fake = FakeLLMClient([first, second])
+
+    note, warning = interpret(fake, result, spec)
+
+    system, retry = fake.requests[0]["messages"][0], fake.requests[1]["messages"][-1]
+    assert (note.summary, warning) == ("B did better.", None)
+    assert "to variants by key (variants[].key), never by their description" in system["content"]
+    assert "to variants by key" in retry["content"]
 
 
 def test_digits_twice_leave_the_interpretation_out(analyzed):
