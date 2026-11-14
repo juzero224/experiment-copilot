@@ -12,15 +12,23 @@ const CALC_ICON =
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" ' +
   'height="18" rx="2"/><path d="M8 7h8M8 11h2M14 11h2M8 15h2M14 15h2"/></svg>';
 
+// Several design conversations can run on the server at once; the chat view shows one:
+// the running conversation of the experiment on screen, or its past conversation to read.
 const state = {
   experimentId: null, // the folder on screen
   experiment: null, // its last loaded data
-  conversation: null, // id of the conversation started or picked up here
-  after: 0, // events already shown
+  live: [], // conversations running on the server: {conversation, spec_id, title}
+  conversation: null, // the running conversation in the chat view, if any
+  chatId: null, // its experiment (null until a new design is first saved)
+  generation: 0, // changes whenever the chat view changes conversation
+  after: 0, // its events already shown
   waiting: null, // "message", "confirm" or null
   ended: true,
-  polling: false,
+  polling: null, // the generation being polled
   view: "start",
+  visit: 0, // changes whenever another experiment or conversation is opened
+  loading: false, // an experiment is being opened
+  wanted: null, // a view picked while it was being opened
 };
 
 async function api(path, body) {
@@ -42,6 +50,7 @@ function element(tag, className, content) {
 }
 
 const running = () => state.conversation !== null && !state.ended;
+const liveFor = (id) => (id ? state.live.find((chat) => chat.spec_id === id) : undefined);
 const DOCUMENTS = ["design", "record", "report"];
 const HTML_OF = { design: "design_html", record: "conversation_html", report: "report_html" };
 
@@ -55,20 +64,26 @@ function showView(view) {
   $("analysis").hidden = view !== "analysis" && view !== "baseline";
   $("topbar").hidden = view === "start";
   $("composer-wrap").hidden = !(view === "chat" && state.waiting === "message");
-  $("show-chat").hidden = state.conversation === null;
-  $("show-design").hidden = state.experimentId === null;
-  $("show-record").hidden = state.experimentId === null;
-  $("show-analysis").hidden = !state.experiment?.analyzable || running();
-  $("show-baseline").hidden = !state.experiment?.baseline || running();
-  $("show-report").hidden = !state.experiment?.report_html;
-  $("continue").hidden = state.experimentId === null || running();
-  for (const name of ["chat", "design", "record", "analysis", "baseline", "report"]) {
-    $(`show-${name}`).classList.toggle("active", view === name);
-  }
+  showButtons();
   if (DOCUMENTS.includes(view)) showDocument(view);
   if (view === "analysis") showAnalysis(); // analysis.js
   if (view === "baseline") showBaseline(); // analysis.js
   if (view === "chat" && state.waiting === "message") $("input").focus();
+}
+
+function showButtons() {
+  const live = Boolean(liveFor(state.experimentId)); // its spec may still change
+  const said = state.experiment?.conversation_events?.length > 0;
+  $("show-chat").hidden = !(running() || live || said);
+  $("show-design").hidden = state.experimentId === null;
+  $("show-record").hidden = state.experimentId === null;
+  $("show-analysis").hidden = !state.experiment?.analyzable || live;
+  $("show-baseline").hidden = !state.experiment?.baseline || live;
+  $("show-report").hidden = !state.experiment?.report_html;
+  $("continue").hidden = state.experimentId === null || live;
+  for (const name of ["chat", "design", "record", "analysis", "baseline", "report"]) {
+    $(`show-${name}`).classList.toggle("active", state.view === name);
+  }
 }
 
 function showDocument(view) {
@@ -113,9 +128,20 @@ function ageGroup(iso) {
 }
 
 async function loadExperiments() {
+  const [items, live] = await Promise.all([api("/api/experiments"), api("/api/conversations")]);
+  state.live = live;
   const list = $("experiments");
-  const items = await api("/api/experiments");
   list.replaceChildren();
+  for (const chat of live.filter((c) => !c.spec_id)) {
+    // A new design not saved yet: its request stands for it.
+    const shown = chat.conversation === state.conversation && state.experimentId === null;
+    const button = element("button", shown ? "side-item selected" : "side-item");
+    button.type = "button";
+    button.append(element("span", "side-title", chat.title || t("New experiment")));
+    button.append(element("span", "side-status live", t("In conversation")));
+    button.addEventListener("click", () => openConversation(chat.conversation, chat.title));
+    list.append(button);
+  }
   if (items.length === 0) list.append(element("p", "side-empty", t("No experiments yet.")));
   let group = null;
   for (const item of items) {
@@ -128,23 +154,47 @@ async function loadExperiments() {
     button.type = "button";
     button.append(element("span", "side-title", item.title || item.id));
     if (item.error) button.append(element("span", "side-status broken", item.error));
+    else if (liveFor(item.id)) button.append(element("span", "side-status live", t("In conversation")));
     else if (item.status === "designed") button.append(element("span", "side-status designed", item.status_label));
     button.addEventListener("click", () => openExperiment(item.id));
     list.append(button);
   }
+  if (state.view !== "start") showButtons();
 }
 
-async function openExperiment(id, view = "design") {
-  if (running() && id !== state.experimentId) return; // finish or stop the running one first
-  state.experiment = await api(`/api/experiments/${encodeURIComponent(id)}`);
+function navigate() {
+  // A slower opening that started before this one is then left alone.
+  state.visit += 1;
+  state.loading = false;
+  state.wanted = null;
+}
+
+async function openExperiment(id, view) {
+  navigate();
+  const visit = state.visit;
+  state.loading = true;
+  const data = await api(`/api/experiments/${encodeURIComponent(id)}`);
+  if (visit !== state.visit) return; // something else was opened meanwhile
+  state.loading = false;
+  state.experiment = data;
   state.experimentId = id;
-  if (!running()) {
-    state.conversation = null;
-    $("messages").replaceChildren();
-  }
-  showHeader(state.experiment.title, state.experiment.status, state.experiment.status_label);
-  showView(view);
+  if (state.chatId !== id || !running()) detach(); // that conversation goes on on the server
+  showHeader(data.title, data.status, data.status_label);
+  const fallback = view ?? (liveFor(id) ? "chat" : "design");
+  let next = state.wanted ?? fallback; // a view picked while it was opening
+  state.wanted = null;
+  showButtons();
+  if ($(`show-${next}`).hidden) next = fallback;
+  if (next === "chat") await showChat();
+  else showView(next);
   loadExperiments();
+}
+
+function go(view) {
+  // The views of the experiment on screen; while another one opens, its own views wait.
+  if (state.loading) state.wanted = view;
+  else if (view === "chat") showChat();
+  else showView(view);
 }
 
 async function refreshExperiment() {
@@ -156,11 +206,57 @@ async function refreshExperiment() {
 
 // --- conversation --------------------------------------------------------------------
 
-function showNew() {
-  if (running()) return;
+async function showChat() {
+  // The experiment's running conversation, or its past one to read (D-70).
+  const live = liveFor(state.experimentId);
+  if (live && state.conversation !== live.conversation) attach(live.conversation, state.experimentId);
+  else if (!live && !running()) showHistory();
+  showView("chat");
+}
+
+function showHistory() {
+  detach();
+  const events = state.experiment?.conversation_events ?? [];
+  for (const event of events) show(event, false);
+  if (events.length === 0) $("messages").append(element("p", "empty", t("Nothing recorded yet.")));
+}
+
+function openConversation(cid, title) {
+  navigate();
   state.experimentId = null;
   state.experiment = null;
+  showHeader(title, "", "");
+  if (state.conversation !== cid) attach(cid, null);
+  showView("chat");
+  loadExperiments();
+}
+
+function attach(cid, specId) {
+  state.conversation = cid;
+  state.chatId = specId;
+  state.generation += 1;
+  state.after = 0;
+  state.waiting = null;
+  state.ended = false;
+  $("messages").replaceChildren();
+  poll();
+}
+
+function detach() {
   state.conversation = null;
+  state.chatId = null;
+  state.generation += 1;
+  state.waiting = null;
+  state.ended = true;
+  $("thinking").hidden = true;
+  $("messages").replaceChildren();
+}
+
+function showNew() {
+  navigate();
+  detach();
+  state.experimentId = null;
+  state.experiment = null;
   $("start-error").hidden = true;
   showView("start");
   $("request").focus();
@@ -168,25 +264,28 @@ function showNew() {
 }
 
 async function startConversation(body) {
-  const data = await api("/api/conversations", body);
-  state.conversation = data.conversation;
-  state.after = 0;
-  state.waiting = null;
-  state.ended = false;
-  $("messages").replaceChildren();
+  navigate();
+  // Continuing an experiment that is already being talked about opens that conversation.
+  const live = liveFor(body.spec_id);
+  const cid = live ? live.conversation : (await api("/api/conversations", body)).conversation;
   if (!state.experimentId) showHeader(body.request, "", "");
+  attach(cid, body.spec_id ?? null);
   showView("chat");
-  poll();
+  loadExperiments();
 }
 
 async function poll() {
-  if (state.polling) return;
-  state.polling = true;
+  const generation = state.generation;
+  if (state.conversation === null || state.polling === generation) return;
+  state.polling = generation;
+  const mine = () => state.generation === generation; // the chat view has not moved on
+  const cid = state.conversation;
   $("thinking").hidden = false;
   $("composer-wrap").hidden = true;
   try {
     for (;;) {
-      const data = await api(`/api/conversations/${state.conversation}/events?after=${state.after}`);
+      const data = await api(`/api/conversations/${cid}/events?after=${state.after}`);
+      if (!mine()) return; // it goes on waiting on the server
       for (const event of data.events) show(event);
       state.after = data.next;
       if (data.ended || data.waiting) {
@@ -198,14 +297,16 @@ async function poll() {
       }
     }
   } catch (error) {
-    $("thinking").hidden = true;
-    $("messages").append(element("p", "error", error.message));
+    if (mine()) {
+      $("thinking").hidden = true;
+      $("messages").append(element("p", "error", error.message));
+    }
   } finally {
-    state.polling = false;
+    if (state.polling === generation) state.polling = null;
   }
 }
 
-function show(event) {
+function show(event, dim = true) {
   const messages = $("messages");
   const before = messages.childElementCount;
   if (event.type === "user") {
@@ -223,16 +324,17 @@ function show(event) {
     messages.append(element("p", "system", event.reason ? `${answer}. ${event.reason}` : answer));
     for (const part of document.querySelectorAll(".confirm .actions, .confirm .reason-box")) part.remove();
   } else if (event.type === "saved") {
-    const first = state.experimentId !== event.spec_id;
-    state.experimentId = event.spec_id;
-    refreshExperiment();
-    if (first) {
-      loadExperiments();
-      showView(state.view);
+    const first = state.chatId !== event.spec_id;
+    state.chatId = event.spec_id;
+    if (state.experimentId === null || state.experimentId === event.spec_id) {
+      state.experimentId = event.spec_id; // a new design: its folder exists now
+      refreshExperiment();
     }
+    if (first) loadExperiments();
   } else if (event.type === "ended") {
     messages.append(element("p", "system ended", event.message));
-    if (event.spec_id) state.experimentId = event.spec_id;
+    if (event.spec_id) state.chatId = event.spec_id;
+    if (event.spec_id && state.experimentId === null) state.experimentId = event.spec_id;
   } else if (event.type === "note") {
     messages.append(element("p", "system", event.text));
   } else if (event.type === "divider") {
@@ -243,7 +345,7 @@ function show(event) {
     record.innerHTML = event.html; // built and escaped by markdown_html on the server
     messages.append(record);
   }
-  if (event.earlier || event.type === "record") {
+  if (dim && (event.earlier || event.type === "record")) {
     for (const node of [...messages.children].slice(before)) node.classList.add("earlier");
   }
   if (state.view === "chat") messages.lastElementChild?.scrollIntoView({ block: "end" });
@@ -392,12 +494,9 @@ async function init() {
   $("composer").addEventListener("submit", send);
   submitOnEnter($("input"), send);
   $("stop").addEventListener("click", stop);
-  $("show-chat").addEventListener("click", () => showView("chat"));
-  $("show-design").addEventListener("click", () => showView("design"));
-  $("show-record").addEventListener("click", () => showView("record"));
-  $("show-analysis").addEventListener("click", () => showView("analysis"));
-  $("show-baseline").addEventListener("click", () => showView("baseline"));
-  $("show-report").addEventListener("click", () => showView("report"));
+  for (const view of ["chat", "design", "record", "analysis", "baseline", "report"]) {
+    $(`show-${view}`).addEventListener("click", () => go(view));
+  }
   $("continue").addEventListener("click", async () => {
     try {
       await startConversation({ spec_id: state.experimentId });
@@ -408,20 +507,14 @@ async function init() {
   });
 
   await loadExperiments();
-  // A reloaded page picks up the conversation that is still running.
-  const active = await api("/api/conversations");
-  if (active.length === 0) {
+  // A reloaded page picks up the last conversation still running; the others are in the list.
+  if (state.live.length === 0) {
     showNew();
     return;
   }
-  const last = active[active.length - 1];
-  state.conversation = last.conversation;
-  state.experimentId = last.spec_id;
-  state.after = 0;
-  state.ended = false;
-  if (state.experimentId) await refreshExperiment();
-  showView("chat");
-  poll();
+  const last = state.live[state.live.length - 1];
+  if (last.spec_id) await openExperiment(last.spec_id, "chat");
+  else openConversation(last.conversation, last.title);
 }
 
 init();

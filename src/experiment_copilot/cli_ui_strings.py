@@ -31,6 +31,7 @@ STRINGS = (
     "Continue this design",
     "On this page",
     "Nothing recorded yet.",
+    "In conversation",
     "Confirm this design?",
     "Show the full confirmation screen",
     "Confirm",

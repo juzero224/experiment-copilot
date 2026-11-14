@@ -871,6 +871,12 @@ KO: dict[str, str] = {
     "The assistant made too many tool calls in one turn.": (
         "Copilot이 한 턴에 도구를 너무 많이 호출했습니다."
     ),
+    "The design is still confirmed: {path}. Continue with: expcopilot design --spec {path}": (
+        "설계는 확정된 그대로입니다: {path}. 이어서 하려면: expcopilot design --spec {path}"
+    ),
+    " The design is still confirmed; continue with: expcopilot design --spec {path}": (
+        " 설계는 확정된 그대로입니다. 이어서 하려면: expcopilot design --spec {path}"
+    ),
     "Draft saved at {path}. Continue with: expcopilot design --spec {path}": (
         "draft를 {path}에 저장했습니다. 이어서 하려면: expcopilot design --spec {path}"
     ),
@@ -1202,6 +1208,7 @@ KO: dict[str, str] = {
     "Thinking...": "생각하는 중...",
     "No experiments yet.": "아직 실험이 없습니다.",
     "Nothing recorded yet.": "아직 기록이 없습니다.",
+    "In conversation": "대화 중",
     "Could not read this spec.": "이 spec을 읽을 수 없습니다.",
     # The local screen's analysis (D-52)
     "No data file named {name}.": "{name} 데이터 파일이 없습니다.",

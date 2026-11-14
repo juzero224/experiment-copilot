@@ -1,8 +1,8 @@
 """The local screen's design conversation (docs/IMPLEMENTATION_PLAN.md §4.5, D-51).
 
 One conversation runs design_agent.run in its own thread: the Session waits on a queue for
-the user's messages and confirmations, and cli_design.DesignFiles saves exactly what the
-CLI saves. A continued design first shows the earlier conversation, and the model gets it
+the user's messages and confirmations, and cli_design_files.DesignFiles saves exactly what
+the CLI saves. A continued design first shows the earlier conversation, and the model gets it
 as the CLI's `--spec` does (D-70). Split from cli_ui.py when it passed 400 lines (§2.3
 rule 5).
 """
@@ -13,7 +13,15 @@ import traceback
 from http import HTTPStatus
 from pathlib import Path
 
-from experiment_copilot import cli, cli_design, conversation_log, design_report, markdown_html, text
+from experiment_copilot import (
+    cli,
+    cli_design,
+    cli_design_files,
+    conversation_log,
+    design_report,
+    markdown_html,
+    text,
+)
 from experiment_copilot.agent import design_agent, tables
 from experiment_copilot.agent.client import LLMError
 from experiment_copilot.models import ExperimentSpec
@@ -45,12 +53,13 @@ class Conversation:
         lang: str,
         client,
     ) -> None:
-        self.files = cli_design.DesignFiles(out, spec_path, lang)
+        self.files = cli_design_files.DesignFiles(out, spec_path, lang)
         self.spec = spec
         self.first_message = first_message
         self.lang = lang
         self.client = client
         self.slug_locked = spec_path is not None
+        self.title = spec.title if spec_path else (first_message or "")  # for the list
         self.earlier = (
             conversation_log.load(spec_path.parent) if spec_path else conversation_log.Earlier()
         )
@@ -122,12 +131,12 @@ class Conversation:
 
     def _show(self, computed: tables.Shown) -> None:
         self.files.table(computed)
-        self._emit(cli_design.table_event(computed))
+        self._emit(cli_design_files.table_event(computed))
 
     def _confirm(self, proposed: ExperimentSpec) -> str | None:
         self.files.confirmation(proposed)
         self._emit(
-            cli_design.confirm_event(proposed, self.lang)
+            cli_design_files.confirm_event(proposed, self.lang)
             | {"design_html": markdown_html.render(design_report.render_design(proposed))}
         )
         self._wait_for("confirm")
@@ -170,11 +179,7 @@ class Conversation:
         except LLMError as error:
             message = text.tr(self.lang, error.template, **error.values)
             self.files.error(message)
-            if self.files.spec_path:
-                message += t(
-                    " Your draft is saved; continue with: expcopilot design --spec {path}",
-                    path=self.files.spec_path,
-                )
+            message += cli_design.resume_hint(self.files.spec_path, self.lang)
         except OSError as error:  # saving failed
             folder = self.files.spec_path.parent if self.files.spec_path else self.files.out
             message = t("Cannot save to {folder}: {error}", folder=folder, error=cli._reason(error))
@@ -200,14 +205,36 @@ class Conversation:
             self._changed.notify_all()
 
 
-def earlier_events(earlier: conversation_log.Earlier, lang: str) -> list[dict]:
+def history_events(folder: Path, lang: str) -> list[dict]:
+    """An experiment's conversation as the screen draws it to be read (§4.5, D-70)."""
+    return earlier_events(conversation_log.load(folder), lang, continued=False)
+
+
+def earlier_events(
+    earlier: conversation_log.Earlier, lang: str, continued: bool = True
+) -> list[dict]:
     """The earlier conversation as the screen draws it before the new one (D-70): the
     record of runs before the log as a document, then each logged run after a divider,
-    marked `earlier` so the screen dims it and adds no buttons."""
+    marked `earlier` so the screen dims it and adds no buttons. `continued` ends it with
+    the divider before the new conversation."""
     t = text.translator(lang)
     shown: list[dict] = []
-    if earlier.record.strip():
+    entries = conversation_log.record_entries(earlier.record)
+    if earlier.record.strip() and not any(e["type"] == "start" for e in entries):
         shown.append({"type": "record", "html": markdown_html.render(earlier.record)})
+    for entry in entries:  # runs before the log, read back from conversation.md
+        if entry["type"] == "start":
+            at = entry["at"]
+            shown.append({"type": "divider", "text": t("Earlier conversation · {at} UTC", at=at)})
+        elif entry["type"] == "user":
+            shown.append({"type": "user", "text": entry["text"], "earlier": True})
+        elif entry["type"] == "copilot":
+            html = markdown_html.render(entry["text"])
+            shown.append({"type": "copilot", "text": entry["text"], "html": html, "earlier": True})
+        elif entry["type"] == "line":
+            shown.append({"type": "note", "text": entry["text"], "earlier": True})
+        else:
+            shown.append({"type": "record", "html": markdown_html.render(entry["markdown"])})
     for event in earlier.events:
         kind = event["type"]
         if kind == "start":
@@ -227,6 +254,6 @@ def earlier_events(earlier: conversation_log.Earlier, lang: str) -> list[dict]:
         elif kind == "ended":
             note = t("Ended: {ending}.", ending=t(str(event.get("ending", ""))))
             shown.append({"type": "note", "text": note, "earlier": True})
-    if shown:
+    if shown and continued:
         shown.append({"type": "divider", "text": t("Continued here")})
     return shown

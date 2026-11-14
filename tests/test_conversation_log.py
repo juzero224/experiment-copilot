@@ -9,7 +9,8 @@ from fakes import call, text
 from test_cli_design import NUMBERS, REQUEST, run, signup_replies, use_fake
 from test_cli_ui import request, start, wait
 
-from experiment_copilot import config, conversation_log
+import experiment_copilot.cli  # noqa: F401  (loads the CLI first, as the program does)
+from experiment_copilot import cli_design, cli_ui_design, config, conversation_log
 from experiment_copilot.agent import design_agent
 from experiment_copilot.cli_ui import LocalServer
 from experiment_copilot.models import ExperimentSpec
@@ -260,7 +261,10 @@ def test_the_screen_draws_the_earlier_conversation_before_the_new_one(
     wait(base, cid, after)
 
 
-def test_the_screen_shows_the_record_when_there_is_no_log(screen, monkeypatch, spec_data_ko):
+def test_the_screen_draws_a_record_without_a_log_as_a_conversation(
+    screen, monkeypatch, spec_data_ko
+):
+    """Runs from before the log are read back from conversation.md for the screen (§4.5)."""
     base, out = screen
     folder = out / "my-experiment"
     saved_spec(folder, spec_data_ko)
@@ -270,7 +274,161 @@ def test_the_screen_shows_the_record_when_there_is_no_log(screen, monkeypatch, s
     cid = start(base, spec_id="my-experiment")
     events, _, after = wait(base, cid)
 
-    assert [e["type"] for e in events] == ["record", "divider", "copilot"]
-    assert "<strong>나:</strong> 하루 3,000명쯤이야" in events[0]["html"]
+    assert [e["type"] for e in events] == ["divider", "user", "note", "divider", "copilot"]
+    assert events[0]["text"] == "이전 대화 · 2026-11-07 08:16 UTC"
+    assert (events[1]["text"], events[2]["text"]) == ("하루 3,000명쯤이야", "종료: 그만둠.")
+    assert all(e.get("earlier") for e in events[1:3])
     request(f"{base}/api/conversations/{cid}/stop", {})
     wait(base, cid, after)
+
+
+RECORD_EN = """# Design conversation: x
+
+## 2026-11-07 08:16 UTC
+
+**You:** Will a new button raise signups?
+
+**Copilot:** What is the signup rate now?
+
+- Per day, if you know it.
+
+**You:** About 10%.
+
+*Computed by code: sample size and duration*
+
+| Item | Value |
+|---|---|
+| Control | 14,749 users |
+
+Each test needs its own sample.
+
+*The design as shown for confirmation:*
+
+```text
+Signup button (x), status: draft
+```
+
+*Confirm this design?* no. Shorter, please
+
+*Ended: quit.*
+
+## 2026-11-08 09:00 UTC
+
+**Copilot:** Shall we shorten it?
+"""
+
+
+def test_a_record_is_read_back_entry_by_entry():
+    entries = conversation_log.record_entries(RECORD_EN)
+
+    assert [e["type"] for e in entries] == [
+        "start",
+        "user",
+        "copilot",
+        "user",
+        "block",
+        "block",
+        "line",
+        "line",
+        "start",
+        "copilot",
+    ]
+    assert entries[0] == {"type": "start", "at": "2026-11-07 08:16"}
+    assert entries[2]["text"] == "What is the signup rate now?\n\n- Per day, if you know it."
+    assert entries[4]["markdown"].endswith("Each test needs its own sample.")
+    assert entries[5]["markdown"].startswith("*The design as shown for confirmation:*\n\n```text")
+    assert [entries[6]["text"], entries[7]["text"]] == [
+        "Confirm this design? no. Shorter, please",
+        "Ended: quit.",
+    ]
+
+
+def test_a_record_without_runs_is_shown_as_it_is(tmp_path):
+    folder = tmp_path / "x"
+    folder.mkdir()
+    (folder / "conversation.md").write_text("Some notes, not a conversation.\n", encoding="utf-8")
+
+    shown = cli_ui_design.earlier_events(conversation_log.load(folder), "en", continued=False)
+
+    assert [e["type"] for e in shown] == ["record"]
+    assert shown[0]["html"] == "<p>Some notes, not a conversation.</p>"
+
+
+def confirmed_data(data):
+    return data | {"status": "designed", "confirmed_at": "2026-11-13T00:00:00+00:00"}
+
+
+def test_a_confirmed_design_left_unchanged_is_not_called_a_draft(tmp_path, monkeypatch, spec_data):
+    """Continued and stopped without a change, it is still confirmed (D-71, §4.2)."""
+    path = saved_spec(tmp_path / "my-experiment", confirmed_data(spec_data))
+    use_fake(monkeypatch, [text("It is confirmed. What would you like to change?")])
+
+    result, out = run("--spec", str(path), input="/quit\n")
+
+    assert result.exit_code == 0, out
+    assert f"The design is still confirmed: {path}. Continue with:" in out
+    assert "Draft saved" not in out
+    assert ExperimentSpec.model_validate_json(path.read_text(encoding="utf-8")).status == "designed"
+
+
+def test_the_hint_after_an_error_says_where_the_design_is(tmp_path, spec_data):
+    confirmed = saved_spec(tmp_path / "a", confirmed_data(spec_data))
+    draft = saved_spec(tmp_path / "b", spec_data)
+
+    assert cli_design.resume_hint(confirmed, "ko").startswith(" 설계는 확정된 그대로입니다.")
+    assert cli_design.resume_hint(draft, "ko").startswith(" draft는 저장되어 있습니다.")
+    assert cli_design.resume_hint(None, "ko") == ""
+    assert not cli_design.still_confirmed(tmp_path / "missing" / "spec.json")
+
+
+def test_the_screen_says_a_stopped_confirmed_design_is_still_confirmed(
+    screen, monkeypatch, spec_data_ko
+):
+    base, out = screen
+    saved_spec(out / "my-experiment", confirmed_data(spec_data_ko))
+    use_fake(monkeypatch, [text("확정된 설계입니다. 무엇을 바꿀까요?")])
+    cid = start(base, spec_id="my-experiment")
+    _, _, after = wait(base, cid)
+
+    request(f"{base}/api/conversations/{cid}/stop", {})
+    ended = wait(base, cid, after)[0][-1]
+
+    assert ended["message"].startswith("설계는 확정된 그대로입니다:")
+
+
+def test_an_experiment_shows_its_conversation_to_read(screen, spec_data_ko):
+    """The screen's "Conversation" view of an experiment no one is talking about (§4.5)."""
+    base, out = screen
+    saved_spec(out / "my-experiment", spec_data_ko)
+    write_log(
+        out / "my-experiment",
+        START,
+        {"type": "user", "text": "요청"},
+        {"type": "copilot", "text": "답"},
+        {"type": "ended", "ending": "quit"},
+    )
+
+    _, shown = request(f"{base}/api/experiments/my-experiment")
+
+    events = shown["conversation_events"]
+    assert [e["type"] for e in events] == ["divider", "user", "copilot", "note"]
+    assert events[-1]["text"] == "종료: 나감."  # no "Continued here": nothing continues
+
+
+def test_several_conversations_run_at_once_each_with_a_title(screen, monkeypatch, spec_data_ko):
+    base, out = screen
+    saved_spec(out / "my-experiment", spec_data_ko)
+    use_fake(monkeypatch, [text("무엇을 바꿀까요?"), text("무엇을 시험할까요?")])
+
+    continued = start(base, spec_id="my-experiment")
+    wait(base, continued)
+    new = start(base, request="버튼 문구를 바꾸면 가입이 늘까?")
+    wait(base, new)
+
+    _, running = request(f"{base}/api/conversations")
+    assert running == [
+        {"conversation": continued, "spec_id": "my-experiment", "title": spec_data_ko["title"]},
+        {"conversation": new, "spec_id": None, "title": "버튼 문구를 바꾸면 가입이 늘까?"},
+    ]
+    for cid in (continued, new):
+        request(f"{base}/api/conversations/{cid}/stop", {})

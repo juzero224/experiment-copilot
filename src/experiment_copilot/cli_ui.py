@@ -29,7 +29,7 @@ from experiment_copilot import (
     text,
 )
 from experiment_copilot.agent.client import MissingApiKeyError
-from experiment_copilot.cli_ui_design import ApiError, Conversation
+from experiment_copilot.cli_ui_design import ApiError, Conversation, history_events
 from experiment_copilot.cli_ui_strings import STRINGS
 from experiment_copilot.models import ExperimentSpec
 
@@ -168,6 +168,7 @@ class LocalServer(ThreadingHTTPServer):
             "design_html": markdown_html.render(written),
             "conversation_html": markdown_html.render(record) if record else "",
             "report_html": cli_ui_analysis.saved_report(path, spec),  # with charts (D-65)
+            "conversation_events": history_events(path.parent, text.language(spec.request)),
         }
 
     def receive(self, name: str, options: dict, body: "cli_ui_analysis.Body") -> dict:
@@ -226,7 +227,7 @@ class LocalServer(ThreadingHTTPServer):
         """Conversations still running, so a reloaded page can pick them up again."""
         with self._lock:
             running = [(cid, c) for cid, c in self.conversations.items() if not c.ended]
-        return [{"conversation": cid, "spec_id": c.spec_id()} for cid, c in running]
+        return [dict(conversation=cid, spec_id=c.spec_id(), title=c.title) for cid, c in running]
 
     def conversation(self, cid: str) -> "Conversation":
         found = self.conversations.get(cid)
