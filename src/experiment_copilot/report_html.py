@@ -13,12 +13,20 @@ and a dark set; the local screen gets the same fragment and loads the same scrip
 from html import escape
 from pathlib import Path
 
-from experiment_copilot import analysis_report, markdown_html, report_charts, report_explore, text
+from experiment_copilot import (
+    analysis_report,
+    markdown_html,
+    report_charts,
+    report_explore,
+    report_segments,
+    text,
+)
 from experiment_copilot.analysis_models import AnalysisResult
 from experiment_copilot.models import ExperimentSpec
 
 MARK = "@@EXPCOPILOT-CHARTS@@"  # stands where the charts go; markdown_html keeps it as is
 EXPLORE_MARK = "@@EXPCOPILOT-EXPLORE@@"  # where the look at the data goes (D-66)
+SEGMENT_MARK = "@@EXPCOPILOT-SEGMENTS@@"  # the segment charts, under their heading (D-69)
 SCRIPT = Path(__file__).parent / "web" / "report.js"
 
 # Chart colors (§10.2.1): one blue for treatment, estimates and fills; gray for control;
@@ -115,6 +123,11 @@ def fragment(result: AnalysisResult, spec: ExperimentSpec, report_md: str) -> st
     head, body = report_explore.section(result, spec, lang)
     explore = ["", EXPLORE_MARK, ""] if body else []
     marked = [*lines[:at], "", MARK, "", *lines[at:after], *explore, *lines[after:]]
+    segment_figures = report_segments.figures(result, spec, lang)
+    segment_heading = "## " + text.tr(lang, report_segments.HEADING)
+    if segment_figures and segment_heading in marked:
+        under = marked.index(segment_heading) + 3  # after the heading and its first paragraph
+        marked[under:under] = ["", SEGMENT_MARK, ""]
     rendered = markdown_html.render("\n".join(marked))
     style = VIZ_STYLE + (SERIES_STYLE if result.decisions is not None else "")
     charts = f"<style>{style}</style>{_root(figures, lang)}"
@@ -122,6 +135,8 @@ def fragment(result: AnalysisResult, spec: ExperimentSpec, report_md: str) -> st
     if body:
         section = f'<section class="viz-explore">{head}{_root(body, lang)}</section>'
         rendered = rendered.replace(f"<p>{EXPLORE_MARK}</p>", section, 1)
+    if segment_figures:
+        rendered = rendered.replace(f"<p>{SEGMENT_MARK}</p>", _root(segment_figures, lang), 1)
     return rendered
 
 

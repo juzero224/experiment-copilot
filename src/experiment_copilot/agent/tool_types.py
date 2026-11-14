@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from experiment_copilot import design
 from experiment_copilot.agent import tables
-from experiment_copilot.models import ExperimentSpec, Metric, Variant
+from experiment_copilot.models import ExperimentSpec, Metric, SegmentSpec, Variant
 
 InputField = Literal[
     "baseline_rate",
@@ -85,6 +85,11 @@ class UpdateExperimentArgs(ToolArgs):
     )
     open_questions: list[str] | None = None
     assumptions: list[str] | None = None
+    segments: list[SegmentSpec] | None = Field(
+        None,
+        description="Replaces the segments: subgroups to look at after the experiment, each "
+        "a results CSV column the user named and what it divides by. Exploratory only.",
+    )
 
 
 class SetMetricsArgs(ToolArgs):

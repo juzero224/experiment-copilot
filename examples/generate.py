@@ -161,6 +161,8 @@ ABN_SPEC = SPEC | {
         {"key": "B", "role": "treatment", "description": "New button design"},
         {"key": "C", "role": "treatment", "description": "Larger current button"},
     ],
+    # Registered before the experiment (D-69): the analysis shows signups by platform.
+    "segments": [{"column": "platform", "description": "The visitor's device: ios or android"}],
 }
 # name -> {variant: (users, signup rate, error rate)}, then each treatment's decision
 ABN_SCENARIOS = {
@@ -211,14 +213,16 @@ def main_abn(root: Path = HERE / "buttons_abn") -> None:
     storage.save_spec(spec, root / "spec.json")
     storage.save_text(root / "design.md", design_report.render_design(spec))
     rng = np.random.default_rng(ABN_SEED)
+    devices = np.random.default_rng(ABN_SEED + 1)  # its own seed: the metrics stay the same
     for name, (groups, expected) in ABN_SCENARIOS.items():
-        lines = ["user_id,variant,signup,had_error"]
+        lines = ["user_id,variant,signup,had_error,platform"]
         for key, (users, signup, error) in groups.items():
             signed_up = rng.random(users) < signup
             errored = rng.random(users) < error
+            ios = devices.random(users) < 0.5
             lines += [
-                f"{key}{i:05d},{key},{int(s)},{int(e)}"
-                for i, (s, e) in enumerate(zip(signed_up, errored, strict=True))
+                f"{key}{i:05d},{key},{int(s)},{int(e)},{'ios' if d else 'android'}"
+                for i, (s, e, d) in enumerate(zip(signed_up, errored, ios, strict=True))
             ]
         storage.save_text(root / "data" / f"{name}.csv", "\n".join(lines) + "\n")
         analyze(root, spec, name, YES, expected, ABN_ROOT)

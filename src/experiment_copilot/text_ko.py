@@ -1723,4 +1723,85 @@ KO: dict[str, str] = {
         "중복, 둘 이상의 그룹에 나온 id는 합계로 확인할 수 없고, U05의 답은 사용자 "
         "진술입니다. 이 분석이 확인하지 못한 항목은 여전히 남아 있습니다."
     ),
+    # Segment analysis (D-69) ---------------------------------------------------------
+    "Segment analysis (exploratory, not used for the decision)": (
+        "세그먼트 분석 (탐색적, 판단에 쓰지 않음)"
+    ),
+    "The primary metric `{metric}` for each value of these columns. Nothing in this section "
+    "changes the decision guidance above. Segments are assumed to be set before assignment; "
+    "a trait the change itself could alter would bias the comparison.": (
+        "아래 열의 값마다 Primary 지표 `{metric}`를 보여 줍니다. 이 섹션은 위의 의사결정 가이드를 "
+        "바꾸지 않습니다. 세그먼트는 배정 전에 정해진 속성이라고 가정합니다. 변경 자체가 바꿀 수 "
+        "있는 속성이면 비교가 치우칠 수 있습니다."
+    ),
+    "looked at after the results, so a difference may be chance": (
+        "결과를 본 뒤 고른 사후 탐색이라 차이가 우연일 수 있음"
+    ),
+    "registered in the design": "설계에 등록",
+    "Not analyzed: {problem}": "분석하지 않음: {problem}",
+    "Segment": "세그먼트",
+    "{m} segments, each compared at {level_p} / {m} = {corrected} (Bonferroni) with {level} "
+    "confidence intervals.": (
+        "세그먼트 {m}개를 각각 {level_p} / {m} = {corrected}(Bonferroni)로 비교하고 {level} "
+        "신뢰구간을 씁니다."
+    ),
+    "Whether the effect differs between segments could not be tested (fewer than two "
+    "segments could be tested).": (
+        "세그먼트 사이 효과가 다른지 검정할 수 없었습니다(검정할 수 있는 세그먼트가 둘보다 적음)."
+    ),
+    "The effect differs between these segments (Cochran's Q = {q}, df {df}, {p}). "
+    "Exploratory: it does not change the decision.": (
+        "이 세그먼트들 사이에서 효과가 다릅니다(Cochran Q = {q}, 자유도 {df}, {p}). 탐색적인 "
+        "결과라 판단을 바꾸지 않습니다."
+    ),
+    "No evidence that the effect differs between these segments (Cochran's Q = {q}, df "
+    "{df}, {p}). This does not show that it is the same.": (
+        "이 세그먼트들 사이에서 효과가 다르다는 근거는 없습니다(Cochran Q = {q}, 자유도 {df}, "
+        "{p}). 효과가 같다는 뜻은 아닙니다."
+    ),
+    "Columns looked at after the results in this experiment so far: {names}. A difference "
+    "found by trying column after column may be chance.": (
+        "이 실험에서 지금까지 사후로 본 열: {names}. 열을 바꿔 가며 찾은 차이는 우연일 수 있습니다."
+    ),
+    "Not looked at (only the first {max} other columns are): {names}.": (
+        "보지 않은 열(그 밖의 열은 앞의 {max}개만 봅니다): {names}."
+    ),
+    "- Segments: each value's interval at the primary metric's level divided by the number "
+    "of values in that column (Bonferroni); whether the effect differs between segments, "
+    "Cochran's Q at {alpha}. Exploratory only.": (
+        "- 세그먼트: 값마다의 신뢰구간은 Primary 지표의 검정 수준을 그 열의 값 수로 나눈 "
+        "수준(Bonferroni), 세그먼트 사이 효과 차이는 유의수준 {alpha}의 Cochran Q. 탐색용입니다."
+    ),
+    "The results CSV has no column `{column}`.": "결과 CSV에 `{column}` 열이 없습니다.",
+    "{n} rows have no value in this column. Values are not filled in or guessed; fix the "
+    "source data to analyze it.": (
+        "이 열에 값이 없는 행이 {n}개 있습니다. 값을 채우거나 추측하지 않으니, 분석하려면 원본 "
+        "데이터를 고치세요."
+    ),
+    "Every row has the same value, so there is nothing to compare.": (
+        "모든 행의 값이 같아 비교할 것이 없습니다."
+    ),
+    "It has {n} values, more than {max} (an id or a number rather than a segment).": (
+        "값이 {n}종류로 {max}개보다 많습니다(세그먼트가 아니라 ID나 숫자로 보입니다)."
+    ),
+    "Segments {names}: the analysis shows the primary metric for each value, exploratory "
+    "only. They never change the decision, and their intervals are corrected for the number "
+    "of values.": (
+        "세그먼트 {names}: 분석은 값마다 Primary 지표를 탐색용으로만 보여 줍니다. 판단을 바꾸지 "
+        "않고, 신뢰구간은 값 수로 보정합니다."
+    ),
+    "Segment columns must be other columns of the results CSV than the id, the variant, the "
+    "time and the metrics, each registered once: {names}.": (
+        "세그먼트 열은 ID·변형·시간·지표가 아닌 결과 CSV의 열이어야 하고 한 번씩만 등록해야 "
+        "합니다: {names}."
+    ),
+    "Segments (exploratory)": "세그먼트 (탐색용)",
+    "What it divides the units by": "나누는 기준",
+    "The analysis shows the primary metric for each value of these columns. They never "
+    "change the decision, and each column's intervals are corrected for its number of "
+    "values. Other columns of the results CSV are also looked at, marked as looked at after "
+    "the results.": (
+        "분석은 이 열의 값마다 Primary 지표를 보여 줍니다. 판단을 바꾸지 않고, 열마다 신뢰구간을 "
+        '값 수로 보정합니다. 결과 CSV의 다른 열도 "사후 탐색" 표시와 함께 봅니다.'
+    ),
 }

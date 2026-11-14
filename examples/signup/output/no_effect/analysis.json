@@ -275,8 +275,10 @@
     "looks": [
       1.041938004688721
     ],
-    "false_positive": null
+    "false_positive": null,
+    "posthoc": []
   },
   "exploration": null,
-  "decisions": null
+  "decisions": null,
+  "segments": null
 }

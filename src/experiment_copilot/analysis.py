@@ -15,6 +15,7 @@ from experiment_copilot import (
     __version__,
     design,
     exploration,
+    segments,
     stats,
     stats_means,
     stats_noninferiority,
@@ -179,6 +180,7 @@ def analyze(
         # The primary's own level: per treatment with several (§6.7.7, D-68).
         history=_looks(history, progress, design.primary_alpha(spec)),
         exploration=exploration.explore(loaded, spec, quality, COMPARE),
+        segments=segments.analyze(loaded, spec, quality, COMPARE, history),  # D-69
     )
 
 

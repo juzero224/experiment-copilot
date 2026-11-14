@@ -40,6 +40,7 @@ class LoadedCsv:
     frame: pd.DataFrame  # every cell is text with surrounding spaces removed
     info: InputInfo
     warnings: tuple[str, ...]
+    header: tuple[str, ...] = ()  # every column of the file, read or not (D-69)
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,7 @@ def load_csv(
     data_format: DataFormat = "auto",
     columns: set[str] | None = None,
     shown_path: Path | None = None,
+    extra_columns: int = 0,
 ) -> LoadedCsv:
     """Read a results CSV (§8.1, §8.2). Raises OSError or DataError.
 
@@ -81,6 +83,8 @@ def load_csv(
     the format is still decided from the whole header. "auto" reads an aggregated CSV
     when there is a users column and no id column (D-53). `shown_path` is the path to
     record and show when the file is a temporary copy (the local screen, D-54).
+    `extra_columns` keeps that many more columns, in header order, for segments looked
+    at after the results (D-69).
     """
     t = text.translator(lang)
     shown = shown_path or path
@@ -95,7 +99,7 @@ def load_csv(
                 dtype=str,
                 keep_default_na=False,
                 na_filter=False,
-                usecols=_kept(names, columns),
+                usecols=_kept(names, columns, extra_columns),
             )
             break
         except UnicodeDecodeError as error:
@@ -144,7 +148,12 @@ def load_csv(
         if record.is_file()
         else None,
     )
-    return LoadedCsv(frame=frame, info=info, warnings=warnings)
+    return LoadedCsv(
+        frame=frame,
+        info=info,
+        warnings=warnings,
+        header=tuple(str(name).strip() for name in names),
+    )
 
 
 def needed_columns(
@@ -159,15 +168,17 @@ def needed_columns(
     for m in spec.metrics:
         if m.type == "continuous":
             columns.update((m.column or m.name) + suffix for suffix in TOTALS_SUFFIXES)
-    return columns
+    return columns | {s.column for s in spec.segments}  # registered segments (D-69)
 
 
-def _kept(names: list[str], columns: set[str] | None):
-    """usecols for read_csv: the wanted columns as they are written in the header, or the
-    first column alone when none is there, so the row count is still right."""
+def _kept(names: list[str], columns: set[str] | None, extra: int = 0):
+    """usecols for read_csv: the wanted columns as they are written in the header, and up
+    to `extra` others in header order, or the first column alone when none is there, so
+    the row count is still right."""
     if columns is None:
         return None
     kept = [name for name in names if str(name).strip() in columns]
+    kept += [name for name in names if str(name).strip() not in columns][:extra]
     return kept or names[:1]
 
 

@@ -11,6 +11,7 @@ from experiment_copilot import (
     decision,
     interim,
     report_results,
+    report_segments,
     report_treatments,
     text,
 )
@@ -204,6 +205,8 @@ def render_report(
                 *bullets(guidance.before_launch, lang),
             ]
 
+    lines += report_segments.section(result, spec, lang)  # exploratory (D-69)
+
     alpha = spec.inputs.alpha.value
     lines += [
         "",
@@ -216,6 +219,7 @@ def render_report(
             level=f"{1 - alpha:.0%}",
         ),
         *([report_treatments.method_line(spec, lang)] if several else []),
+        *([report_segments.method_line(spec, lang)] if result.segments else []),
         t(
             "- Difference interval: Δ ± z·SE with SE = √(p_c(1−p_c)/n_c + p_t(1−p_t)/n_t). "
             "Relative interval: on the log scale of p_t / p_c."

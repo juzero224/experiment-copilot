@@ -76,3 +76,8 @@ def test_stats_peeking_uses_only_config():
 def test_stats_multiple_uses_no_project_module():
     """The A/B/n correction (D-68) is plain arithmetic on α."""
     assert project_modules(PACKAGE / "stats_multiple.py") == set()
+
+
+def test_stats_segments_uses_only_the_result_models():
+    """Heterogeneity between segments (D-69) stays as pure as stats.py."""
+    assert project_modules(PACKAGE / "stats_segments.py") <= {"analysis_models"}

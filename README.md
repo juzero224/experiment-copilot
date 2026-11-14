@@ -394,6 +394,14 @@ Everything except the design conversation works offline:
   sample ratio check covers every group. Each treatment gets its own decision from its
   own results; treatments are never compared with each other or ranked, and when several
   are candidates for launch review, choosing one is yours.
+- **Segments (v0.9):** the analysis shows the primary metric for each value of a column,
+  such as platform: columns registered in the design before the experiment, and every
+  other column of the results CSV (up to 10, not the id, variant, time or metrics),
+  marked as looked at after the results, with every such column of the experiment so
+  far. Each column's intervals are corrected for its number of values (Bonferroni), and
+  Cochran's Q says whether the effect differs between segments. Exploratory only: never
+  used for the decision and never sent to the AI. A column with a blank value, a single
+  value or more than 10 values is not analyzed, and the report says why.
 - **Guardrails** are not corrected for multiple comparisons; each one shows the worst
   change its interval allows, because "not significant" is not "safe". Secondary
   metrics are exploratory and never affect the decision.
@@ -424,8 +432,9 @@ Everything except the design conversation works offline:
 - Not supported: medians and other quantiles, factorial (multivariate) tests, comparing
   treatments with each other, sequential, Bayesian or CUPED analysis, one-sided tests and
   non-inferiority for primary or secondary metrics (guardrails have it, v0.5),
-  multiple-comparison correction beyond the primary metric across treatments, segment
-  analysis, session
+  multiple-comparison correction beyond the primary metric across treatments,
+  segment results for guardrail or secondary metrics or as a basis for the decision,
+  session
   randomization, randomizing one unit but analyzing another (for example accounts
   assigned, users analyzed), and analysis without a prior design.
 - Not checked, and listed as such in every report: whether assignment was truly random,

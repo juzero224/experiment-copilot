@@ -280,7 +280,8 @@
     "looks": [
       1.041938004688721
     ],
-    "false_positive": null
+    "false_positive": null,
+    "posthoc": []
   },
   "exploration": {
     "distributions": [],
@@ -709,5 +710,6 @@
     },
     "trend_problem": null
   },
-  "decisions": null
+  "decisions": null,
+  "segments": null
 }

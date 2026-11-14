@@ -125,10 +125,30 @@ Each treatment is compared with the control and decided on its own. Treatments a
 - The items this analysis did not check (N01–N06).
 - What the lower end of the primary metric's confidence interval would mean for your business.
 
+## Segment analysis (exploratory, not used for the decision)
+
+The primary metric `signup` for each value of these columns. Nothing in this section changes the decision guidance above. Segments are assumed to be set before assignment; a trait the change itself could alter would bias the comparison.
+
+### `platform` (registered in the design)
+
+2 segments, each compared at 0.025 / 2 = 0.0125 (Bonferroni) with 98.75% confidence intervals.
+
+| Segment | Variant | Control | Treatment | Difference (CI) | p-value | Result |
+|---|---|---|---|---|---|---|
+| ios | `B` | 10.41% (245 / 2,354) | 12.86% (298 / 2,318) | +2.45 pp (+0.11 pp to +4.79 pp) | 0.009 | improved (significant) |
+| ios | `C` | 10.41% (245 / 2,354) | 11.96% (278 / 2,325) | +1.55 pp (-0.75 pp to +3.85 pp) | 0.093 | no significant difference |
+| android | `B` | 9.51% (223 / 2,346) | 12.89% (307 / 2,382) | +3.38 pp (+1.10 pp to +5.67 pp) | 0.00022 | improved (significant) |
+| android | `C` | 9.51% (223 / 2,346) | 12.46% (296 / 2,375) | +2.96 pp (+0.69 pp to +5.23 pp) | 0.0011 | improved (significant) |
+
+`B`: No evidence that the effect differs between these segments (Cochran's Q = 0.509, df 1, p = 0.48). This does not show that it is the same.
+
+`C`: No evidence that the effect differs between these segments (Cochran's Q = 1.18, df 1, p = 0.28). This does not show that it is the same.
+
 ## Method and assumptions
 
 - Test: two-sided two-proportion z-test, unpooled variance, Wald interval. Significance level 0.05, 95% confidence intervals.
 - Several treatments: each is compared with the control alone. The primary metric is tested at 0.05 / 2 = 0.025 (Bonferroni) with 97.5% confidence intervals; guardrail and secondary metrics are not corrected. Treatments are not compared with each other.
+- Segments: each value's interval at the primary metric's level divided by the number of values in that column (Bonferroni); whether the effect differs between segments, Cochran's Q at 0.05. Exploratory only.
 - Difference interval: Δ ± z·SE with SE = √(p_c(1−p_c)/n_c + p_t(1−p_t)/n_t). Relative interval: on the log scale of p_t / p_c.
 - A metric is not tested when a group has fewer than 10 conversions or non-conversions; no other test is substituted.
 - Sample ratio mismatch: chi-square goodness of fit against the planned split, flagged when p < 0.001.
@@ -144,7 +164,7 @@ Each treatment is compared with the control and decided on its own. Treatments a
 
 - Tool version: 0.1.0
 - Input: `examples/buttons_abn/data/one_harms.csv` (14,100 rows, utf-8-sig)
-- Input SHA-256: `b8fbe393687425a0267a5283ea7dcd085bd51d9dc07ad0b0484c7446cb42713b`
+- Input SHA-256: `7d2424ca568b7db77f60da9c22c360dba3ed734a231e0741d73d9f92b97422d5`
 - Spec: `examples/buttons_abn/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/buttons_abn/data/one_harms.csv --spec examples/buttons_abn/spec.json --no-llm`
 - Your answers: U01 yes, U02 yes, U03 yes, U04 yes (recorded 2026-11-07 00:00 UTC)

@@ -141,5 +141,6 @@
     "A release during the test could change the page; no other signup changes ship"
   ],
   "open_questions": [],
-  "assumptions": []
+  "assumptions": [],
+  "segments": []
 }

@@ -36,7 +36,9 @@ the tests check that the committed files match.
 `C` a larger current button. With two treatments every group gets a third of the
 visitors, and each button is compared with the current one at 0.05 / 2 = 0.025
 (Bonferroni), so the plan needs 4,648 users per group, 13,944 in total, and 14 days.
-Each button gets its own decision; the buttons are not compared with each other.
+Each button gets its own decision; the buttons are not compared with each other. The
+design registers `platform` as a segment (v0.9), so each report also shows signups by
+platform, exploratory only.
 
 | Scenario | What happened | Decision guidance |
 |---|---|---|

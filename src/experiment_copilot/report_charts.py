@@ -117,7 +117,7 @@ def _metric(ms: list[MetricResult], spec: ExperimentSpec, lang: str, note: str |
             f'<p class="viz-sub">{escape(t("Group values"))}</p>',
             _groups(ms, spec, lang),
             f'<p class="viz-sub">{escape(_interval_title(m, spec, lang))}</p>',
-            _interval(ms, spec, lang),
+            interval(ms, spec, lang),
         ],
         code=True,
         metric=m.metric,
@@ -159,9 +159,11 @@ def _groups(ms: list[MetricResult], spec: ExperimentSpec, lang: str) -> str:
     return svg(height, "; ".join(summary), parts)
 
 
-def _interval(ms: list[MetricResult], spec: ExperimentSpec, lang: str) -> str:
+def interval(
+    ms: list[MetricResult], spec: ExperimentSpec, lang: str, labels: list[str] | None = None
+) -> str:
     """Each estimate and its interval against 0 and the reference lines, on one axis: one
-    row, or one per treatment (D-68)."""
+    row, or one per treatment (D-68), or one per given label (segments, D-69)."""
     t = text.translator(lang)
     m = ms[0]
     relative_axis = (
@@ -198,8 +200,12 @@ def _interval(ms: list[MetricResult], spec: ExperimentSpec, lang: str) -> str:
         css = "viz-ci" if x.outcome != "not_testable" else "viz-ci viz-untested"
         css += slot(spec, key) if x.outcome != "not_testable" else ""
         shown = f"{fmt(estimate)} ({fmt(low)} ~ {fmt(high)})"
-        summary.append(shown if len(ms) == 1 else f"{key}: {shown}")
-        if len(ms) == 1:
+        summary.append(
+            f"{labels[i]}: {shown}" if labels else shown if len(ms) == 1 else f"{key}: {shown}"
+        )
+        if labels is not None:
+            name = labels[i]
+        elif len(ms) == 1:
             name = t("Difference") if not relative_axis else t("Relative")
         else:
             name = f"{t('Treatment')} {key}"

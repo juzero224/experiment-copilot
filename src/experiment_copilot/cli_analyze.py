@@ -18,6 +18,7 @@ from experiment_copilot import (
     analysis_report,
     checks,
     cli,
+    config,
     decision,
     history,
     interim,
@@ -119,7 +120,15 @@ def analyze_command(
         )
     try:
         columns = data.needed_columns(spec, user_col, variant_col)
-        loaded = data.load_csv(data_path, encoding, user_col, lang, data_format, columns)
+        loaded = data.load_csv(
+            data_path,
+            encoding,
+            user_col,
+            lang,
+            data_format,
+            columns,
+            extra_columns=config.SEGMENT_MAX_POSTHOC,  # segments after the results (D-69)
+        )
     except OSError as error:
         cli._fail(t("Cannot read {path}: {error}", path=data_path, error=cli._reason(error)), lang)
     except data.DataError as error:

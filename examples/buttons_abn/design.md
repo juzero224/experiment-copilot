@@ -53,6 +53,14 @@
 | `signup` | primary | binary | increases | Share of visitors who complete signup | `signup` | yes |
 | `had_error` | guardrail | binary | decreases | Share of visitors who hit an error during signup | `had_error` | yes |
 
+## Segments (exploratory)
+
+The analysis shows the primary metric for each value of these columns. They never change the decision, and each column's intervals are corrected for its number of values. Other columns of the results CSV are also looked at, marked as looked at after the results.
+
+| CSV column | What it divides the units by |
+|---|---|
+| `platform` | The visitor's device: ios or android |
+
 ## Design inputs
 
 | Input | Value | Source |
@@ -179,6 +187,7 @@ Every report lists these as not checked.
 |---|---|---|
 | D028 | info | No acceptable worsening for: `had_error`. A result that is not significant will not mean these are safe, and they do not count toward launch. Set the largest worsening you could accept to have it checked. |
 | D032 | info | 2 treatments: each is compared with the control alone, and the primary metric is tested at 0.05 / 2 = 0.025 (Bonferroni), so the chance of a false positive for any treatment stays at or below 0.05. The sample size uses the same level. Treatments are not compared with each other. |
+| D034 | info | Segments platform: the analysis shows the primary metric for each value, exploratory only. They never change the decision, and their intervals are corrected for the number of values. |
 
 ## Risks and how they are handled
 

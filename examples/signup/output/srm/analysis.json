@@ -280,8 +280,10 @@
       0.9377442042198489,
       1.0
     ],
-    "false_positive": 0.06164018182304987
+    "false_positive": 0.06164018182304987,
+    "posthoc": []
   },
   "exploration": null,
-  "decisions": null
+  "decisions": null,
+  "segments": null
 }

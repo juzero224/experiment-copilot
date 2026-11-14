@@ -59,7 +59,12 @@ def earlier(spec_path: Path, spec: ExperimentSpec, input_sha256: str) -> Analysi
         )
 
     looks: dict[str, PastLook] = {}
+    posthoc: dict[str, None] = {}  # every earlier post-hoc segment column, first seen first
     for folder, result in sorted(records, key=lambda record: record[1].analyzed_at):
+        if result.spec_id == spec.id and result.segments is not None:  # D-69
+            posthoc.update(
+                dict.fromkeys(c.column for c in result.segments.columns if not c.registered)
+            )
         sha256 = result.input.sha256
         if result.spec_id != spec.id or not result.metrics or sha256 == input_sha256:
             continue
@@ -74,7 +79,9 @@ def earlier(spec_path: Path, spec: ExperimentSpec, input_sha256: str) -> Analysi
             sample_progress=progress,
             early=progress < 1 or fetched_early or checks.too_early(spec, result.analyzed_at),
         )
-    return AnalysisHistory(earlier=list(looks.values()), unreadable=unreadable)
+    return AnalysisHistory(
+        earlier=list(looks.values()), unreadable=unreadable, posthoc=list(posthoc)
+    )
 
 
 def sample_progress(result: AnalysisResult) -> float:

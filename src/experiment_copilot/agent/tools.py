@@ -133,6 +133,7 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
         "measurement_window": [args.measurement_window],
         "assignment_source": [args.assignment_source],
         "risks": args.risks,
+        "segments": [s.description for s in args.segments or []],
     }
     skip = set()
     source = args.assignment_source
@@ -146,6 +147,7 @@ def _update_experiment(spec: ExperimentSpec, args: UpdateExperimentArgs, message
         "risks",
         "open_questions",
         "assumptions",
+        "segments",  # D-69
     ):
         value = getattr(args, name)
         if name in skip:

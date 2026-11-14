@@ -9,6 +9,7 @@ validation.py. Messages are written in the request's language (D-41).
 from experiment_copilot import (
     __version__,
     report,
+    segments,
     stats,
     stats_means,
     stats_multiple,
@@ -44,7 +45,7 @@ def recompute(spec: ExperimentSpec) -> ExperimentSpec:
 
 
 def validate_design(spec: ExperimentSpec) -> list[ValidationIssue]:
-    """Deterministic design checks D001-D030 (§7)."""
+    """Deterministic design checks D001-D034 (§7)."""
     lang = text.language(spec.request)
     t = text.translator(lang)
     issues = [
@@ -52,6 +53,7 @@ def validate_design(spec: ExperimentSpec) -> list[ValidationIssue]:
         *validation.metric_issues(spec, t),
         *validation.input_issues(spec, primary_metric(spec), t),
         *validation_guardrails.guardrail_issues(spec, t),
+        *segments.spec_issues(spec, t),  # D-69
     ]
     plan = _plan(spec)
     issues += validation.plan_issues(plan, t)

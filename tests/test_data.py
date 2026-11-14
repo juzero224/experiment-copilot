@@ -331,9 +331,15 @@ def test_only_the_needed_columns_are_read_and_nothing_else_changes(tmp_path, spe
     assert slim.info.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
     at = datetime(2026, 11, 12, tzinfo=UTC)
     answers = {f"U0{i}": "yes" for i in range(1, 5)}
-    assert analyze(spec, slim, check_quality(slim, spec), answers, at) == analyze(
-        spec, whole, check_quality(whole, spec), answers, at
-    )
+    from_slim = analyze(spec, slim, check_quality(slim, spec), answers, at)
+    from_whole = analyze(spec, whole, check_quality(whole, spec), answers, at)
+    # The other columns are only looked at as segments after the results (D-69).
+    assert from_slim.segments is None
+    assert [(c.column, c.registered, bool(c.problem)) for c in from_whole.segments.columns] == [
+        ("memo", False, True),  # 30 values
+        ("country", False, True),  # one value
+    ]
+    assert from_slim == from_whole.model_copy(update={"segments": None})
 
 
 def test_needed_columns_that_are_missing_are_still_reported(tmp_path, spec_data):

@@ -130,6 +130,7 @@
 | D-66 | 리포트에서 데이터 살펴보기 (v0.7, 기준 문서 1.8) | `analyze`(CLI와 화면)는 사용자 단위 CSV가 품질 검사를 통과하면 데이터 살펴보기를 계산해 `analysis.json`의 `exploration`에 집계로만 남기고, `report.html`의 통계 결과 섹션 다음에 "데이터 살펴보기" 섹션으로 그린다: (1) 연속형 지표의 값, 비율 지표의 분자와 분모의 그룹별 히스토그램(공통 구간, 상위 1%는 한 칸)과 분위수 표, (2) 선택 열 `assigned_at`이 있으면 날짜별 새 단위 수, 누적 처리군 비율, 지표마다 그룹별 누적 값과 누적 차이·(1−α) 신뢰구간(최종 분석과 같은 함수라 마지막 날은 최종 결과와 같다). `report.html`은 파일 안의 스크립트(`web/report.js`, 화면도 같은 파일)로 툴팁·십자선, 표 정렬, 지표 고르기를 한다. `report.md`, 판단, LLM payload는 바뀌지 않는다 | 사용자 결정 (2026-11-13): "그룹별 분포", "시간에 따른 추이"(누적 차이와 신뢰구간까지), "직접 만져 보는 리포트"(파일 안 스크립트 허용), 기준 문서 변경 승인, NX-1 앞에 먼저. 결과 표의 평균만으로는 긴 꼬리, 0의 비중, 배정 흐름을 볼 수 없다. 날짜별 구간은 peeking을 부추길 수 있어 판단 근거가 아니라는 표시와 거짓 양성 경고를 같이 둔다(D-64). 시간 열이 깨졌으면 추측하지 않고 그리지 않는다(CLAUDE.md 규칙 15). 스크립트는 점진적 향상이라 꺼져도 내용은 같다 |
 | D-67 | 허용 한도 안의 유의한 Guardrail 악화 (기준 문서 1.9) | 허용 한도를 정한 Guardrail이 유의하게 나빠졌어도(`degradation`) 신뢰구간이 한도 안이면(`non_inferior`) 규칙 2(`DO_NOT_LAUNCH`)에 걸리지 않는다(§6.7.3). Primary가 개선이면 `LAUNCH_CANDIDATE`이고, 근거에 "유의하게 나빠졌지만 허용 한도 안"을, 출시 전 확인 목록에 "이 악화를 받아들일지 결정"을 넣는다. Primary가 유의하지 않으면 `NO_CLEAR_BENEFIT`에 같은 근거를 더한다. 허용 한도가 없거나 비열등이 아닌 Guardrail의 유의한 악화는 그대로 `DO_NOT_LAUNCH`다. D-63의 "한도 안이어도 `DO_NOT_LAUNCH`"를 대체한다 | 사용자 결정 (2026-11-13, O-7): 기준 문서 변경 승인, "출시 검토 후보", Primary가 유의하지 않으면 "개선 근거 없음 + 근거 한 줄". 한도는 사용자가 설계를 확정하기 전에 받아들일 수 있다고 정한 폭이라, 그 안의 악화로 출시 비권장을 내면 한도가 판단에 쓰이지 않는다. 악화가 확실하다는 사실은 숨기지 않고 근거와 확인 목록에 남기고, 받아들일지는 사용자가 정한다(CLAUDE.md 규칙 8). 한도가 없는 악화는 받아들일 폭을 미리 정하지 않았으므로 보수적인 규칙을 그대로 둔다 |
 | D-68 | A/B/n 테스트와 다중 비교 보정 (v0.8, 기준 문서 1.10) | spec의 변형은 대조군 1개와 처리군 1~`MAX_TREATMENTS`(4)개다(D001). 처리군이 k ≥ 2개이면 모든 그룹이 같은 비율로 배정되고(`treatment_share`는 0.5만, D031), MDE는 모든 처리군에 하나다. Primary는 처리군마다 대조군과 비교하고 유의수준 α_P = α/k(Bonferroni)로 검정하며 같은 수준의 신뢰구간을 쓴다(§6.5.5). 표본 크기는 처리군·대조군 한 쌍을 α_P와 같은 비율로 계산한 그룹당 n이고, 계획은 모든 그룹이 n, 합계 (k+1)·n이다(§6.2.3). Guardrail(비열등 포함)과 Secondary는 보정하지 않는다. SRM은 k+1 그룹의 카이제곱(자유도 k)이다(§6.6). 타당성은 실험 전체로 보고, 판단은 처리군마다 §6.7.3 규칙을 그 처리군의 결과로 내린다(`AnalysisResult.decisions`, §6.7.7). 코드는 처리군끼리 검정하거나 순위를 매기지 않고, 출시 검토 후보가 여럿이면 고르는 것은 사용자라고 요약에 쓴다. 처리군이 하나인 설계는 결과와 리포트가 그대로다 | 사용자 결정 (2026-11-14, O-8): 기준 문서 1.10 승인, "최대 4개, 같은 비율", "Bonferroni", "처리군마다 + 후보 요약". Bonferroni는 검정과 같은 수준의 신뢰구간이 있어 검정과 구간이 어긋나지 않고(D-06), 비교 사이의 상관과 상관없이 가족별 1종 오류율 ≤ α다. Holm은 같은 수준의 구간이 없고, Dunnett은 이항·Welch 검정에 다변량 정규 근사가 필요해 검증이 커진다. 같은 비율이면 쌍마다 지금의 두 그룹 공식을 그대로 쓴다. Guardrail을 보정하면 악화를 더 놓치므로 보정하지 않는다. 코드가 "가장 좋은 처리군"을 고르면 선택 편향(승자의 저주)이 생기고, 처리군끼리는 검정하지 않았으므로 판단은 처리군마다만 낸다 |
+| D-69 | 세그먼트 분석 (v0.9, 기준 문서 1.11) | 사용자 단위 CSV의 분석은 Primary를 세그먼트마다 보여 준다. 세그먼트는 (1) 설계를 확정하기 전에 spec의 `segments`에 등록한 열과 (2) 사후 탐색: CSV에서 ID·변형·`users`·시간·지표 열과 등록한 열이 아닌 열을 머리줄 순서로 `SEGMENT_MAX_POSTHOC`개까지 자동으로 본 것이다. 열의 값마다(빈 값이 있거나, 값이 하나뿐이거나, `SEGMENT_MAX_VALUES`개보다 많으면 그 열은 분석하지 않고 이유를 적는다) 처리군마다 대조군과 같은 비교 함수로 Primary를 비교하고, 신뢰구간은 그 열의 세그먼트 수 m으로 보정한다(α_P / m, α_P는 Primary 검정 수준, D-68). 세그먼트 사이 효과 차이는 Cochran Q(세그먼트 둘이면 차이의 z-검정과 같다)로 α에서 본다. 어느 결과도 판단(§6.7.3)에 쓰지 않고, LLM에 보내지 않는다. 사후 탐색 열은 "사후 탐색" 표시와 함께만 보여 주고, 이 실험의 이전 분석과 이번에 사후로 본 열의 목록을 리포트에 적는다(§6.10) | 사용자 결정 (2026-11-14, O-9): 기준 문서 1.11 승인(사후 탐색을 허용하는 문구로 다시 승인), "등록 + 사후 탐색", 사후 열은 "지표·ID가 아닌 모든 열 자동", "Primary만", "탐색적 + Bonferroni", "지금까지 본 사후 열 목록". 사후 탐색은 결과를 보고 열을 바꿔 가며 찾은 차이일 수 있으므로 표시와 이력으로 드러낸다. 세그먼트 문제(빈 값 등)는 본 분석과 판단에 영향이 없으므로 품질 검사 실패로 분석 전체를 막지 않고, 그 열만 분석하지 않는다(규칙 15: 추측해서 채우지 않음). 이질성 검정 하나로 두 세그먼트와 여러 세그먼트를 같은 식으로 다룬다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -140,7 +141,6 @@
 | O-1 | 주당 투입 시간 | 주 5일, 하루 5~6시간 수준을 가정한다. 주 10~15시간이면 §12.5의 Must 범위만 목표로 한다 |
 | O-2 | 언어 정책 | 코드·식별자·CLI 메시지·README·리포트 고정 문구는 영어, `README.ko.md`를 따로 둔다. 대화와 LLM 해석은 사용자 언어를 따른다. 한국어 리포트 템플릿은 Could. **2026-11-07 D-41로 바뀜:** 출력 문구는 요청 언어(영어·한국어)를 따른다. 코드·식별자·README는 그대로 |
 | O-6 | 배포 경로 | v0.1은 `uv tool install git+https://github.com/<owner>/experiment-copilot`와 저장소 clone 후 `uv run`을 기준으로 한다. PyPI 배포는 Could |
-| O-9 | (§12.14 NX-3) 세그먼트 분석의 범위: 어떤 세그먼트를, 판단에 쓰는가, 보정, 세그먼트 사이 효과 차이 검정 | 설계를 확정하기 전에 설계서에 적은 세그먼트(열 이름과 값, 예: 신규·기존, 플랫폼)만 분석한다(사전 등록, 결과를 본 뒤 고른 세그먼트는 분석하지 않는다). 판단에 쓰지 않고 "탐색적"으로만 보여 준다. 세그먼트마다 Primary의 차이와 Bonferroni 보정 신뢰구간(NX-2의 함수), 세그먼트 사이 효과 차이는 이질성 검정(두 세그먼트는 차이의 z-검정, 그 이상은 Cochran Q). 세그먼트의 근사 조건 미달은 `not_testable`. 집계형 CSV는 세그먼트 × 그룹 행이거나 지원하지 않는다 |
 
 ### 0.3 4주 타당성 요약
 
@@ -256,6 +256,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── stats_noninferiority.py # Guardrail 비열등 판정과 표본 크기 (D-63, stats.py가 420줄이라 따로 둠)
 │   ├── stats_peeking.py      # 여러 번 본 결과의 거짓 양성 확률 (D-64)
 │   ├── stats_multiple.py     # A/B/n의 다중 비교 보정 (D-68)
+│   ├── stats_segments.py     # 세그먼트 사이 효과 차이(이질성) 검정 (D-69)
+│   ├── segments.py           # 세그먼트 분석: 열 고르기, 세그먼트별 비교, 이력의 사후 열 (D-69)
 │   ├── design.py
 │   ├── validation.py         # 설계 검증 규칙 D001~D021 (2026-11-10 design.py에서 나눔)
 │   ├── validation_guardrails.py # Guardrail 입력 검증 D025~D030 (D-63, validation.py가 465줄이라 따로 둠)
@@ -274,6 +276,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── analysis_report.py    # report.md (W3-6에서 report.py가 400줄을 넘어 나눔)
 │   ├── report_results.py     # report.md의 통계 결과 섹션 (2026-11-10 analysis_report.py에서 나눔)
 │   ├── report_treatments.py  # 처리군이 여럿인 report.md의 요약·의사결정 가이드 (D-68)
+│   ├── report_segments.py    # report.md·report.html의 세그먼트 분석 섹션 (D-69)
 │   ├── report_charts.py      # report.html의 SVG 차트 (D-65)
 │   ├── report_html.py        # report.html 문서와 화면용 조각 (D-65)
 │   ├── report_explore.py     # report.html의 데이터 살펴보기 섹션과 분포 (D-66)
@@ -326,6 +329,8 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `stats_noninferiority.py` | Guardrail 비열등의 순수 통계 함수(D-63): 신뢰구간의 악화 쪽 끝과 허용 한도 비교(`non_inferior`, §6.5.4), 비열등 검정의 그룹별 필요 표본(`noninferiority_sample_size`, §6.2.2). `stats.py`가 420줄이라 따로 둔다 | I/O, spec 접근, LLM |
 | `stats_peeking.py` | 여러 번 본 결과의 거짓 양성 확률(D-64, §6.7.6): 정보 비율을 하나의 보기로 합치기(`looks`), 재귀 수치 적분(`repeated_false_positive`) | I/O, spec 접근, LLM |
 | `stats_multiple.py` | A/B/n의 다중 비교 보정(D-68, §6.5.5): 처리군마다 쓰는 Primary 유의수준(`bonferroni_alpha`) | I/O, spec 접근, LLM |
+| `stats_segments.py` | 세그먼트 사이 효과 차이의 순수 통계 함수(D-69, §6.10): 그룹 값의 분산(`unit_variance`), Cochran Q(`heterogeneity`) | I/O, spec 접근, LLM |
+| `segments.py` | 세그먼트 분석(D-69, §6.10): 등록·사후 열 고르기, 열 검사(빈 값, 값 수), 세그먼트별 그룹 값과 비교, 이질성, 이력의 사후 열 목록 | 판단, LLM |
 | `design.py` | `recompute(spec)`(파생값 재계산), `validate_design(spec)`(§7 규칙을 입력에서 계산한 계획과 함께 실행), `primary_metric(spec)`, `missing_inputs(inputs)` | LLM 호출, 파일 저장 |
 | `validation.py` | §7 설계 검증 규칙을 묶음별 함수로(변형, 지표, 입력, 계획, 맥락), `out_of_range(field, value)`(입력 허용 범위, 도구와 공유). `design.py`가 455줄이 되어 2026-11-10에 나눴다(§2.3 규칙 5) | 계획 계산, LLM 호출 |
 | `validation_guardrails.py` | Guardrail 입력 검증 D025~D030(D-63)과 계획 표본에 넣을 수 있는 Guardrail 고르기. `validation.py`가 465줄이라 따로 둔다 | 계획 계산, LLM 호출 |
@@ -346,6 +351,7 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `report_results.py` | `report.md`의 통계 결과 섹션: 그룹 크기와 배정 비율 검사 문장, 역할별 지표 표, 가정한 기준 비율 비교(D-50). `analysis_report.py`가 458줄이 되어 2026-11-10에 나눴다 | 계산, LLM |
 | `report_treatments.py` | 처리군이 여럿일 때(D-68) `report.md`에서 달라지는 부분: 머리 표의 판단 칸, 요약(처리군마다 판단·Primary·현재까지의 방향, 후보가 여럿이면 그 문장), 처리군마다의 의사결정 가이드, 어느 처리군의 것인지 적은 다음 행동, 방법 절의 Bonferroni 줄 | 계산, 판단, LLM |
+| `report_segments.py` | 세그먼트 분석 섹션(D-69, §10.2.5): `report.md`의 표와 문장, `report.html`의 세그먼트별 신뢰구간 그림 | 계산, 판단, LLM |
 | `report_charts.py` | `report.html`의 차트(D-65, §10.2.1): 진행률 미터, 지표마다 그룹별 값 막대와 차이·신뢰구간. `AnalysisResult`와 spec만 읽고 SVG 문자열을 만든다. 글자는 모두 이스케이프한다 | 계산, 판단, LLM |
 | `report_html.py` | `report.html` 문서(`document`)와 화면용 조각(`fragment`): `report.md`를 `markdown_html`로 바꾸고 통계 결과 제목 아래에 차트를, 통계 결과 섹션 다음에 데이터 살펴보기 섹션을 넣는다(D-66). 문서에는 `web/report.js`를 넣는다. 색은 CSS 변수(밝은·어두운 모드) | 계산, 판단, LLM |
 | `report_explore.py` | `report.html`의 "데이터 살펴보기" 섹션(D-66, §10.2.2): 제목과 설명, 분포 히스토그램과 분위수 표. `AnalysisResult.exploration`과 spec만 읽고, 그리는 조각(`svg`, `figure_html`, `group_names`, `table_html` 등)은 `report_charts`의 것을 쓴다 | 계산, 판단, LLM |
@@ -373,9 +379,9 @@ Core 안의 import 방향은 `design` → `validation`·`validation_guardrails` 
 
 ### 2.3 의존성 규칙
 
-1. `stats.py`는 프로젝트 모듈 중 `models.py`·`analysis_models.py`와 `config.py`만, `stats_means.py`와 `stats_noninferiority.py`(D-63)는 거기에 `stats.py`만 더해 import한다. `stats_peeking.py`(D-64)는 `config.py`만 쓰고, `stats_multiple.py`(D-68)는 프로젝트 모듈을 쓰지 않는다.
+1. `stats.py`는 프로젝트 모듈 중 `models.py`·`analysis_models.py`와 `config.py`만, `stats_means.py`와 `stats_noninferiority.py`(D-63)는 거기에 `stats.py`만 더해 import한다. `stats_peeking.py`(D-64)는 `config.py`만 쓰고, `stats_multiple.py`(D-68)는 프로젝트 모듈을 쓰지 않으며, `stats_segments.py`(D-69)는 `analysis_models.py`만 쓴다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `analysis_models`, `report_charts`, `report_html`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `stats_peeking`, `stats_multiple`, `history`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `analysis_models`, `report_charts`, `report_html`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `stats_peeking`, `stats_multiple`, `stats_segments`, `segments`, `report_segments`, `history`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -512,6 +518,11 @@ class ExperimentSpec(BaseModel):
     risks: list[str]                        # 위험과 대응 (D-40)
     open_questions: list[str]
     assumptions: list[str]
+    segments: list[SegmentSpec]             # 미리 등록한 세그먼트 열 (D-69)
+
+class SegmentSpec(BaseModel):              # 설계를 확정하기 전에 적은 세그먼트 (D-69)
+    column: str            # 결과 CSV의 열 이름 (예: "platform")
+    description: str       # 무엇으로 나누는지, 사용자의 말 (예: "앱 플랫폼")
 ```
 
 `stats.py`의 결과 모델도 `models.py`에 둔다. `SampleSize`(방법, 목표 전환율, 효과, 그룹별·전체 표본, §6.2)와 `Duration`(일일 실험 유입, 필요·권장 일수, §6.3), `MdeOption`(MDE 트레이드오프 표의 한 행, §6.4)이다. `design.recompute()`가 이 둘과 종료 기준·가정 문구로 `SampleSizePlan`을 만든다.
@@ -693,6 +704,38 @@ class TreatmentDecision(BaseModel):        # 처리군 하나의 판단 (§6.7.7
 - `AssumedBaseline.detectable_rate`: 처리군이 둘 이상이면 α/k와 가장 작은 처리군의 크기로 계산한다.
 - `MetricTrend.treatment: str | None`: 처리군이 둘 이상이면 지표 × 처리군마다 하나이고 그 처리군 키, 하나이면 `None`이다.
 
+세그먼트 분석 (D-69, `analysis_models.py`). 판단에 쓰지 않고 LLM payload에도 넣지 않는다:
+
+```python
+class SegmentResult(BaseModel):            # 세그먼트 값 하나, 처리군 하나의 Primary
+    value: str
+    result: MetricResult                   # 그 세그먼트의 대조군과 처리군, 보정된 수준
+
+class Heterogeneity(BaseModel):            # 처리군 하나의 세그먼트 사이 효과 차이 (§6.10)
+    treatment: str
+    q: float | None                        # 검정할 수 있는 세그먼트가 둘 미만이면 None
+    df: int | None
+    p_value: float | None
+    segments: int                          # Q에 들어간 세그먼트 수
+
+class SegmentColumn(BaseModel):
+    column: str
+    registered: bool                       # 설계에 등록(True) 또는 사후 탐색(False)
+    values: list[str]                      # 분석한 세그먼트 값 (머리줄에 처음 나온 순서)
+    alpha: float                           # 세그먼트 구간의 수준 α_P / m
+    results: list[SegmentResult]           # 값마다 처리군마다
+    heterogeneity: list[Heterogeneity]     # 처리군마다
+    problem: str | None                    # 분석하지 않은 이유 (요청 언어), 그러면 나머지는 빈 값
+
+class SegmentAnalysis(BaseModel):
+    metric: str                            # Primary 지표 이름
+    columns: list[SegmentColumn]           # 등록한 열, 그다음 사후 열
+    not_read: list[str]                    # SEGMENT_MAX_POSTHOC을 넘어 읽지 않은 사후 후보 열
+    posthoc_seen: list[str]                # 이 실험에서 이전 분석과 이번에 사후로 본 열
+```
+
+`AnalysisResult.segments: SegmentAnalysis | None`: 집계형 CSV, 품질 FAIL, Primary를 분석하지 않는 설계, 등록한 열도 사후 후보 열도 없으면 `None`. D-69 전의 결과에는 없다(`None`).
+
 ### 3.4 생명주기
 
 ```text
@@ -847,6 +890,7 @@ expcopilot analyze results.csv --spec experiments/20261024-signup-button/spec.js
 - (D-65) `analysis.json`·`report.md`와 함께 `report.html`도 쓴다(`--out`이 있으면 그 폴더, 사본은 `analyses/`). 요약의 저장 줄에 세 파일을 적는다.
 - (D-64) 질문하기 전에 이전 분석을 읽는다. 계획 전 분석이 있으면 U02 질문 앞에 그 횟수를 적는다. 요약에 거짓 양성 확률 한 줄과 이력 사본 위치를 더한다.
 - 종료 코드: spec·CSV를 읽을 수 없거나 `draft`면 1, 그 밖에는 판단과 상관없이 리포트를 만들었으면 0이다(§4.4).
+- 세그먼트 (D-69): 새 옵션은 없다. 등록한 세그먼트 열은 필요한 열(`needed_columns`)에 들어가고, 사후 탐색을 위해 머리줄 순서로 그 밖의 열을 `SEGMENT_MAX_POSTHOC`개까지 더 읽는다(`load_csv`의 `extra_columns`). 화면의 분석도 같다.
 
 **`fetch`** (v0.4, D-61)
 
@@ -976,7 +1020,7 @@ for turn in 1..AGENT_MAX_TURNS:
 
 | 도구 | 인자 | 동작 | 우선순위 |
 |---|---|---|---|
-| `update_experiment` | `title?`, `slug?`, `context?`, `hypothesis?`, `variants?`, `randomization_unit?`, `measurement_window?`, `assignment_source?`(D-55), `risks?`, `open_questions?`, `assumptions?` | 텍스트 필드 갱신 | Must |
+| `update_experiment` | `title?`, `slug?`, `context?`, `hypothesis?`, `variants?`, `randomization_unit?`, `measurement_window?`, `assignment_source?`(D-55), `risks?`, `open_questions?`, `assumptions?`, `segments?`(D-69) | 텍스트 필드 갱신 | Must |
 | `set_metrics` | `metrics[]` (`name, role, type, definition, desired_direction, column?, data_source?, note?`, `data_source`는 D-55) | 지표 목록 교체 | Must |
 | `record_inputs` | `items[]` (`field, value, evidence, assumed?, metric?`) | 수치·범주 입력 기록. 항목별 evidence 검증(§5.3). `metric`이 있으면 그 Guardrail의 입력(D-63) | Must |
 | `mde_tradeoff` | 없음 | 현재 baseline·트래픽으로 MDE 후보 표 계산(§6.4) | Should |
@@ -1101,6 +1145,7 @@ P4에서 더한 원칙(2026-11-09):
 - 숫자, 형식 오류, 도구 호출 없음은 `LLM_OUTPUT_MAX_RETRIES`(1)회 다시 요청한다. 다시 요청할 때는 거부 사유를 도구 결과로 돌려준다. API 오류는 다시 요청하지 않고 경고와 함께 해석을 뺀다.
 - 해석의 언어는 원래 요청의 언어를 따른다(O-2). `Interpretation.model`에 쓴 모델 이름을 남긴다.
 - A/B/n (D-68): payload의 `decision` 대신 `decisions`(처리군마다 `treatment`, 판단, 표시 문구)를 보낸다. 도구의 `decision_echo`는 처리군 순서대로 판단 코드의 목록이고, 다르면 버린다. 프롬프트에 "처리군은 각각 대조군과만 비교했다. 처리군의 순위를 매기거나 하나가 낫다고 하거나 하나를 고르지 않는다. 후보가 여럿이면 고르는 것은 사용자다"를 더한다. 처리군이 하나이면 payload와 프롬프트가 그대로다.
+- 세그먼트 분석(D-69)은 payload에 넣지 않는다. 탐색용이라 해석이 그 결과로 판단을 강화하지 않게 한다.
 
 ---
 
@@ -1537,6 +1582,8 @@ Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
 | `EXAMPLE_VALUES_SHOWN` | 5 | 품질 검사 실패 때 보여 주는 예시 값의 최대 개수(Q04의 잘못된 값, Q06의 교차 배정 ID는 터미널에만) |
 | `GUARDRAIL_WARN_COUNT` | 3 | binary Guardrail이 이보다 많으면 다중 비교 경고(D015) |
 | `MAX_TREATMENTS` | 4 | A/B/n에서 처리군 수의 상한(D001, D-68) |
+| `SEGMENT_MAX_VALUES` | 10 | 세그먼트 열의 값이 이보다 많으면 분석하지 않는다(ID 같은 열, §6.10, D-69) |
+| `SEGMENT_MAX_POSTHOC` | 10 | 사후 탐색으로 더 읽고 분석하는 열의 최대 수(머리줄 순서, D-69) |
 | `AGENT_MAX_TURNS` | 30 | 설계 대화 최대 턴 |
 | `AGENT_MAX_TOOL_CALLS_PER_TURN` | 8 | 턴당 최대 도구 호출 |
 | `AGENT_MAX_CONSECUTIVE_TOOL_ERRORS` | 3 | 연속 도구 오류 허용 횟수 |
@@ -1585,6 +1632,30 @@ Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
 - 지표마다 날짜 d의 값: 그날까지 배정된 단위만으로 최종 분석과 같은 함수(이항 `stats.group_stats`, 연속형 `stats_means.mean_stats`, 비율 `stats_means.ratio_stats`)로 그룹 값을 만들고, 같은 비교 함수와 α로 차이·신뢰구간·상대 변화와 구간을 계산한다. 그룹에 단위가 없거나 비율 지표의 분모 합이 0이면 그 그룹 값이 없고, 검정할 수 없으면(`not_testable`) 구간이 없다. 날짜마다 단위는 파일의 순서를 지킨 채 고르므로, 마지막 날의 값은 최종 결과와 비트 단위로 같다(정렬하면 부동소수점 합의 순서가 달라져 연속형 값이 끝자리에서 어긋났다).
 - 누적 값은 "그날까지 배정된 단위의 분석 시점 결과"다. 그날 실제로 볼 수 있었던 값이 아니다(측정 기간이 덜 지난 단위도 분석 시점의 값으로 들어간다). 날짜별 구간은 보정하지 않은 구간이라 판단 근거가 아니고, 매일 보면 거짓 양성이 늘어난다(§6.7.6).
 
+### 6.10 세그먼트 분석 (D-69)
+
+```text
+열 C의 세그먼트 값 v_1 … v_m (2 ≤ m ≤ SEGMENT_MAX_VALUES), 처리군 t마다:
+  세그먼트 v의 결과 = Primary의 비교 함수(§6.5~§6.5.2)를 v에 속한 대조군·처리군 단위로, 수준 α_P / m
+  (α_P = Primary 검정 수준: 처리군 하나면 α, k개면 α/k)
+이질성 (처리군 t마다, 검정할 수 있는 세그먼트 s = 1…S, S ≥ 2):
+  d_s = 처리군 − 대조군 (지표 단위),  SE_s² = v_c/n_c + v_t/n_t
+  v = p(1−p) (이항), sd² (연속형), 선형화 값의 sd² (비율)
+  w_s = 1/SE_s²,  d̄ = Σ w_s d_s / Σ w_s,  Q = Σ w_s (d_s − d̄)²,  df = S − 1,  p = P(χ²_df ≥ Q)
+  (S = 2이면 Q = ((d_1 − d_2) / √(SE_1² + SE_2²))², 차이의 양측 z-검정과 같다)
+```
+
+- 열 고르기: 등록한 열(spec 순서), 그다음 사후 후보 열(머리줄 순서). 사후 후보는 ID·변형·`users`·`TIME_COLUMN`·지표 열(분모 포함)·등록한 열이 아닌 열이고, 앞에서 `SEGMENT_MAX_POSTHOC`개만 읽고 분석한다. 나머지는 `not_read`에 이름만 남긴다.
+- 열 검사: 품질 검사(Q01~Q07)를 통과한 행에서 본다. 등록한 열이 CSV에 없거나, 빈 값이 있거나, 값이 하나뿐이거나, 값이 `SEGMENT_MAX_VALUES`개보다 많으면 그 열을 분석하지 않고 `problem`에 이유(빈 값은 그 수)를 적는다. 빈 값을 채우거나 행을 빼거나 값을 묶지 않는다(규칙 15). 본 분석과 판단은 그대로다.
+- 세그먼트 값은 CSV 그대로의 글자(앞뒤 공백 제거)다. 대소문자를 합치지 않는다.
+- 결과의 outcome은 보정된 수준 α_P / m에서의 §6.7.1이다. 근사 조건을 채우지 못한 세그먼트는 `not_testable`이고 이질성에서 빠진다. 검정할 수 있는 세그먼트가 둘 미만이면 이질성은 `None`이다.
+- 이질성은 α(보정 없음)에서 본다: p < α이면 "세그먼트 사이 효과가 다르다는 근거가 있다", 아니면 "근거가 없다(같다는 뜻은 아니다)". 탐색용이고 판단에 쓰지 않는다.
+- 사후 열 목록: 이번 분석의 사후 열과 이 실험의 이전 분석(§6.7.6의 이력, 입력이 같은 것 포함)의 사후 열을 처음 나온 순서로 합친다. 읽을 수 없는 기록은 건너뛴다.
+- 가정: 세그먼트는 배정 전에 정해진 속성이다(처리가 바꿀 수 있는 속성이면 비교가 치우칠 수 있다 — 리포트가 적는다). 세그먼트 사이 독립, 정규 근사.
+- 기준값: 두 세그먼트 d = (0.02, 0), SE² = (1e−4, 1e−4) → Q = 2.000, df 1, p = 0.1573. 세 세그먼트 d = (0.03, 0.01, −0.005), SE² = (1e−4, 4e−4, 2.25e−4) → Q = 3.951, df 2, p = 0.1387. `statsmodels.stats.meta_analysis.combine_effects`의 `q`와 같다.
+- 시뮬레이션(§9.2): 세그먼트 사이 효과가 같을 때 이질성 검정의 1종 오류율 ≈ α, 보정된 세그먼트 구간의 동시 포함률 ≥ 1 − α_P.
+- 시그니처 (`stats_segments.py`): `unit_variance(group, kind) -> float`, `heterogeneity(results: list[MetricResult]) -> tuple[float, int, float, int] | None`(Q, 자유도, p-value, 들어간 세그먼트 수).
+
 ## 7. 설계 검증 규칙
 
 `design.validate_design(spec)`이 결정론적으로 검사한다(규칙은 `validation.py`에 묶음별 함수로 있다). ERROR가 하나라도 있으면 확정할 수 없고 `validate`는 종료 코드 1을 낸다.
@@ -1627,6 +1698,8 @@ Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
 | D030 | info | Guardrail 비열등 검정 때문에 계획 표본이 Primary만 볼 때보다 커짐 → 그 Guardrail과 Primary만의 그룹별 표본을 알림 (D-63) |
 | D031 | error | 처리군이 둘 이상인데 `treatment_share` ≠ 0.5 → 모든 그룹이 같은 비율로 배정된다 (D-68) |
 | D032 | info | 처리군이 k ≥ 2개 → Primary를 처리군마다 α/k(Bonferroni)로 검정하고 표본도 그 수준으로 계산함, 처리군끼리는 비교하지 않음 (D-68) |
+| D033 | error | 등록한 세그먼트 열이 ID·변형·`users`·`TIME_COLUMN`·지표 열이거나, 같은 열이 두 번 등록됨 (D-69) |
+| D034 | info | 세그먼트를 등록함 → 탐색용이고 판단에 쓰지 않음, 세그먼트 수로 보정함 (D-69) |
 
 ---
 
@@ -1773,6 +1846,8 @@ u00002,12500
 
 **A/B/n 판단 전수 테스트 (D-68):** 처리군 2개에서 타당성(3) × 처리군마다 (Primary outcome 4 × Guardrail 상태 8) = 3,072개 조합마다, 각 처리군의 판단이 그 처리군의 결과만으로 낸 두 그룹 판단과 같은지 확인한다(다른 처리군의 결과가 판단을 바꾸지 않음).
 
+**세그먼트 불변 테스트 (D-69):** 여러 시나리오(두 그룹·A/B/n, 판단 넷 모두)의 CSV에 세그먼트 열(등록·사후, 빈 값이 있는 열 포함)을 더해 분석해도 `metrics`, `validity`, `decision(s)`, `srm`이 열이 없을 때와 같다.
+
 **시나리오 테스트:** 고정 fixture CSV와 사용자 확인 답으로 실행한다.
 
 | ID | 상황 | 기대 결과 |
@@ -1802,6 +1877,9 @@ u00002,12500
 | S25 | A/B/C, B Primary 개선 + Guardrail 유의한 악화(한도 없음), C 개선 (D-68) | B `DO_NOT_LAUNCH`, C `LAUNCH_CANDIDATE` |
 | S26 | A/B/C, B의 Primary p가 α/2 ≤ p < α (D-68) | 보정 때문에 B는 유의하지 않음 → `NO_CLEAR_BENEFIT` |
 | S27 | A/B/C, 그룹 크기가 같은 비율에서 벗어남(SRM) (D-68) | 모든 처리군 `HOLD`, V01 실패 |
+| S28 | 등록한 `platform`에서만 효과가 다름(ios 개선, android 그대로) (D-69) | 세그먼트별 구간(보정 수준), 이질성 근거 있음, 판단은 세그먼트 없을 때와 같음 |
+| S29 | 등록하지 않은 열 두 개가 CSV에 있음, 이전 분석에서 다른 사후 열을 봄 (D-69) | 사후 탐색 표시, 사후 열 목록에 이전과 이번 열 |
+| S30 | 등록한 열에 빈 값, 값이 너무 많은 열, 값이 하나인 열 (D-69) | 그 열은 분석하지 않고 이유, 본 분석 그대로 |
 | S23 | 같은 실험을 계획 표본 전(61%)에 한 번, 계획 표본에서 한 번 분석 (D-64) | 두 번째 분석의 U02 질문에 계획 전 1번, 리포트 "분석 이력"에 이전 분석과 거짓 양성 확률, 판단은 이력이 없을 때와 같다. 같은 입력을 다시 분석하면 세지 않는다. `analyses/`에 실행마다 사본 |
 
 **리포트 표현 테스트:**
@@ -1900,6 +1978,15 @@ u00002,12500
 - `report.md`: 머리 표의 판단 칸과 요약은 처리군마다 표시 문구(`B`: …), 출시 검토 후보가 둘 이상이면 §6.7.7의 문장. 요약의 Primary는 처리군마다 한 줄. 통계 결과 표마다 "처리군" 열(지표 행이 처리군마다). Primary 표 위에 "처리군마다 대조군과 α/k로 비교, (1−α/k) 신뢰구간, 처리군끼리는 비교하지 않음". Guardrail 문장은 검정 수를 Guardrail × 처리군으로 센다. 의사결정 가이드는 요약 다음에 처리군마다 "### 처리군 `B`"(표시 문구, 근거, 현재까지의 방향, 출시 전 확인). 다음 행동은 처리군들의 것을 순서대로 중복 없이. 방법 절에 Bonferroni 줄.
 - `report.html`: 진행률은 그룹마다(k+1줄), 그룹별 값은 k+1 막대, 차이·신뢰구간은 처리군마다 한 줄(이름표는 처리군 키). 처리군 색은 dataviz 범주형 색을 고정 순서로 쓰고(대조군은 회색 그대로), 밝은·어두운 바탕 모두 검증해 §10.2.1처럼 적는다. 데이터 살펴보기의 분포는 그룹마다 한 줄, 시간 추이는 날짜별 새 단위 수가 그룹마다 선 하나, 누적 그림은 처리군마다(누적 처리군 비율은 "처리군 전체"와 계획 비율 k/(k+1)).
 - 터미널(`analyze`): 처리군마다 판단 줄과 요약 문장. 화면은 같은 리포트 조각을 보여 준다.
+
+#### 10.2.5 세그먼트 분석 섹션 (D-69)
+
+- 자리: `report.md`의 의사결정 가이드 다음, 방법과 가정 앞. 제목 "세그먼트 분석 (탐색적, 판단에 쓰지 않음)"과 "이 섹션은 위의 의사결정 가이드를 바꾸지 않는다". `segments`가 없으면 섹션이 없다(처리군 하나·세그먼트 없는 리포트는 그대로).
+- 열마다 "### `platform` (설계에 등록)" 또는 "(사후 탐색: 결과를 본 뒤 고른 것이라 우연일 수 있음)", 보정 문장, 표(세그먼트, 처리군이 여럿이면 변형, 대조군, 처리군, 차이(구간), p-value, 결과), 이질성 문장. 분석하지 않은 열은 이유 한 줄.
+- 사후 열이 있으면 "이 실험에서 사후로 본 열: …", 읽지 않은 후보 열이 있으면 그 이름.
+- 방법과 가정 절에 세그먼트 줄(보정, Cochran Q, 배정 전 속성 가정).
+- `report.html`: 섹션 제목 아래 열마다 세그먼트별 차이와 구간 그림(세그먼트 값마다 한 줄, 처리군이 여럿이면 처리군 색, 0선, Primary의 ±MDE). 색과 크기는 §10.2.1·§10.2.4와 같다.
+- `design.md`: 등록한 세그먼트가 있으면 "세그먼트 (탐색용)" 절에 열과 설명, "판단에 쓰지 않고 세그먼트 수로 보정한다". 없으면 절이 없다.
 
 ### 10.3 렌더링 원칙
 
@@ -2335,11 +2422,15 @@ Should는 §8.1의 **확장 범위**(+ `README.ko.md`)이며, 이 문서 안에�
 #### NX-3 세그먼트 분석 (O-9)
 
 - 기준 문서: §8.3의 "세그먼트 분석, 이질적 효과 분석" 행을 범위 안으로 옮기고, 사전 등록과 "판단에 쓰지 않는다"를 원칙으로 적는다.
-- 바뀌는 곳: spec에 세그먼트 정의(열, 값, 사용자 말 인용), 설계 대화와 검증, 결과 데이터 준비(세그먼트 열), 데이터 검사(세그먼트 값 결측·알 수 없는 값은 FAIL, 추측해서 채우지 않음, CLAUDE.md 규칙 15), 세그먼트별 비교와 이질성 검정, 리포트 섹션과 세그먼트별 신뢰구간 차트, 화면, 해석 payload(세그먼트 이름과 집계만, 원시 데이터 없음).
-- [ ] **NX-3a 결정:** O-9를 묻고 기준 문서 변경 승인, 결정과 명세.
-- [ ] **NX-3b 통계:** 세그먼트별 비교(지표 유형별 기존 함수), 보정 구간, 이질성 검정. 참조값, 교차 검증, 시뮬레이션(이질성이 없을 때 이질성 검정의 1종 오류율).
-- [ ] **NX-3c 설계·분석·표시:** spec·검증·설계 대화, 데이터 검사, 분석 결과 모델, 리포트·차트·화면·예제·README·한국어.
-- 완료 조건: 세그먼트를 정하지 않은 설계는 지금과 같은 결과, 세그먼트 결과는 판단(§6.7.3)을 바꾸지 않음(전수 테스트로 확인), 사후에 고른 세그먼트는 분석할 수 없음.
+- 바뀌는 곳: spec에 세그먼트 정의(열, 사용자 말), 설계 대화와 검증, 결과 데이터 준비(세그먼트 열), 데이터 검사(D-69: 세그먼트 값 결측은 품질 FAIL이 아니라 그 열만 분석하지 않음, 추측해서 채우지 않음, CLAUDE.md 규칙 15), 세그먼트별 비교와 이질성 검정, 리포트 섹션과 세그먼트별 신뢰구간 차트, 화면, 해석 payload(세그먼트 이름과 집계만, 원시 데이터 없음).
+- [x] **NX-3a 결정:** O-9를 묻고 기준 문서 변경 승인, 결정과 명세.
+  - 진행 메모 (2026-11-14): 사용자 결정 "등록 + 사후 탐색"(사후 열은 지표·ID가 아닌 모든 열 자동, 지금까지 본 사후 열 목록), "Primary만", "탐색적 + Bonferroni", 기준 문서 1.11 승인. 처음 승인한 문구가 "사후 세그먼트는 범위 밖"이라 사후 탐색과 어긋나 다시 물었고, 사후 탐색을 표시와 함께 허용하는 문구로 승인받았다(D-69). 명세는 §2, §3.2·§3.3, §4.2, §5.2·§5.6, §6.8, §6.10, §7 D033·D034, §9.5, §10.2.5.
+- [x] **NX-3b 통계:** 세그먼트별 비교(지표 유형별 기존 함수), 보정 구간, 이질성 검정. 참조값, 교차 검증, 시뮬레이션(이질성이 없을 때 이질성 검정의 1종 오류율).
+  - 진행 메모 (2026-11-14): `stats_segments.py`(`unit_variance`, `heterogeneity`). 세그먼트별 비교는 기존 비교 함수를 보정된 수준으로 부른다. 테스트 `tests/test_stats_segments.py` 13개: 두·세 세그먼트 참조값, 두 세그먼트 = 차이의 z-검정, `combine_effects`의 `q` 일치(무작위 5가지), 이항의 p(1−p), 검정 불가 제외, 시뮬레이션 20,000회(효과가 같을 때 세그먼트 2·4개의 Q 거짓 양성률 0.05±0.01, 보정 구간의 동시 포함률 ≥ 0.94).
+- [x] **NX-3c 설계·분석·표시:** spec·검증·설계 대화, 데이터 검사, 분석 결과 모델, 리포트·차트·화면·예제·README·한국어.
+  - 진행 메모 (2026-11-14): `SegmentSpec`과 `ExperimentSpec.segments`, D033·D034는 `segments.spec_issues`(`validation.py`가 500줄을 넘어 기능 모듈에 둠). `segments.py`가 열 고르기·검사·세그먼트 그룹 값·비교·이질성을 하고, `design`은 순환 import를 피해 함수 안에서 부른다. `data.load_csv`에 `extra_columns`와 `LoadedCsv.header`, `needed_columns`에 등록한 열. `AnalysisHistory.posthoc`(이전 분석의 사후 열, 입력이 같은 분석 포함). D-60 테스트(필요한 열만 읽어도 분석이 같다)는 이제 여분 열이 사후 세그먼트가 되므로 `segments`만 빼고 비교하고, 여분 열이 사후 세그먼트로 보이는지도 본다. 리포트는 `report_segments.py`(의사결정 가이드 다음, 세그먼트 그림은 `report.html`의 그 섹션 제목 아래), `report_charts.interval`이 이름표를 받는다. 설계서는 등록한 세그먼트가 있을 때만 절이 생긴다. 설계 대화는 `update_experiment`의 `segments`(설명의 숫자 검사)와 프롬프트 한 문장. LLM payload에는 넣지 않는다. 예제 `buttons_abn`에 등록 세그먼트 `platform`(따로 둔 seed라 지표 데이터와 판단은 그대로), 다른 예제는 JSON에 `"segments": null`·`"posthoc": []`·spec의 `"segments": []`만 더해졌다. 내장 브라우저로 세그먼트 그림을 봤다. 테스트 `tests/test_segments.py` 24개(S28~S30, 불변 10개: 시나리오 다섯 × 두 그룹·A/B/n, 읽는 열 상한, 검증, 설계서, 설계 대화, 리포트 자리·한국어·처리군 여럿·payload 제외). `data.py`는 419줄이다(세그먼트 그룹 값은 `segments.py`로 옮겼다).
+- 완료 확인 (2026-11-14): 세그먼트 열이 없는 CSV와 세그먼트를 등록하지 않은 설계는 golden·예제 리포트가 그대로, 불변 테스트에서 세그먼트 열을 더해도 `metrics`·`validity`·판단·`srm`이 같고, 사후 탐색 열은 언제나 표시와 함께, 이력의 사후 열 목록이 리포트에 있다.
+- 완료 조건: 세그먼트를 정하지 않은 설계는 지금과 같은 결과(세그먼트 열이 없는 CSV), 세그먼트 결과는 판단(§6.7.3)을 바꾸지 않음(불변 테스트로 확인), 사후 탐색 열은 언제나 표시와 함께만 보이고 이력의 사후 열 목록이 리포트에 있음(D-69로 바뀜: 처음 계획은 "사후에 고른 세그먼트는 분석할 수 없음").
 
 ### 12.15 v0.7 리포트에서 데이터 살펴보기 (기준 문서 1.8, D-66)
 
@@ -2482,6 +2573,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | §16에 로컬 화면(UI) 후속 후보 추가(사용자 요청) |
 | 2026-11-07 | §14.2 실제 LLM 완주 항목을 장바구니 시나리오로 인정(사용자 결정) |
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
+| 2026-11-14 | 기준 문서 1.11(세그먼트 분석, 소유자 승인). D-69, O-9 닫음, §2 `stats_segments.py`·`segments.py`·`report_segments.py`, §3.2 `segments`, §3.3 세그먼트 결과, §4.2, §5.2·§5.6, §6.8, §6.10, §7 D033·D034, §9.5, §10.2.5, §12.14 NX-3a. 같은 날 NX-3b·3c 구현, 예제 `buttons_abn`에 `platform` 세그먼트, README |
 | 2026-11-14 | 기준 문서 1.10(A/B/n 테스트, 소유자 승인). D-68, O-8 닫음, §2 `stats_multiple.py`, §3.2·§3.3 A/B/n, §4.2 `--treatments`, §5.6, §6.2.3, §6.5.5, §6.6, §6.7.7, §6.8 `MAX_TREATMENTS`, §7 D001·D031·D032, §9.5 S23~S27, §10.2.4, §12.14 NX-2a. 같은 날 NX-2b~2e 구현: §2 `report_treatments.py`, 예제 `buttons_abn`, README |
 | 2026-11-13 | 기준 문서 1.9(허용 한도 안의 유의한 Guardrail 악화, 소유자 승인), CLAUDE.md 규칙 5. D-67, O-7 닫음, §6.7.3 규칙 2와 불변 조건, §6.7.4, §6.7.5, §9.5 판단표 96개와 S22, §12.14 NX-1 |
 | 2026-11-13 | 기준 문서 1.8(리포트에서 데이터 살펴보기, 소유자 승인). D-66, §2 `exploration.py`·`exploration_trend.py`·`report_explore.py`·`report_trend.py`·`web/report.js`, §3.3 `Exploration`, §6.8 상수, §6.9, §8.1 시간 열, §10.2.1~§10.2.3, §12.14 순서, §12.15, §16 |

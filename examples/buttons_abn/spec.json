@@ -146,6 +146,12 @@
       "severity": "info",
       "message": "No acceptable worsening for: `had_error`. A result that is not significant will not mean these are safe, and they do not count toward launch. Set the largest worsening you could accept to have it checked.",
       "field": "inputs.guardrails"
+    },
+    {
+      "code": "D034",
+      "severity": "info",
+      "message": "Segments platform: the analysis shows the primary metric for each value, exploratory only. They never change the decision, and their intervals are corrected for the number of values.",
+      "field": "segments"
     }
   ],
   "risks": [
@@ -153,5 +159,11 @@
     "A release during the test could change the page; no other signup changes ship"
   ],
   "open_questions": [],
-  "assumptions": []
+  "assumptions": [],
+  "segments": [
+    {
+      "column": "platform",
+      "description": "The visitor's device: ios or android"
+    }
+  ]
 }

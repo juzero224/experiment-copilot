@@ -5,7 +5,7 @@
   "tool_version": "0.1.0",
   "input": {
     "path": "examples/buttons_abn/data/both_better.csv",
-    "sha256": "e02d1a4039782526df56bbfc0464d70b8de53cb39b89717e17106b89956fb0b1",
+    "sha256": "4925a484cebc2b449f9ae2daba80c81892f5ff0dcbdcf1dde12bd22134e9e02e",
     "format": "user",
     "encoding": "utf-8-sig",
     "rows": 14100,
@@ -352,7 +352,8 @@
     "looks": [
       1.0111876075731498
     ],
-    "false_positive": null
+    "false_positive": null,
+    "posthoc": []
   },
   "exploration": null,
   "decisions": [
@@ -396,5 +397,224 @@
         "provisional": null
       }
     }
-  ]
+  ],
+  "segments": {
+    "metric": "signup",
+    "columns": [
+      {
+        "column": "platform",
+        "registered": true,
+        "values": [
+          "ios",
+          "android"
+        ],
+        "alpha": 0.0125,
+        "results": [
+          {
+            "value": "ios",
+            "result": {
+              "metric": "signup",
+              "role": "primary",
+              "control": {
+                "variant": "A",
+                "users": 2370,
+                "conversions": 262,
+                "rate": 0.11054852320675106,
+                "sd": null,
+                "skewness": null
+              },
+              "treatment": {
+                "variant": "B",
+                "users": 2352,
+                "conversions": 323,
+                "rate": 0.13732993197278912,
+                "sd": null,
+                "skewness": null
+              },
+              "abs_diff": 0.02678140876603806,
+              "abs_ci": [
+                0.0028426909281592076,
+                0.05072012660391691
+              ],
+              "rel_lift": 0.24225930830347409,
+              "rel_ci": [
+                0.022657477906107504,
+                0.5090176548910068
+              ],
+              "z": 2.794304679992666,
+              "p_value": 0.0052011449662993,
+              "alpha": 0.0125,
+              "outcome": "improvement",
+              "worst_case_degradation": null,
+              "method": "two-sided two-proportion z-test, unpooled variance, Wald interval",
+              "type": "binary",
+              "t": null,
+              "df": null,
+              "units_needed": null,
+              "margin": null,
+              "margin_type": null,
+              "non_inferior": null
+            }
+          },
+          {
+            "value": "ios",
+            "result": {
+              "metric": "signup",
+              "role": "primary",
+              "control": {
+                "variant": "A",
+                "users": 2370,
+                "conversions": 262,
+                "rate": 0.11054852320675106,
+                "sd": null,
+                "skewness": null
+              },
+              "treatment": {
+                "variant": "C",
+                "users": 2355,
+                "conversions": 305,
+                "rate": 0.12951167728237792,
+                "sd": null,
+                "skewness": null
+              },
+              "abs_diff": 0.018963154075626862,
+              "abs_ci": [
+                -0.004647806482500089,
+                0.04257411463375381
+              ],
+              "rel_lift": 0.1715369280886858,
+              "rel_ci": [
+                -0.03837169828138376,
+                0.4272653700214033
+              ],
+              "z": 2.006033326353408,
+              "p_value": 0.0448526924618881,
+              "alpha": 0.0125,
+              "outcome": "not_significant",
+              "worst_case_degradation": null,
+              "method": "two-sided two-proportion z-test, unpooled variance, Wald interval",
+              "type": "binary",
+              "t": null,
+              "df": null,
+              "units_needed": null,
+              "margin": null,
+              "margin_type": null,
+              "non_inferior": null
+            }
+          },
+          {
+            "value": "android",
+            "result": {
+              "metric": "signup",
+              "role": "primary",
+              "control": {
+                "variant": "A",
+                "users": 2330,
+                "conversions": 241,
+                "rate": 0.10343347639484979,
+                "sd": null,
+                "skewness": null
+              },
+              "treatment": {
+                "variant": "B",
+                "users": 2348,
+                "conversions": 293,
+                "rate": 0.1247870528109029,
+                "sd": null,
+                "skewness": null
+              },
+              "abs_diff": 0.021353576416053108,
+              "abs_ci": [
+                -0.0018515168205511766,
+                0.044558669652657396
+              ],
+              "rel_lift": 0.20644744003901971,
+              "rel_ci": [
+                -0.016735205627685046,
+                0.4802883555958686
+              ],
+              "z": 2.2984154456456545,
+              "p_value": 0.021538155251513983,
+              "alpha": 0.0125,
+              "outcome": "not_significant",
+              "worst_case_degradation": null,
+              "method": "two-sided two-proportion z-test, unpooled variance, Wald interval",
+              "type": "binary",
+              "t": null,
+              "df": null,
+              "units_needed": null,
+              "margin": null,
+              "margin_type": null,
+              "non_inferior": null
+            }
+          },
+          {
+            "value": "android",
+            "result": {
+              "metric": "signup",
+              "role": "primary",
+              "control": {
+                "variant": "A",
+                "users": 2330,
+                "conversions": 241,
+                "rate": 0.10343347639484979,
+                "sd": null,
+                "skewness": null
+              },
+              "treatment": {
+                "variant": "C",
+                "users": 2345,
+                "conversions": 299,
+                "rate": 0.1275053304904051,
+                "sd": null,
+                "skewness": null
+              },
+              "abs_diff": 0.024071854095555317,
+              "abs_ci": [
+                0.0007425871773098815,
+                0.04740112101380076
+              ],
+              "rel_lift": 0.23272788399437294,
+              "rel_ci": [
+                0.005744472123642597,
+                0.5109384919298148
+              ],
+              "z": 2.577209218121729,
+              "p_value": 0.00996016443060885,
+              "alpha": 0.0125,
+              "outcome": "improvement",
+              "worst_case_degradation": null,
+              "method": "two-sided two-proportion z-test, unpooled variance, Wald interval",
+              "type": "binary",
+              "t": null,
+              "df": null,
+              "units_needed": null,
+              "margin": null,
+              "margin_type": null,
+              "non_inferior": null
+            }
+          }
+        ],
+        "heterogeneity": [
+          {
+            "treatment": "B",
+            "q": 0.16535250052743178,
+            "df": 1,
+            "p_value": 0.684275655930243,
+            "segments": 2
+          },
+          {
+            "treatment": "C",
+            "q": 0.1477839366234137,
+            "df": 1,
+            "p_value": 0.7006621671286394,
+            "segments": 2
+          }
+        ],
+        "problem": null
+      }
+    ],
+    "not_read": [],
+    "posthoc_seen": []
+  }
 }

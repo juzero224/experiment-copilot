@@ -238,8 +238,8 @@ def _metric_table(
         difference = _span(low, high, t)
         key = f" `{cell(m.treatment.variant)}` |" if several else ""
         row = (
-            f"| `{cell(m.metric)}` |{key} {_group(m.control, m.type)} "
-            f"| {_group(m.treatment, m.type)} "
+            f"| `{cell(m.metric)}` |{key} {group_cell(m.control, m.type)} "
+            f"| {group_cell(m.treatment, m.type)} "
             f"| {metric_change(m.abs_diff, m.type, lang)} ({difference}) "
             f"| {relative_cell} | {'-' if m.p_value is None else p_value(m.p_value)} "
             f"| {outcome_text(m, t)} |"
@@ -319,7 +319,7 @@ def outcome_text(m: MetricResult, t) -> str:
     return t(OUTCOME_TEXT[m.outcome])
 
 
-def _group(group: GroupStats, kind: str) -> str:
+def group_cell(group: GroupStats, kind: str) -> str:
     """'9.80% (392 / 4,000)' for a 0/1 metric, '52,341.20 (n = 4,000)' otherwise."""
     if kind == "binary":
         return f"{rate(group.rate)} ({count(group.conversions)} / {count(group.users)})"

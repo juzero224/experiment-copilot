@@ -102,6 +102,26 @@ def render_design(spec: ExperimentSpec) -> str:
             f"| {report.cell(m.definition)} | `{report.cell(m.column or m.name)}` | {analyzed} |"
         )
 
+    if spec.segments:  # D-69: only when registered, so other designs read as before
+        lines += [
+            "",
+            f"## {t('Segments (exploratory)')}",
+            "",
+            t(
+                "The analysis shows the primary metric for each value of these columns. They "
+                "never change the decision, and each column's intervals are corrected for its "
+                "number of values. Other columns of the results CSV are also looked at, marked "
+                "as looked at after the results."
+            ),
+            "",
+            f"| {t('CSV column')} | {t('What it divides the units by')} |",
+            "|---|---|",
+            *(
+                f"| `{report.cell(s.column)}` | {report.cell(s.description)} |"
+                for s in spec.segments
+            ),
+        ]
+
     primary = next((m for m in spec.metrics if m.role == "primary"), None)
     numeric = primary is not None and primary.type in ("continuous", "ratio")  # D-56
     relative_mde = inputs.mde_type and inputs.mde_type.value == "relative"

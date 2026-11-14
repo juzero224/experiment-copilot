@@ -165,6 +165,7 @@ class AnalysisHistory(_Model):
     unreadable: int = 0  # earlier records that could not be read, not counted
     looks: list[float] = []  # information fractions the false positive rate used
     false_positive: float | None = None  # None with a single look
+    posthoc: list[str] = []  # segment columns earlier analyses looked at after the results (D-69)
 
 
 class Quantiles(_Model):
@@ -224,6 +225,44 @@ class Exploration(_Model):
     trend_problem: str | None = None  # why the time column could not be used
 
 
+class SegmentResult(_Model):
+    """The primary in one segment, for one treatment (D-69, §6.10)."""
+
+    value: str
+    result: MetricResult  # at the corrected level α_P / m
+
+
+class Heterogeneity(_Model):
+    """Whether one treatment's effect differs between a column's segments (§6.10)."""
+
+    treatment: str
+    q: float | None  # None when fewer than two segments could be tested
+    df: int | None
+    p_value: float | None
+    segments: int  # segments in Q
+
+
+class SegmentColumn(_Model):
+    """One segment column: registered in the design, or looked at after the results."""
+
+    column: str
+    registered: bool
+    values: list[str] = []  # in the order they first appear
+    alpha: float | None = None  # each segment interval's level
+    results: list[SegmentResult] = []  # each value, each treatment
+    heterogeneity: list[Heterogeneity] = []  # each treatment
+    problem: str | None = None  # why the column was not analyzed (request language)
+
+
+class SegmentAnalysis(_Model):
+    """The primary by segment (D-69). Exploratory: never a decision, never sent to the LLM."""
+
+    metric: str
+    columns: list[SegmentColumn]  # registered first, then post-hoc
+    not_read: list[str] = []  # post-hoc candidates past SEGMENT_MAX_POSTHOC
+    posthoc_seen: list[str] = []  # post-hoc columns of this and earlier analyses
+
+
 class AnalysisResult(_Model):
     """Contents of analysis.json (§3.3)."""
 
@@ -244,3 +283,4 @@ class AnalysisResult(_Model):
     history: AnalysisHistory | None = None  # earlier analyses (D-64); None before D-64
     exploration: Exploration | None = None  # rows per unit that passed the checks (D-66)
     decisions: list[TreatmentDecision] | None = None  # several treatments only (D-68)
+    segments: SegmentAnalysis | None = None  # the primary by segment, exploratory (D-69)

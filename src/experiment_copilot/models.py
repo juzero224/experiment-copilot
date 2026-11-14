@@ -42,6 +42,14 @@ class Variant(_Model):
     description: str
 
 
+class SegmentSpec(_Model):
+    """A segment registered before the design is confirmed (D-69): a results CSV column
+    whose values divide the units. Exploratory; it never changes the decision."""
+
+    column: str = Field(min_length=1, description="The results CSV column, e.g. platform.")
+    description: str = Field(description="What it divides the units by, in the user's words.")
+
+
 class Metric(_Model):
     name: str = Field(  # D-59: the design tools take English snake_case only
         description="Short English snake_case identifier such as revenue_7d; the user's "
@@ -272,6 +280,7 @@ class ExperimentSpec(_Model):
     risks: list[str] = []  # risks to the experiment and how each is handled (D-40)
     open_questions: list[str] = []
     assumptions: list[str] = []
+    segments: list[SegmentSpec] = []  # registered before confirming, exploratory (D-69)
 
     def control_key(self) -> str | None:
         """The control variant's key; None while the variants are not defined."""

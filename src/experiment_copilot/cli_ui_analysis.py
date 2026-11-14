@@ -73,7 +73,15 @@ def receive(spec_path: Path, spec: ExperimentSpec, options: Mapping[str, str], b
 
     def read(partial: Path, path: Path):
         columns = data.needed_columns(spec, user_col, variant_col)
-        return data.load_csv(partial, encoding, user_col, lang, columns=columns, shown_path=path)
+        return data.load_csv(
+            partial,
+            encoding,
+            user_col,
+            lang,
+            columns=columns,
+            shown_path=path,
+            extra_columns=config.SEGMENT_MAX_POSTHOC,  # D-69
+        )
 
     path, loaded = _keep_copy(spec_path, options, body, lang, read)
     quality = data.check_quality(loaded, spec, user_col, variant_col)

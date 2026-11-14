@@ -55,7 +55,10 @@ level the plan is not sized for it. A number per unit such as revenue or time is
 (its mean is compared), and something counted over another count per unit such as clicks \
 per session is "ratio" (its numerator column and denominator_column). These can be the \
 primary metric too. Use "unsupported" only for what none of these fits, with a note \
-saying it is checked by hand. Name each metric with a short English snake_case \
+saying it is checked by hand. If the user wants to see the result for subgroups (for \
+example platform, or new and returning users), record each as a segment with the CSV \
+column they name; say that segments are exploratory, never change the decision, and must \
+be set before the experiment starts. Name each metric with a short English snake_case \
 identifier such as revenue_7d (the user's wording goes in definition), and set column \
 only to a column name the user gave for their data. If the \
 assignment or a metric is not recorded anywhere yet, say that the recording must be set \
