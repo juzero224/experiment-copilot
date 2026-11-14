@@ -11,6 +11,8 @@ from fakes import FakeLLMClient, call, calls, text, unsourced
 from experiment_copilot import config
 from experiment_copilot.agent.client import LLMError
 from experiment_copilot.agent.design_agent import (
+    CONFIRMED_REFUSAL,
+    CONFIRMED_RESUME_NOTE,
     INVALID_CALLS_NOTICE,
     RESUME_NOTE,
     Session,
@@ -327,6 +329,42 @@ def test_resuming_a_draft_starts_with_the_resume_note(spec_data):
     run(fake, draft, None, Recorder().session(), slug_locked=True)
 
     assert fake.requests[0]["messages"][2] == {"role": "system", "content": RESUME_NOTE}
+
+
+def confirmed(spec_data) -> ExperimentSpec:
+    return recompute(ExperimentSpec.model_validate(copy.deepcopy(spec_data))).model_copy(
+        update={"status": "designed", "confirmed_at": NOW}
+    )
+
+
+def test_resuming_a_confirmed_design_asks_what_to_change(spec_data):
+    fake = FakeLLMClient([text("It is confirmed. What would you like to change?")])
+
+    result = run(fake, confirmed(spec_data), None, Recorder().session(), slug_locked=True)
+
+    assert fake.requests[0]["messages"][2] == {"role": "system", "content": CONFIRMED_RESUME_NOTE}
+    assert result.spec.status == "designed"
+
+
+def test_a_confirmed_design_changes_only_after_the_user_asks(spec_data):
+    """D-71: a change the model makes on reopening is refused and nothing is saved; once
+    the user asks, the change applies and the design goes back to draft."""
+    user = Recorder(inputs=["제목을 바꿔줘"])
+    fake = FakeLLMClient(
+        [
+            call("update_experiment", title="Rewritten"),
+            text("It is confirmed. What would you like to change?"),
+            call("update_experiment", title="Changed"),
+            text("Changed."),
+        ]
+    )
+
+    result = run(fake, confirmed(spec_data), None, user.session(), slug_locked=True)
+
+    refused = json.loads(fake.requests[1]["messages"][-1]["content"])
+    assert refused == {"ok": False, "error": CONFIRMED_REFUSAL}
+    assert [spec.title for spec in user.saved] == ["Changed"]
+    assert (result.spec.status, result.spec.title) == ("draft", "Changed")
 
 
 # --- P4: computed tables, pausing and the reply check (D-45 to D-47) -------------------

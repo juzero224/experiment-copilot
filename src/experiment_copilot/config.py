@@ -60,6 +60,9 @@ DEFAULT_LANGUAGE = "en"
 
 # conversation.md keeps the confirmation screen at this width, whatever the terminal (D-37).
 TRANSCRIPT_WIDTH = 100
+# A continued design sends the model at most this many characters of the earlier
+# conversation, whole messages, the most recent first (D-70).
+RESUME_MAX_CHARS = 20000
 
 # The local screen (D-51): its default port, and how long it waits for new events.
 UI_PORT = 8765

@@ -207,6 +207,7 @@ async function poll() {
 
 function show(event) {
   const messages = $("messages");
+  const before = messages.childElementCount;
   if (event.type === "user") {
     messages.append(element("div", "msg user", event.text));
   } else if (event.type === "copilot") {
@@ -232,6 +233,18 @@ function show(event) {
   } else if (event.type === "ended") {
     messages.append(element("p", "system ended", event.message));
     if (event.spec_id) state.experimentId = event.spec_id;
+  } else if (event.type === "note") {
+    messages.append(element("p", "system", event.text));
+  } else if (event.type === "divider") {
+    messages.append(element("p", "divider", event.text));
+  } else if (event.type === "record") {
+    // A continued design's runs before the event log, as conversation.md (D-70).
+    const record = element("div", "doc record");
+    record.innerHTML = event.html; // built and escaped by markdown_html on the server
+    messages.append(record);
+  }
+  if (event.earlier || event.type === "record") {
+    for (const node of [...messages.children].slice(before)) node.classList.add("earlier");
   }
   if (state.view === "chat") messages.lastElementChild?.scrollIntoView({ block: "end" });
 }
@@ -283,6 +296,7 @@ function confirmCard(event) {
   details.append(element("summary", "", t("Show the full confirmation screen")));
   details.append(element("pre", "screen", event.screen));
   card.append(details);
+  if (event.earlier) return card; // answered in an earlier run (D-70)
 
   const actions = element("div", "actions");
   const yes = element("button", "pill dark", t("Confirm"));

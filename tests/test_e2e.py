@@ -100,7 +100,8 @@ def test_signup_scenario_from_conversation_to_report(tmp_path, monkeypatch, spec
     folder = next(out.glob("*-signup-cta"))
     spec_path = folder / "spec.json"
     assert json.loads(spec_path.read_text(encoding="utf-8"))["status"] == "designed"
-    assert {p.name for p in folder.iterdir()} == {"spec.json", "design.md", "conversation.md"}
+    written = {p.name for p in folder.iterdir()}
+    assert written == {"spec.json", "design.md", "conversation.md", "conversation.jsonl"}  # D-70
 
     validated, validate_out = invoke("validate", spec_path)
     assert validated.exit_code == 0, validate_out

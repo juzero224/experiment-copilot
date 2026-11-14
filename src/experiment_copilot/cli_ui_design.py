@@ -2,7 +2,9 @@
 
 One conversation runs design_agent.run in its own thread: the Session waits on a queue for
 the user's messages and confirmations, and cli_design.DesignFiles saves exactly what the
-CLI saves. Split from cli_ui.py when it passed 400 lines (§2.3 rule 5).
+CLI saves. A continued design first shows the earlier conversation, and the model gets it
+as the CLI's `--spec` does (D-70). Split from cli_ui.py when it passed 400 lines (§2.3
+rule 5).
 """
 
 import queue
@@ -11,7 +13,7 @@ import traceback
 from http import HTTPStatus
 from pathlib import Path
 
-from experiment_copilot import cli, cli_design, design_report, markdown_html, report, text
+from experiment_copilot import cli, cli_design, conversation_log, design_report, markdown_html, text
 from experiment_copilot.agent import design_agent, tables
 from experiment_copilot.agent.client import LLMError
 from experiment_copilot.models import ExperimentSpec
@@ -49,6 +51,9 @@ class Conversation:
         self.lang = lang
         self.client = client
         self.slug_locked = spec_path is not None
+        self.earlier = (
+            conversation_log.load(spec_path.parent) if spec_path else conversation_log.Earlier()
+        )
         self.events: list[dict] = []
         self.waiting: str | None = None  # "message", "confirm" or None
         self.ended = False
@@ -59,6 +64,8 @@ class Conversation:
         return self.files.spec_path.parent.name if self.files.spec_path else None
 
     def start(self) -> None:
+        for event in earlier_events(self.earlier, self.lang):
+            self._emit(event)
         if self.first_message:
             self.files.user(self.first_message)
             self._emit({"type": "user", "text": self.first_message})
@@ -115,28 +122,13 @@ class Conversation:
 
     def _show(self, computed: tables.Shown) -> None:
         self.files.table(computed)
-        self._emit(
-            {
-                "type": "table",
-                "title": computed.title,
-                "columns": list(computed.columns),
-                "rows": [list(row) for row in computed.rows],
-                "notes": list(computed.notes),
-            }
-        )
+        self._emit(cli_design.table_event(computed))
 
     def _confirm(self, proposed: ExperimentSpec) -> str | None:
         self.files.confirmation(proposed)
         self._emit(
-            {
-                "type": "confirm",
-                "facts": confirm_facts(proposed, self.lang),
-                "warnings": [
-                    f"{i.code} {i.message}" for i in proposed.validation if i.severity == "warning"
-                ],
-                "screen": cli_design.confirmation_screen(proposed),
-                "design_html": markdown_html.render(design_report.render_design(proposed)),
-            }
+            cli_design.confirm_event(proposed, self.lang)
+            | {"design_html": markdown_html.render(design_report.render_design(proposed))}
         )
         self._wait_for("confirm")
         item = self.inbox.get()
@@ -160,7 +152,13 @@ class Conversation:
         ending, message = "error", ""
         try:
             result = design_agent.run(
-                self.client, self.spec, self.first_message, session, slug_locked=self.slug_locked
+                self.client,
+                self.spec,
+                self.first_message,
+                session,
+                slug_locked=self.slug_locked,
+                earlier=self.earlier.messages,
+                earlier_said=self.earlier.said,
             )
             ending = result.ended
             message = cli_design.ending_message(ending, self.files.spec_path, self.lang)
@@ -202,25 +200,33 @@ class Conversation:
             self._changed.notify_all()
 
 
-def confirm_facts(spec: ExperimentSpec, lang: str) -> list[str]:
-    """What the confirmation card states, all read from the spec (never the model's words):
-    the decision, the unit, the measurement window and the computed plan."""
+def earlier_events(earlier: conversation_log.Earlier, lang: str) -> list[dict]:
+    """The earlier conversation as the screen draws it before the new one (D-70): the
+    record of runs before the log as a document, then each logged run after a divider,
+    marked `earlier` so the screen dims it and adds no buttons."""
     t = text.translator(lang)
-    facts = []
-    if spec.context is not None and spec.context.decision:
-        facts.append(t("Decision: {decision}", decision=spec.context.decision))
-    facts.append(
-        t("Randomization unit: {unit}", unit=text.unit_name(spec.randomization_unit, lang))
-    )
-    if spec.measurement_window:
-        facts.append(t("Measurement window: {window}", window=spec.measurement_window))
-    plan = spec.plan
-    if plan is not None:
-        days = (
-            t(", {days} days recommended", days=plan.recommended_days)
-            if plan.recommended_days
-            else ""
-        )
-        groups = report.planned_groups(spec, plan.n_control, plan.n_treatment, lang)
-        facts.append(t("Plan: {groups}{days}", groups=groups, days=days))
-    return facts
+    shown: list[dict] = []
+    if earlier.record.strip():
+        shown.append({"type": "record", "html": markdown_html.render(earlier.record)})
+    for event in earlier.events:
+        kind = event["type"]
+        if kind == "start":
+            at = str(event.get("at", ""))[:16].replace("T", " ")
+            shown.append({"type": "divider", "text": t("Earlier conversation · {at} UTC", at=at)})
+        elif kind in ("user", "copilot", "table", "confirm", "answer"):
+            item = dict(event, earlier=True)
+            if kind == "copilot":
+                item["html"] = markdown_html.render(str(event.get("text", "")))
+            shown.append(item)
+        elif kind == "paused":
+            note = f"{t('Paused. The design so far:')}\n{event.get('so_far', '')}"
+            shown.append({"type": "note", "text": note, "earlier": True})
+        elif kind == "error":
+            note = t("Ended: error. {error}", error=event.get("message", ""))
+            shown.append({"type": "note", "text": note, "earlier": True})
+        elif kind == "ended":
+            note = t("Ended: {ending}.", ending=t(str(event.get("ending", ""))))
+            shown.append({"type": "note", "text": note, "earlier": True})
+    if shown:
+        shown.append({"type": "divider", "text": t("Continued here")})
+    return shown

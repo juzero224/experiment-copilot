@@ -855,6 +855,17 @@ KO: dict[str, str] = {
         " draft는 저장되어 있습니다. 이어서 하려면: expcopilot design --spec {path}"
     ),
     "\n*Ended: {ending}.*\n": "\n*종료: {ending}.*\n",
+    # Continuing a saved design with its earlier conversation (D-70)
+    "Continuing with the earlier conversation ({count} messages).": (
+        "이전 대화(메시지 {count}개)를 이어서 봅니다."
+    ),
+    "The record of the earlier conversation is sent for reference.": (
+        "이전 대화 기록을 참고로 보냅니다."
+    ),
+    "Earlier conversation · {at} UTC": "이전 대화 · {at} UTC",
+    "Continued here": "여기서 이어서",
+    "Ended: error. {error}": "종료: 오류. {error}",
+    "Ended: {ending}.": "종료: {ending}.",
     "Stopped.": "멈췄습니다.",
     "The conversation reached {turns} turns.": "대화가 {turns}턴에 도달했습니다.",
     "The assistant made too many tool calls in one turn.": (

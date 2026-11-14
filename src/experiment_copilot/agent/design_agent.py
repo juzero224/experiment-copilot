@@ -1,8 +1,9 @@
 """Design conversation loop (docs/IMPLEMENTATION_PLAN.md §5.1, §5.5).
 
-The spec is the state: the conversation itself is not saved, and a resumed session
-starts from the saved spec. Input, output, confirmation and saving are passed in as a
-Session, so the loop runs the same way from the CLI and from tests.
+The spec is the state. A resumed session starts from the saved spec and, when given, the
+earlier conversation (D-70): its messages come first, and the user's earlier words can be
+quoted as evidence. Input, output, confirmation and saving are passed in as a Session, so
+the loop runs the same way from the CLI, the local screen and tests.
 """
 
 import json
@@ -12,13 +13,24 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from experiment_copilot import config, design, report, text
+from experiment_copilot import config, conversation_log, design, report, text
 from experiment_copilot.agent import prompts, tables, tools
+from experiment_copilot.agent.tool_types import ToolOutcome, error_result
 from experiment_copilot.models import ExperimentSpec
 
-QUIT, SHOW = "/quit", "/show"
+QUIT, SHOW = conversation_log.COMMANDS
 RESUME_NOTE = (
     "The user reopened this saved draft. Briefly say what is still missing and ask for it."
+)
+# A confirmed design changes only once the user asks for it in this run (D-71).
+CONFIRMED_RESUME_NOTE = (
+    "The user reopened this confirmed design. Nothing is missing: say briefly that it is "
+    "confirmed and ask what they would like to change. Change nothing until they ask; any "
+    "change makes it a draft that has to be confirmed again."
+)
+CONFIRMED_REFUSAL = (
+    "Not applied: this design is confirmed, and the user has not asked for a change in this "
+    "conversation yet. Ask them what they would like to change first."
 )
 INVALID_CALLS_NOTICE = (
     "The assistant made several invalid tool calls in a row. "
@@ -65,6 +77,7 @@ class _State:
         self.spec = spec
         self.session = session
         self.slug_locked = slug_locked
+        self.heard = False  # whether the user has written or answered in this run (D-71)
 
     def change(self, spec: ExperimentSpec, **updates) -> None:
         """Save a changed spec. A confirmed design that changes goes back to draft."""
@@ -82,19 +95,25 @@ def run(
     session: Session,
     *,
     slug_locked: bool = False,
+    earlier: list[dict] | None = None,
+    earlier_said: list[str] | None = None,
 ) -> DesignResult:
     """Talk with the user until the design is confirmed, they quit, or a limit is hit.
 
-    LLM errors propagate; every change made before them is already saved.
+    `earlier` is the earlier conversation as conversation_log.load gives it, and
+    `earlier_said` the user's earlier messages (D-70). LLM errors propagate; every change
+    made before them is already saved.
     """
     state = _State(spec, session, slug_locked)
-    history: list[dict] = []
-    user_messages: list[str] = []
+    history: list[dict] = list(earlier or [])
+    user_messages: list[str] = list(earlier_said or [])
     if first_message:
         history.append({"role": "user", "content": first_message})
         user_messages.append(first_message)
+        state.heard = True
     else:
-        history.append({"role": "system", "content": RESUME_NOTE})
+        note = CONFIRMED_RESUME_NOTE if spec.status == "designed" else RESUME_NOTE
+        history.append({"role": "system", "content": note})
 
     try:
         for turn in range(1, config.AGENT_MAX_TURNS + 1):
@@ -108,6 +127,7 @@ def run(
                 return DesignResult(state.spec, "quit")
             history.append({"role": "user", "content": message})
             user_messages.append(message)
+            state.heard = True
         return DesignResult(state.spec, "turn_limit")
     except KeyboardInterrupt:
         return DesignResult(state.spec, "interrupted")
@@ -133,6 +153,8 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
             outcome = tools.execute(
                 state.spec, call.name, call.arguments, user_messages, slug_locked=state.slug_locked
             )
+            if outcome.spec != state.spec and state.spec.status == "designed" and not state.heard:
+                outcome = ToolOutcome(state.spec, error_result(CONFIRMED_REFUSAL))  # D-71
             history.append(
                 {
                     "role": "tool",
@@ -153,13 +175,13 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
             return "paused"
         if finalize:
             reason = state.session.confirm(state.spec)
+            state.heard = True
             if reason is None:
                 now = datetime.now(UTC)
                 state.change(state.spec, status="designed", confirmed_at=now)
                 return "confirmed"
-            history.append(
-                {"role": "user", "content": f"I am not confirming the design yet. {reason}".strip()}
-            )
+            declined = conversation_log.REJECTED.format(reason=reason).strip()
+            history.append({"role": "user", "content": declined})
             if reason:
                 user_messages.append(reason)
         elif reply.text:
