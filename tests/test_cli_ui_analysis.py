@@ -126,6 +126,41 @@ def test_the_screen_saves_what_the_cli_saves_for_the_same_copy_and_answers(scree
     assert "- Your answers: U01 yes, U02 yes, U03 yes, U04 yes" in screen_files[1]
 
 
+def with_column(raw: bytes, name: str, values: list[str]) -> bytes:
+    """The CSV with one more column at the end, its values taken in turn."""
+    header, *rows = raw.decode("utf-8").splitlines()
+    lines = [f"{header},{name}", *(f"{r},{values[i % len(values)]}" for i, r in enumerate(rows))]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def test_the_screen_reads_segments_looked_at_after_the_results_as_the_cli_does(screen, monkeypatch):
+    """A column outside the design is a post-hoc segment on the screen too (D-69): the
+    analysis step reads the copy again with it, as the data step and the CLI do."""
+    base, folder, raw = screen
+    monkeypatch.setattr(cli_analyze, "datetime", FixedTime)
+    monkeypatch.setattr(cli_ui_analysis, "datetime", FixedTime)
+    copy = send(base, with_column(raw, "platform", ["ios", "android", "web"]))[1]["file"]
+
+    status, data = analyze(base, copy, answers=ALL_YES, interpret=False)
+
+    assert status == 200, data
+    screen_files = saved(folder)
+    segments = screen_files[0]["segments"]
+    assert [(c["column"], c["registered"]) for c in segments["columns"]] == [("platform", False)]
+    assert segments["not_read"] == []
+    result = CliRunner().invoke(
+        app,
+        ["analyze", str(folder / "data" / copy), "--spec", str(folder / "spec.json"), "--no-llm"],
+        input=YES,
+    )
+    assert result.exit_code == 0, result.output
+    cli_files = saved(folder)
+    # The only difference: the CLI ran second, so the screen's look is an earlier one.
+    assert screen_files[0]["history"].pop("posthoc") == []
+    assert cli_files[0]["history"].pop("posthoc") == ["platform"]
+    assert cli_files == screen_files
+
+
 def test_a_quality_failure_asks_nothing_and_its_ids_stay_on_the_screen(screen):
     base, folder, raw = screen
 

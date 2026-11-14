@@ -249,7 +249,14 @@ def run(spec_path: Path, spec: ExperimentSpec, body: dict, model: str | None) ->
     user_col, variant_col, encoding = _columns(body)
     try:
         columns = data.needed_columns(spec, user_col, variant_col)
-        loaded = data.load_csv(path, encoding, user_col, lang, columns=columns)
+        loaded = data.load_csv(
+            path,
+            encoding,
+            user_col,
+            lang,
+            columns=columns,
+            extra_columns=config.SEGMENT_MAX_POSTHOC,  # as `analyze` reads it (D-69)
+        )
     except OSError as error:
         raise ApiError(
             HTTPStatus.UNPROCESSABLE_ENTITY,
