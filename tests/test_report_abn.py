@@ -6,7 +6,7 @@ golden files and the examples check that."""
 import json
 
 import pytest
-from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
+from csvdata import ANALYZED_AT, SCENARIO_B, asked, designed_spec, results_csv
 from fakes import FakeLLMClient, call
 from test_analysis_abn import BASE, HARM, LIFT, YES, with_c
 from typer.testing import CliRunner
@@ -26,7 +26,8 @@ GROUPS = {"A": BASE, "B": HARM, "C": LIFT}
 def analyzed(tmp_path, data, groups=GROUPS, path=None):
     spec = designed_spec(data)
     loaded = load_csv(path or results_csv(tmp_path / "results.csv", groups))
-    result = analyze(spec, loaded, check_quality(loaded, spec), YES, ANALYZED_AT)
+    quality = check_quality(loaded, spec)
+    result = analyze(spec, loaded, quality, asked(YES, spec, loaded, quality), ANALYZED_AT)
     return result, spec
 
 

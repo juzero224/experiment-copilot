@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Experiment | `20261107-signup-button` |
-| Analyzed at | 2026-11-07 00:00 UTC |
+| Analyzed at | 2026-12-01 00:00 UTC |
 | Decision guidance | On hold — do not make a decision from this result |
 | Experiment validity | invalid |
 
@@ -44,6 +44,7 @@
 | Q07 | Every group has at least one row. | passed |
 | V01 | The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001). | failed |
 | V02 | Both groups reached the planned sample size. | failed |
+| V04 | The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. The results CSV has no assigned_at column. Question U01 asks instead. | not run |
 
 ### Your statements (not verified by the data)
 
@@ -135,4 +136,4 @@ None.
 - Input SHA-256: `4cc1e8706e6502a59f6676105305e0649f66775e14e3aefc9d62695c666b46da`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/srm.csv --spec examples/signup/spec.json --no-llm`
-- Your answers: U01 yes, U02 yes, U03 yes, U04 yes (recorded 2026-11-07 00:00 UTC)
+- Your answers: U01 yes, U02 yes, U03 yes, U04 yes (recorded 2026-12-01 00:00 UTC)

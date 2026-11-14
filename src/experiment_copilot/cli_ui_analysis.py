@@ -107,7 +107,7 @@ def _checked(spec_path: Path, spec: ExperimentSpec, path: Path, loaded, quality)
         "questions": (
             [
                 {"code": code, "text": question}
-                for code, question in cli_analyze.questions(spec, lang, quality, earlier)
+                for code, question in cli_analyze.questions(spec, lang, quality, earlier, loaded)
             ]
             if quality.passed
             else []

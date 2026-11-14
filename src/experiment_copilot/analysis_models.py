@@ -263,6 +263,22 @@ class SegmentAnalysis(_Model):
     posthoc_seen: list[str] = []  # post-hoc columns of this and earlier analyses
 
 
+class AssignmentPeriod(_Model):
+    """When the units were assigned, from the results' assigned_at column (D-72): V04 and
+    notes that never change the decision. `days` is None when the column could not show
+    it, and `problem` says why."""
+
+    required_days: int  # the recommended duration (checks.duration_days)
+    days: int | None  # first to last assignment day, both included
+    problem: str | None = None  # in the request's language
+    first_day: date | None = None
+    last_day: date | None = None
+    empty_days: list[date] = []  # days in between with no new unit
+    units_per_day: float | None = None  # rows / days
+    planned_per_day: float | None = None  # new eligible units per day × traffic fraction
+    before_confirmation: bool = False  # the first day is before the design was confirmed
+
+
 class AnalysisResult(_Model):
     """Contents of analysis.json (§3.3)."""
 
@@ -284,3 +300,4 @@ class AnalysisResult(_Model):
     exploration: Exploration | None = None  # rows per unit that passed the checks (D-66)
     decisions: list[TreatmentDecision] | None = None  # several treatments only (D-68)
     segments: SegmentAnalysis | None = None  # the primary by segment, exploratory (D-69)
+    period: AssignmentPeriod | None = None  # the assignment period (D-72); None before it

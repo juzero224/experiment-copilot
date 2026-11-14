@@ -47,6 +47,7 @@
 | Q07 | Every group has at least one row. | passed |
 | V01 | The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001). | passed |
 | V02 | Every group reached the planned sample size. | passed |
+| V04 | The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. The results CSV has no assigned_at column. Question U01 asks instead. | not run |
 
 ### Your statements (not verified by the data)
 

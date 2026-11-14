@@ -11,7 +11,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 import pytest
-from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv, totals_csv
+from csvdata import ANALYZED_AT, SCENARIO_B, asked, designed_spec, results_csv, totals_csv
 from test_analysis_numeric import CLICKS, REVENUE, numeric_spec
 
 from experiment_copilot import config, exploration, text
@@ -50,7 +50,8 @@ def rows_csv(path, days=5, per_day=40, seed=7, time=day):
 
 def run(spec, path, answers=YES):
     loaded = load_csv(path)
-    return analyze(spec, loaded, check_quality(loaded, spec), answers, ANALYZED_AT)
+    quality = check_quality(loaded, spec)
+    return analyze(spec, loaded, quality, asked(answers, spec, loaded, quality), ANALYZED_AT)
 
 
 # --- bins, counts and quantiles (§6.9.1) -----------------------------------------------
@@ -299,7 +300,8 @@ def test_totals_and_failed_checks_have_no_look_at_the_data(tmp_path, spec_data):
     totals = totals_csv(tmp_path / "t.csv", SCENARIO_B)
     loaded = load_csv(totals)
     answers = {**YES, "U05": "yes"}
-    result = analyze(spec, loaded, check_quality(loaded, spec), answers, ANALYZED_AT)
+    quality = check_quality(loaded, spec)
+    result = analyze(spec, loaded, quality, asked(answers, spec, loaded, quality), ANALYZED_AT)
     assert result.exploration is None
 
     failed = rows_csv(tmp_path / "rows.csv")
@@ -309,7 +311,11 @@ def test_totals_and_failed_checks_have_no_look_at_the_data(tmp_path, spec_data):
     assert run(spec, failed, answers={}).exploration is None
 
 
-def test_a_broken_time_column_changes_nothing_but_the_trend(tmp_path, spec_data):
+def test_a_broken_time_column_changes_only_the_trend_and_where_the_period_comes_from(
+    tmp_path, spec_data
+):
+    """Nothing is filled in (D-66). Since D-72 the dates also show the period: without
+    usable dates V04 says why and question U01 asks instead."""
     spec = numeric_spec(spec_data, REVENUE, CLICKS)
     good = run(spec, rows_csv(tmp_path / "good.csv"))
     broken_path = rows_csv(
@@ -321,8 +327,12 @@ def test_a_broken_time_column_changes_nothing_but_the_trend(tmp_path, spec_data)
     assert broken.exploration.trend is None
     assert "assigned_at has empty values (10)." in broken.exploration.trend_problem
     assert broken.metrics == good.metrics
-    assert broken.decision == good.decision and broken.validity == good.validity
     assert broken.exploration.distributions == good.exploration.distributions
+    statuses = [{c.code: c.status for c in r.validity.checks} for r in (good, broken)]
+    assert (statuses[0]["V04"], statuses[1]["V04"]) == ("fail", "skipped")  # 5 days, too few
+    assert ("U01" in statuses[0], statuses[1]["U01"]) == (False, "pass")
+    v04 = next(c.message for c in broken.validity.checks if c.code == "V04")
+    assert v04.endswith("assigned_at has empty values (10). Question U01 asks instead.")
 
 
 def test_the_time_column_is_never_a_quality_problem(tmp_path, spec_data):
@@ -349,7 +359,10 @@ def test_the_llm_never_sees_the_look_at_the_data(tmp_path, spec_data):
     sent = json.dumps(payload(result, spec), default=str)
 
     assert result.exploration.trend is not None
-    for word in ("exploration", "distributions", "trend", "edges", "assigned_at", "new_units"):
+    for word in ("exploration", "distributions", "trend", "edges", "new_units"):
+        assert word not in sent
+    # The dates never go (D-72): V04 names the column and counts days, nothing more.
+    for word in ("2026-11-0", "first_day", "empty_days", "units_per_day", "period"):
         assert word not in sent
 
 

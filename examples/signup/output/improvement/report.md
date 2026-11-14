@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Experiment | `20261107-signup-button` |
-| Analyzed at | 2026-11-07 00:00 UTC |
+| Analyzed at | 2026-12-01 00:00 UTC |
 | Decision guidance | Candidate for launch review — the final decision is yours |
 | Experiment validity | valid |
 
@@ -43,6 +43,14 @@
 | Q07 | Every group has at least one row. | passed |
 | V01 | The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001). | passed |
 | V02 | Both groups reached the planned sample size. | passed |
+| V04 | The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. Assigned over 14 days. | passed |
+
+### Assignment period
+
+From assigned_at. The notes do not change the decision.
+
+- Assigned from 2026-11-09 to 2026-11-22: 14 days.
+- Note: New user assignments per day on average: 571 (planned 1,000).
 
 ### Your statements (not verified by the data)
 
@@ -50,7 +58,6 @@ These are your answers, recorded as statements. The data cannot check them.
 
 | Code | Question | Your statement |
 |---|---|---|
-| U01 | Did the experiment run for at least 14 days, in whole weeks? | yes |
 | U02 | Did you avoid stopping the experiment or drawing conclusions because of results you saw before both groups reached the planned sample size? (A stop for a reason unrelated to the results counts as "yes".) | yes |
 | U03 | Did the variants, the split between groups, and the eligibility rules stay the same for the whole experiment? | yes |
 | U04 | Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)? | yes |
@@ -125,7 +132,7 @@ None.
 
 - Tool version: 0.1.0
 - Input: `examples/signup/data/improvement.csv` (8,000 rows, utf-8-sig)
-- Input SHA-256: `cee78c2092f347346960c837bde41c9630e226a6446a0ade2ddbeb4b6627e5a0`
+- Input SHA-256: `dbc7a43fbaf910b5d41d0325adc0e22d24a2f6a2c204ac0af418f6a8f7f3e6db`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/improvement.csv --spec examples/signup/spec.json --no-llm`
-- Your answers: U01 yes, U02 yes, U03 yes, U04 yes (recorded 2026-11-07 00:00 UTC)
+- Your answers: U02 yes, U03 yes, U04 yes (recorded 2026-12-01 00:00 UTC)

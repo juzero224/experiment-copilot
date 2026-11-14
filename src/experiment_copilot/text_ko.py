@@ -1208,6 +1208,53 @@ KO: dict[str, str] = {
     "Thinking...": "생각하는 중...",
     "No experiments yet.": "아직 실험이 없습니다.",
     "Nothing recorded yet.": "아직 기록이 없습니다.",
+    # The assignment period from the results (D-72)
+    "Question U01 asks instead.": "대신 U01 질문으로 묻습니다.",
+    "Totals (an aggregated CSV) have no assignment dates.": "합계 CSV에는 배정 날짜가 없습니다.",
+    "The results CSV has no {column} column.": "결과 CSV에 {column} 열이 없습니다.",
+    "Assigned over {days} days.": "배정 기간 {days}일.",
+    "The units were assigned over at least {days} days (the recommended duration), in whole "
+    "weeks: from the first to the last day in {column}.": (
+        "{column}의 첫 배정일부터 마지막 배정일까지 {days}일(권장 기간) 이상, 주 단위로 배정했다."
+    ),
+    "Keep assigning units until the recommended duration is covered in whole weeks, then "
+    "analyze again. Do not draw conclusions from results seen earlier (peeking).": (
+        "권장 기간을 주 단위로 채울 때까지 배정을 이어 간 뒤 다시 분석하세요. 그 전에 본 결과로 "
+        "결론을 내리지 마세요(peeking)."
+    ),
+    "The units were assigned over fewer days than the recommended duration, or not in whole "
+    "weeks (V04).": "배정 기간이 권장 기간보다 짧거나 주 단위가 아닙니다(V04).",
+    "Assignment period": "배정 기간",
+    "From {column}. The notes do not change the decision.": (
+        "{column} 기준입니다. 참고는 판단을 바꾸지 않습니다."
+    ),
+    "Assigned from {first} to {last}: {days} days.": (
+        "{first}부터 {last}까지 {days}일 동안 배정했습니다."
+    ),
+    "Note:": "참고:",
+    "New {unit} assignments per day on average: {n} (planned {planned}).": (
+        "하루 평균 새로 배정된 {unit}: {n} (계획 {planned})."
+    ),
+    "New {unit} assignments per day on average: {n}.": "하루 평균 새로 배정된 {unit}: {n}.",
+    "Assignment started before the design was confirmed ({confirmed}): the design may have been "
+    "set while the experiment ran.": (
+        "설계를 확정하기({confirmed}) 전에 배정이 시작됐습니다. 설계가 실험 도중에 정해졌을 수 "
+        "있습니다."
+    ),
+    " and {n} more": " 외 {n}일",
+    "Days with no new assignment: {days}{more}. The experiment may have paused.": (
+        "새 배정이 없는 날: {days}{more}. 실험이 멈춰 있었을 수 있습니다."
+    ),
+    "(Only when every row has a date in assigned_at)": (
+        "(모든 행의 assigned_at에 날짜가 있을 때만)"
+    ),
+    "(Only when V04 cannot check the dates)": "(V04로 날짜를 확인할 수 없을 때만)",
+    "(Optional) The day it was first assigned, as YYYY-MM-DD (a time may follow). With it the "
+    "analysis checks the experiment's duration from the data (V04) and draws the trend over "
+    "time.": (
+        "(선택) 처음 배정된 날짜(YYYY-MM-DD, 뒤에 시각이 와도 됨). 있으면 분석이 실험 기간을 "
+        "데이터로 확인하고(V04) 시간 추이를 그립니다."
+    ),
     "In conversation": "대화 중",
     "Could not read this spec.": "이 spec을 읽을 수 없습니다.",
     # The local screen's analysis (D-52)
@@ -1545,9 +1592,8 @@ KO: dict[str, str] = {
     "The time trend is left out. {reason} Nothing is filled in.": (
         "시간 추이를 그리지 않았습니다. {reason} 값을 추측해서 채우지 않습니다."
     ),
-    "The time trend is left out. {column} spans {days} days, more than {limit}. Check the dates.": (
-        "시간 추이를 그리지 않았습니다. {column}의 기간이 {days}일로 {limit}일보다 깁니다. 날짜를 "
-        "확인하세요."
+    "{column} spans {days} days, more than {limit}. Check the dates.": (
+        "{column}의 기간이 {days}일로 {limit}일보다 깁니다. 날짜를 확인하세요."
     ),
     "Looking at the data (for reference, not used for decisions)": (
         "데이터 살펴보기 (참고용, 판단에 쓰지 않음)"

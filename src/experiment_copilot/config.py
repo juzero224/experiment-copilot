@@ -43,6 +43,7 @@ GUARDRAIL_WARN_COUNT = 3
 MAX_TREATMENTS = 4  # treatments an A/B/n design may have beside its control (D001, D-68)
 SEGMENT_MAX_VALUES = 10  # a segment column with more values is not analyzed (D-69)
 SEGMENT_MAX_POSTHOC = 10  # extra columns read and looked at after the results (D-69)
+PERIOD_MAX_EMPTY_DAYS = 10  # days without a new unit the report lists by date (D-72)
 
 AGENT_MAX_TURNS = 30
 AGENT_MAX_TOOL_CALLS_PER_TURN = 8

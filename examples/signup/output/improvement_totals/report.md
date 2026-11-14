@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Experiment | `20261107-signup-button` |
-| Analyzed at | 2026-11-07 00:00 UTC |
+| Analyzed at | 2026-12-01 00:00 UTC |
 | Decision guidance | Candidate for launch review — the final decision is yours |
 | Experiment validity | valid |
 
@@ -43,6 +43,7 @@
 | Q07 | Every group has a row with more than 0 users. | passed |
 | V01 | The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001). | passed |
 | V02 | Both groups reached the planned sample size. | passed |
+| V04 | The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. Totals (an aggregated CSV) have no assignment dates. Question U01 asks instead. | not run |
 
 ### Your statements (not verified by the data)
 
@@ -129,4 +130,4 @@ None.
 - Input SHA-256: `cfc618637cc85fe5c19c6b3f1b6c320a1279624379eb6819d31fd8dbe751883f`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/improvement_totals.csv --spec examples/signup/spec.json --no-llm`
-- Your answers: U01 yes, U02 yes, U03 yes, U04 yes, U05 yes (recorded 2026-11-07 00:00 UTC)
+- Your answers: U01 yes, U02 yes, U03 yes, U04 yes, U05 yes (recorded 2026-12-01 00:00 UTC)

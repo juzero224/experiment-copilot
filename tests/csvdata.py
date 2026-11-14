@@ -41,3 +41,13 @@ def designed_spec(spec_data: dict, **changes) -> ExperimentSpec:
     data = copy.deepcopy(spec_data) | changes
     spec = recompute(ExperimentSpec.model_validate(data))
     return spec.model_copy(update={"status": "designed", "confirmed_at": ANALYZED_AT})
+
+
+def asked(answers: dict, spec: ExperimentSpec, loaded, quality) -> dict:
+    """The answers to the questions `analyze` asks of this data, as the CLI and the screen
+    ask them: without U01 when the assignment dates show the period (V04, D-72)."""
+    from experiment_copilot import period, text
+
+    if period.measure(loaded, spec, quality, text.language(spec.request)).days is None:
+        return answers
+    return {code: answer for code, answer in answers.items() if code != "U01"}

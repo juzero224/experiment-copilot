@@ -419,3 +419,19 @@ def test_bad_past_data_keeps_nothing(tmp_path, spec_data):
 
     assert status == 422 and "Only 1 rows" in data["error"]
     assert sorted(p.name for p in folder.iterdir()) == ["spec.json"]
+
+
+def test_the_screen_asks_no_u01_when_the_dates_show_the_period(tmp_path, screen):
+    """D-72: the same questions as the CLI; the dates stand in for U01."""
+    from test_period import dated
+
+    base, folder, _ = screen
+    raw = dated(tmp_path / "dated.csv", 21).read_bytes()
+
+    checked = send(base, raw, name="dated.csv")[1]
+    status, data = analyze(base, checked["file"], answers={"U02": "yes", "U03": "yes"})
+
+    assert [q["code"] for q in checked["questions"]] == ["U02", "U03", "U04"]
+    assert status == 200, data
+    v04 = next(c for c in saved(folder)[0]["validity"]["checks"] if c["code"] == "V04")
+    assert v04["status"] in ("pass", "fail")  # read from the dates, never asked

@@ -169,8 +169,19 @@ def _round(value: float) -> float:
 
 
 def day_numbers(column, t) -> tuple[np.ndarray | None, date | None, str | None]:
-    """Each row's day as days since the first day, and the first day; or the reason the
-    column cannot be used. Nothing is filled in or dropped (CLAUDE.md rule 15)."""
+    """Each row's day as days since the first day, and the first day; or why the time
+    trend is left out. Nothing is filled in or dropped (CLAUDE.md rule 15)."""
+    days, first, reason = read_days(column, t)
+    if reason is None:
+        return days, first, None
+    left_out = t("The time trend is left out. {reason} Nothing is filled in.", reason=reason)
+    return None, None, left_out
+
+
+def read_days(column, t) -> tuple[np.ndarray | None, date | None, str | None]:
+    """Each row's day as days since the first day, and the first day; or what is wrong
+    with the column: empty values, values that are not dates, or a span too long to
+    trust. The time trend (D-66) and the assignment period (D-72) both read it so."""
     from experiment_copilot import data
 
     name = config.TIME_COLUMN
@@ -205,19 +216,16 @@ def day_numbers(column, t) -> tuple[np.ndarray | None, date | None, str | None]:
             )
         )
     if problems:
-        reason = " ".join(problems)
-        why = t("The time trend is left out. {reason} Nothing is filled in.", reason=reason)
-        return None, None, why
+        return None, None, " ".join(problems)
     first = int(ordinals.min())
     days = ordinals[codes] - first
     span = int(days.max()) + 1
     if span > config.TREND_MAX_DAYS:
-        why = t(
-            "The time trend is left out. {column} spans {days} days, more than {limit}. "
-            "Check the dates.",
+        reason = t(
+            "{column} spans {days} days, more than {limit}. Check the dates.",
             column=name,
             days=span,
             limit=config.TREND_MAX_DAYS,
         )
-        return None, None, why
+        return None, None, reason
     return days, date.fromordinal(first), None

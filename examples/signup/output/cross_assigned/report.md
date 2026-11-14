@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Experiment | `20261107-signup-button` |
-| Analyzed at | 2026-11-07 00:00 UTC |
+| Analyzed at | 2026-12-01 00:00 UTC |
 | Decision guidance | On hold — do not make a decision from this result |
 | Experiment validity | invalid |
 
@@ -43,6 +43,7 @@
 | Q07 | Every group has at least one row. | passed |
 | V01 | The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001). Not checked because a data quality check failed. | not run |
 | V02 | Both groups reached the planned sample size. Not checked because a data quality check failed. | not run |
+| V04 | The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. Not checked because a data quality check failed. | not run |
 
 ### Your statements (not verified by the data)
 
@@ -96,4 +97,4 @@ Not computed: a data quality check failed. Fix the data and analyze again.
 - Input SHA-256: `ce499606e0c4a241e12beea7c010a038a42d6a140604bd00fa39dadcd2ea324e`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/cross_assigned.csv --spec examples/signup/spec.json --no-llm`
-- Your answers: U01 not asked, U02 not asked, U03 not asked, U04 not asked (recorded 2026-11-07 00:00 UTC)
+- Your answers: U01 not asked, U02 not asked, U03 not asked, U04 not asked (recorded 2026-12-01 00:00 UTC)

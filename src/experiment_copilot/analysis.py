@@ -15,6 +15,7 @@ from experiment_copilot import (
     __version__,
     design,
     exploration,
+    period,
     segments,
     stats,
     stats_means,
@@ -83,8 +84,16 @@ def analyze(
     unit = text.unit_name(spec.randomization_unit, lang)
     early = sum(look.early for look in history.earlier) if history else 0
     several = spec.several_treatments()  # A/B/n (D-68)
+    assigned = period.measure(loaded, spec, quality, lang)  # V04 instead of U01 (D-72)
     questions = user_questions(
-        plan.recommended_days, unit, lang, aggregated, quality.skew_unknown, early, several
+        plan.recommended_days,
+        unit,
+        lang,
+        aggregated,
+        quality.skew_unknown,
+        early,
+        several,
+        period_checked=assigned.days is not None,
     )
     unexpected = set(answers) - {code for code, _ in questions}
     if unexpected or not set(answers.values()) <= {"yes", "no", "unknown"}:
@@ -110,6 +119,7 @@ def analyze(
             data_check("V01", descriptions["V01"], not srm.detected, "invalid"),
             data_check("V02", descriptions["V02"], reached, "incomplete"),
             *fetched,
+            period.check(assigned, lang),
         ]
         for metric in spec.metrics:
             if metric.type not in COMPARE:
@@ -147,7 +157,7 @@ def analyze(
                 len(data.QUALITY_CODES) :
             ]
         ]
-        checks += fetched
+        checks += [*fetched, period.check(assigned, lang)]
         checks += [
             Check(
                 code=code,
@@ -181,6 +191,7 @@ def analyze(
         history=_looks(history, progress, design.primary_alpha(spec)),
         exploration=exploration.explore(loaded, spec, quality, COMPARE),
         segments=segments.analyze(loaded, spec, quality, COMPARE, history),  # D-69
+        period=assigned,  # D-72
     )
 
 

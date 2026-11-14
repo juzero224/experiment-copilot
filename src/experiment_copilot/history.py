@@ -71,7 +71,10 @@ def earlier(spec_path: Path, spec: ExperimentSpec, input_sha256: str) -> Analysi
         if sha256 in looks:
             continue
         progress = sample_progress(result)
-        fetched_early = any(c.code == "V03" and c.status == "fail" for c in result.validity.checks)
+        # Fetched too early (V03), or assigned for too short a period (V04, D-72).
+        fetched_early = any(
+            c.code in ("V03", "V04") and c.status == "fail" for c in result.validity.checks
+        )
         looks[sha256] = PastLook(
             folder=folder,
             analyzed_at=result.analyzed_at,

@@ -1,11 +1,11 @@
 {
   "schema_version": "0.1",
   "spec_id": "20261107-signup-button",
-  "analyzed_at": "2026-11-07T00:00:00Z",
+  "analyzed_at": "2026-12-01T00:00:00Z",
   "tool_version": "0.1.0",
   "input": {
     "path": "examples/signup/data/improvement.csv",
-    "sha256": "cee78c2092f347346960c837bde41c9630e226a6446a0ade2ddbeb4b6627e5a0",
+    "sha256": "dbc7a43fbaf910b5d41d0325adc0e22d24a2f6a2c204ac0af418f6a8f7f3e6db",
     "format": "user",
     "encoding": "utf-8-sig",
     "rows": 8000,
@@ -184,11 +184,11 @@
         "message": "Both groups reached the planned sample size."
       },
       {
-        "code": "U01",
-        "kind": "user",
+        "code": "V04",
+        "kind": "data",
         "status": "pass",
         "effect": "none",
-        "message": "Did the experiment run for at least 14 days, in whole weeks?"
+        "message": "The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. Assigned over 14 days."
       },
       {
         "code": "U02",
@@ -288,20 +288,20 @@
     "time_column": "assigned_at",
     "trend": {
       "days": [
-        "2026-10-24",
-        "2026-10-25",
-        "2026-10-26",
-        "2026-10-27",
-        "2026-10-28",
-        "2026-10-29",
-        "2026-10-30",
-        "2026-10-31",
-        "2026-11-01",
-        "2026-11-02",
-        "2026-11-03",
-        "2026-11-04",
-        "2026-11-05",
-        "2026-11-06"
+        "2026-11-09",
+        "2026-11-10",
+        "2026-11-11",
+        "2026-11-12",
+        "2026-11-13",
+        "2026-11-14",
+        "2026-11-15",
+        "2026-11-16",
+        "2026-11-17",
+        "2026-11-18",
+        "2026-11-19",
+        "2026-11-20",
+        "2026-11-21",
+        "2026-11-22"
       ],
       "new_units": {
         "A": [
@@ -711,5 +711,16 @@
     "trend_problem": null
   },
   "decisions": null,
-  "segments": null
+  "segments": null,
+  "period": {
+    "required_days": 14,
+    "days": 14,
+    "problem": null,
+    "first_day": "2026-11-09",
+    "last_day": "2026-11-22",
+    "empty_days": [],
+    "units_per_day": 571.4285714285714,
+    "planned_per_day": 1000.0,
+    "before_confirmation": false
+  }
 }

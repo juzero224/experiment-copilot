@@ -10,7 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from experiment_copilot.checks import UNVERIFIABLE, data_checks, user_questions
+from experiment_copilot.checks import (
+    UNVERIFIABLE,
+    assigned_description,
+    data_checks,
+    user_questions,
+)
 from experiment_copilot.design import recompute
 from experiment_copilot.design_report import render_design
 from experiment_copilot.models import ExperimentSpec
@@ -85,9 +90,14 @@ def test_has_every_section_in_order(spec_data):
 def test_lists_every_analysis_check(spec_data):
     rendered = render_design(designed_spec(spec_data))
 
-    checks = [*data_checks(), *user_questions(21), *UNVERIFIABLE]
+    checks = [*data_checks(), *user_questions(21)[1:], *UNVERIFIABLE]
     for code, text in checks:
         assert f"**{code}** {text}" in rendered
+    # The period from the dates when there are any, U01 only otherwise (D-72).
+    u01 = user_questions(21)[0][1]
+    assert f"**U01** (Only when V04 cannot check the dates) {u01}" in rendered
+    v04 = assigned_description(21)
+    assert f"**V04** (Only when every row has a date in assigned_at) {v04}" in rendered
 
 
 def test_draft_with_errors_explains_what_is_missing(spec_data):

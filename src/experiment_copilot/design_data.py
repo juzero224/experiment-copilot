@@ -65,6 +65,13 @@ def results_data(spec: ExperimentSpec, lang: str) -> list[str]:
         + " |",
         "| `variant` | " + t("The variant it was assigned: {keys}.", keys=keys) + " |",
         *(f"| `{report.cell(column)}` | {what} |" for column, what in rows.items()),
+        f"| `{config.TIME_COLUMN}` | "
+        + t(
+            "(Optional) The day it was first assigned, as YYYY-MM-DD (a time may follow). "
+            "With it the analysis checks the experiment's duration from the data (V04) and "
+            "draws the trend over time."
+        )
+        + " |",
         "",
         t("Other id or variant column names work with `--user-col` and `--variant-col`."),
         "",

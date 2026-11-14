@@ -35,6 +35,8 @@ NEXT_ACTIONS = {
     "Do not draw conclusions from interim results (peeking).",
     "sample_several": "Keep the experiment running until every group reaches the planned "
     "sample size. Do not draw conclusions from interim results (peeking).",  # D-68
+    "period": "Keep assigning units until the recommended duration is covered in whole "
+    "weeks, then analyze again. Do not draw conclusions from results seen earlier (peeking).",
     "early": "Keep the experiment running until the recommended duration has passed, then "
     "fetch the results again and analyze them. Do not draw conclusions from results seen "
     "earlier (peeking).",
@@ -166,7 +168,11 @@ def decide(spec: ExperimentSpec, validity: Validity, metrics: list[MetricResult]
 
     if primary.outcome == "improvement":
         # Totals leave some data checks unrun (D-53); never call those passed (CLAUDE.md rule 6).
-        from_totals = any(c.kind == "data" and c.status == "skipped" for c in validity.checks)
+        # Only the quality checks totals cannot run (D-53); V04 skips without dates (D-72).
+        from_totals = any(
+            c.kind == "data" and c.status == "skipped" and c.code.startswith("Q")
+            for c in validity.checks
+        )
         reasons = [
             t("The primary metric improved significantly."),
             t(
@@ -261,6 +267,14 @@ def _hold(
             )
         )
         actions.append(t(NEXT_ACTIONS["early"]))
+    if "V04" in failed:  # D-72
+        reasons.append(
+            t(
+                "The units were assigned over fewer days than the recommended duration, or "
+                "not in whole weeks (V04)."
+            )
+        )
+        actions.append(t(NEXT_ACTIONS["period"]))
     if unknown:
         reasons.append(t('You answered "don\'t know" to: {codes}.', codes=", ".join(unknown)))
         actions.append(t(NEXT_ACTIONS["user_unknown"]))

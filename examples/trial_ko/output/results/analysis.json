@@ -227,11 +227,11 @@
         "message": "두 그룹 모두 계획 표본에 도달했다."
       },
       {
-        "code": "U01",
-        "kind": "user",
+        "code": "V04",
+        "kind": "data",
         "status": "pass",
         "effect": "none",
-        "message": "실험을 14일 이상, 주 단위로 운영했나요?"
+        "message": "assigned_at의 첫 배정일부터 마지막 배정일까지 14일(권장 기간) 이상, 주 단위로 배정했다. 배정 기간 14일."
       },
       {
         "code": "U02",
@@ -1428,5 +1428,16 @@
     "posthoc_seen": [
       "platform"
     ]
+  },
+  "period": {
+    "required_days": 14,
+    "days": 14,
+    "problem": null,
+    "first_day": "2026-11-16",
+    "last_day": "2026-11-29",
+    "empty_days": [],
+    "units_per_day": 1500.0,
+    "planned_per_day": 1500.0,
+    "before_confirmation": false
   }
 }

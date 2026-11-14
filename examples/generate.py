@@ -23,8 +23,10 @@ from experiment_copilot import (
     analysis_report,
     checks,
     design_report,
+    period,
     report_html,
     storage,
+    text,
 )
 from experiment_copilot.analysis_models import AnalysisHistory
 from experiment_copilot.data import check_quality, group_counts, load_csv
@@ -35,10 +37,13 @@ HERE = Path(__file__).resolve().parent
 SHOWN_ROOT = Path("examples/signup")  # paths as they appear in the outputs
 CONFIRMED_AT = datetime(2026, 11, 7, 0, 0, tzinfo=UTC)
 SEED = 20261107
-# The improvement scenario also says when each visitor was assigned (D-66): 14 days from
-# FIRST_DAY, drawn from its own seed so the other scenarios' data stays the same.
+# The improvement scenario also says when each visitor was assigned (D-66): the
+# recommended 14 days from FIRST_DAY, after the design was confirmed, so the period is
+# checked from the data (D-72). Drawn from its own seed so the other scenarios' data stays
+# the same. The signup results are analyzed after that period.
 TIMED = "improvement"
-FIRST_DAY, DAYS = date(2026, 10, 24), 14
+FIRST_DAY, DAYS = date(2026, 11, 9), 14
+SIGNUP_ANALYZED_AT = datetime(2026, 12, 1, 0, 0, tzinfo=UTC)
 YES = {code: "yes" for code, _ in checks.user_questions(None)}
 YES_TOTALS = {code: "yes" for code, _ in checks.user_questions(None, aggregated=True)}
 
@@ -329,7 +334,7 @@ def main(root: Path = HERE / "signup") -> None:
         csv_path = root / "data" / f"{name}.csv"
         days = np.random.default_rng(SEED + 1) if name == TIMED else None
         storage.save_text(csv_path, results_csv(rng, *shape, cross, days))
-        results[name] = analyze(root, spec, name, YES, expected)
+        results[name] = analyze(root, spec, name, YES, expected, analyzed_at=SIGNUP_ANALYZED_AT)
 
     # The improvement scenario again, as one row per variant with totals (D-53).
     loaded = load_csv(root / "data" / "improvement.csv")
@@ -339,7 +344,14 @@ def main(root: Path = HERE / "signup") -> None:
         for key, n in users.items()
     ]
     storage.save_text(root / "data" / "improvement_totals.csv", "\n".join(totals) + "\n")
-    same = analyze(root, spec, "improvement_totals", YES_TOTALS, "LAUNCH_CANDIDATE")
+    same = analyze(
+        root,
+        spec,
+        "improvement_totals",
+        YES_TOTALS,
+        "LAUNCH_CANDIDATE",
+        analyzed_at=SIGNUP_ANALYZED_AT,
+    )
     if same.metrics != results["improvement"].metrics:
         sys.exit("improvement_totals: the statistics differ from the rows per user")
 
@@ -380,6 +392,8 @@ def analyze(
     loaded = load_csv(root / "data" / f"{name}.csv")
     # Each scenario is the experiment's first analysis, as `analyze` would see it (D-64).
     quality = check_quality(loaded, spec)
+    if period.measure(loaded, spec, quality, text.language(spec.request)).days is not None:
+        answers = {code: a for code, a in answers.items() if code != "U01"}  # V04 (D-72)
     result = analysis.analyze(spec, loaded, quality, answers, analyzed_at, AnalysisHistory())
     result = result.model_copy(
         # "/" on every OS, so the outputs do not depend on where they were generated.

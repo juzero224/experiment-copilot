@@ -229,6 +229,10 @@ def render_design(spec: ExperimentSpec) -> str:
         + checks.fetched_description(
             checks.duration_days(plan.recommended_days if plan else None), lang
         ),
+        f"- **V04** {t('(Only when every row has a date in assigned_at)')} "
+        + checks.assigned_description(
+            checks.duration_days(plan.recommended_days if plan else None), lang
+        ),
         "",
         f"### {t('Questions you will be asked')}",
         "",
@@ -238,7 +242,9 @@ def render_design(spec: ExperimentSpec) -> str:
         ),
         "",
         *[
-            f"- **{code}** {text_}"
+            f"- **{code}** "
+            + (f"{t('(Only when V04 cannot check the dates)')} " if code == "U01" else "")
+            + text_
             for code, text_ in checks.user_questions(
                 plan.recommended_days if plan else None,
                 text.unit_name(spec.randomization_unit, lang),

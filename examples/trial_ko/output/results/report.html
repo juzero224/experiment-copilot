@@ -33,10 +33,13 @@ blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid var(--rule);color
 <h2>실험 타당성</h2>
 <p><strong>충족.</strong> 모든 데이터 검사를 통과했고 모든 질문에 예라고 답했습니다. 이 분석이 확인하지 못한 항목은 여전히 남아 있습니다.</p>
 <h3>데이터로 확인하는 항목</h3>
-<div class="table-wrap"><table><thead><tr><th>코드</th><th>확인 항목</th><th>결과</th></tr></thead><tbody><tr><td>Q01</td><td>결과 CSV에 id, variant, 지표 컬럼이 있다.</td><td>통과</td></tr><tr><td>Q02</td><td>id, variant, 지표 값에 빈 값이 없다.</td><td>통과</td></tr><tr><td>Q03</td><td>variant 값이 모두 이 설계에 정의된 값이다.</td><td>통과</td></tr><tr><td>Q04</td><td>0/1 지표의 값은 0/1(또는 true/false)이고 나머지 지표의 값은 숫자다. 비율 지표의 분모는 음수가 아니고 한 그룹의 합이 0이 아니다.</td><td>통과</td></tr><tr><td>Q05</td><td>같은 그룹 안에 두 번 나오는 id가 없다.</td><td>통과</td></tr><tr><td>Q06</td><td>두 그룹에 모두 나오는 id가 없다.</td><td>통과</td></tr><tr><td>Q07</td><td>모든 그룹에 행이 하나 이상 있다.</td><td>통과</td></tr><tr><td>V01</td><td>그룹 크기가 계획한 배정 비율에 맞는다 (카이제곱 p-value가 0.001 미만이면 배정 비율 이상(SRM)).</td><td>통과</td></tr><tr><td>V02</td><td>두 그룹 모두 계획 표본에 도달했다.</td><td>통과</td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>코드</th><th>확인 항목</th><th>결과</th></tr></thead><tbody><tr><td>Q01</td><td>결과 CSV에 id, variant, 지표 컬럼이 있다.</td><td>통과</td></tr><tr><td>Q02</td><td>id, variant, 지표 값에 빈 값이 없다.</td><td>통과</td></tr><tr><td>Q03</td><td>variant 값이 모두 이 설계에 정의된 값이다.</td><td>통과</td></tr><tr><td>Q04</td><td>0/1 지표의 값은 0/1(또는 true/false)이고 나머지 지표의 값은 숫자다. 비율 지표의 분모는 음수가 아니고 한 그룹의 합이 0이 아니다.</td><td>통과</td></tr><tr><td>Q05</td><td>같은 그룹 안에 두 번 나오는 id가 없다.</td><td>통과</td></tr><tr><td>Q06</td><td>두 그룹에 모두 나오는 id가 없다.</td><td>통과</td></tr><tr><td>Q07</td><td>모든 그룹에 행이 하나 이상 있다.</td><td>통과</td></tr><tr><td>V01</td><td>그룹 크기가 계획한 배정 비율에 맞는다 (카이제곱 p-value가 0.001 미만이면 배정 비율 이상(SRM)).</td><td>통과</td></tr><tr><td>V02</td><td>두 그룹 모두 계획 표본에 도달했다.</td><td>통과</td></tr><tr><td>V04</td><td>assigned_at의 첫 배정일부터 마지막 배정일까지 14일(권장 기간) 이상, 주 단위로 배정했다. 배정 기간 14일.</td><td>통과</td></tr></tbody></table></div>
+<h3>배정 기간</h3>
+<p>assigned_at 기준입니다. 참고는 판단을 바꾸지 않습니다.</p>
+<ul><li>2026-11-16부터 2026-11-29까지 14일 동안 배정했습니다.</li><li>참고: 하루 평균 새로 배정된 사용자: 1,500 (계획 1,500).</li></ul>
 <h3>사용자 진술 (데이터로 검증하지 않음)</h3>
 <p>아래는 사용자의 답이며 진술로 기록됩니다. 데이터로는 확인할 수 없습니다.</p>
-<div class="table-wrap"><table><thead><tr><th>코드</th><th>질문</th><th>사용자 진술</th></tr></thead><tbody><tr><td>U01</td><td>실험을 14일 이상, 주 단위로 운영했나요?</td><td>예</td></tr><tr><td>U02</td><td>두 그룹이 계획 표본에 도달하기 전에 결과를 보고 실험을 멈추거나 결론을 내리지 않았나요? (결과와 상관없는 사정으로 멈췄다면 &quot;예&quot;)</td><td>예</td></tr><tr><td>U03</td><td>실험 내내 변형, 그룹 간 배정 비율, 대상 조건이 그대로였나요?</td><td>예</td></tr><tr><td>U04</td><td>CSV의 지표 값을 이 설계의 정의대로 집계했나요 (노출 이후의 행동, 사용자 하나당 값 하나)?</td><td>예</td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>코드</th><th>질문</th><th>사용자 진술</th></tr></thead><tbody><tr><td>U02</td><td>두 그룹이 계획 표본에 도달하기 전에 결과를 보고 실험을 멈추거나 결론을 내리지 않았나요? (결과와 상관없는 사정으로 멈췄다면 &quot;예&quot;)</td><td>예</td></tr><tr><td>U03</td><td>실험 내내 변형, 그룹 간 배정 비율, 대상 조건이 그대로였나요?</td><td>예</td></tr><tr><td>U04</td><td>CSV의 지표 값을 이 설계의 정의대로 집계했나요 (노출 이후의 행동, 사용자 하나당 값 하나)?</td><td>예</td></tr></tbody></table></div>
 <h3>이 분석이 확인하지 못한 것</h3>
 <p>v0.1은 아래 항목을 확인할 수 없습니다. 결과를 근거로 삼기 전에 따져 보세요.</p>
 <ul><li><strong>N01</strong> 배정이 실제로 무작위였는지 (SRM 검사는 비율만 확인한다). 확인하지 못함.</li><li><strong>N02</strong> 각 id가 실제 한 사람 또는 한 계정인지 (기기·로그인 변경으로 하나가 여러 id로 나뉠 수 있다). 확인하지 못함.</li><li><strong>N03</strong> 그룹 간 간섭, 다른 실험과의 중첩. 확인하지 못함.</li><li><strong>N04</strong> 노출 로깅이 정확한지 (실제로 변형을 본 대상만 포함됐는지). 확인하지 못함.</li><li><strong>N05</strong> 봇과 내부 트래픽을 걸러 냈는지. 확인하지 못함.</li><li><strong>N06</strong> 일시적 반응(novelty), 계절성, 외부 이벤트의 영향. 확인하지 못함.</li></ul>
@@ -135,7 +138,7 @@ pointer-events:none;box-shadow:0 2px 8px rgb(0 0 0 / .2)}
 <h2>다음 행동</h2>
 <ul><li>&quot;출시 전 확인 필요&quot; 목록을 검토한 뒤 직접 결정하세요.</li></ul>
 <h2>재현 정보</h2>
-<ul><li>도구 버전: 0.1.0</li><li>입력: <code>examples/trial_ko/data/results.csv</code> (21,000행, utf-8-sig)</li><li>입력 SHA-256: <code>9a0e53ee4c18fc806bc7a61739bdbe49ef5e39f83b1c5f2b1259238476348d94</code></li><li>Spec: <code>examples/trial_ko/spec.json</code> (스키마 0.1)</li><li>명령: <code>expcopilot analyze examples/trial_ko/data/results.csv --spec examples/trial_ko/spec.json --no-llm</code></li><li>사용자 답: U01 예, U02 예, U03 예, U04 예 (2026-12-30 01:00 UTC 기록)</li></ul>
+<ul><li>도구 버전: 0.1.0</li><li>입력: <code>examples/trial_ko/data/results.csv</code> (21,000행, utf-8-sig)</li><li>입력 SHA-256: <code>9a0e53ee4c18fc806bc7a61739bdbe49ef5e39f83b1c5f2b1259238476348d94</code></li><li>Spec: <code>examples/trial_ko/spec.json</code> (스키마 0.1)</li><li>명령: <code>expcopilot analyze examples/trial_ko/data/results.csv --spec examples/trial_ko/spec.json --no-llm</code></li><li>사용자 답: U02 예, U03 예, U04 예 (2026-12-30 01:00 UTC 기록)</li></ul>
 </main>
 <script>
 // The analysis report's interactive parts (docs/IMPLEMENTATION_PLAN.md §10.2.3, D-66):

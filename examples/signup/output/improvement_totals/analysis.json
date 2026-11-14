@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1",
   "spec_id": "20261107-signup-button",
-  "analyzed_at": "2026-11-07T00:00:00Z",
+  "analyzed_at": "2026-12-01T00:00:00Z",
   "tool_version": "0.1.0",
   "input": {
     "path": "examples/signup/data/improvement_totals.csv",
@@ -184,6 +184,13 @@
         "message": "Both groups reached the planned sample size."
       },
       {
+        "code": "V04",
+        "kind": "data",
+        "status": "skipped",
+        "effect": "none",
+        "message": "The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. Totals (an aggregated CSV) have no assignment dates. Question U01 asks instead."
+      },
+      {
         "code": "U01",
         "kind": "user",
         "status": "pass",
@@ -292,5 +299,16 @@
   },
   "exploration": null,
   "decisions": null,
-  "segments": null
+  "segments": null,
+  "period": {
+    "required_days": 14,
+    "days": null,
+    "problem": "Totals (an aggregated CSV) have no assignment dates. Question U01 asks instead.",
+    "first_day": null,
+    "last_day": null,
+    "empty_days": [],
+    "units_per_day": null,
+    "planned_per_day": null,
+    "before_confirmation": false
+  }
 }

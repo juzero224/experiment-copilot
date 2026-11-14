@@ -22,6 +22,7 @@ from experiment_copilot import (
     decision,
     history,
     interim,
+    period,
     report_html,
     storage,
     text,
@@ -147,7 +148,7 @@ def analyze_command(
         elif no_input:
             answers = {}
         else:
-            answers = _ask(console, questions(spec, lang, quality, earlier), lang)
+            answers = _ask(console, questions(spec, lang, quality, earlier, loaded), lang)
 
         result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC), earlier)
         if not no_llm:
@@ -182,13 +183,19 @@ def analyze_command(
 
 
 def questions(
-    spec: ExperimentSpec, lang: str, quality, earlier: AnalysisHistory | None = None
+    spec: ExperimentSpec,
+    lang: str,
+    quality,
+    earlier: AnalysisHistory | None = None,
+    loaded=None,
 ) -> list[tuple[str, str]]:
     """The fixed questions U01~U04, U05 for totals and U06 for totals without skewness
     (§6.7.2 (b)), in the spec's language; U02 counts the analyses before the plan in
-    `earlier` (D-64). `quality` is data.Quality."""
+    `earlier` (D-64). `quality` is data.Quality. U01 is left out when the assignment
+    dates in `loaded` show the period (D-72), as analysis.analyze decides it."""
     unit = text.unit_name(spec.randomization_unit, lang)
     early = sum(look.early for look in earlier.earlier) if earlier else 0
+    checked = loaded is not None and period.measure(loaded, spec, quality, lang).days is not None
     return checks.user_questions(
         spec.plan.recommended_days,
         unit,
@@ -197,6 +204,7 @@ def questions(
         quality.skew_unknown,
         early,
         spec.several_treatments(),
+        period_checked=checked,
     )
 
 

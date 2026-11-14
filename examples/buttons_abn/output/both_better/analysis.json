@@ -272,6 +272,13 @@
         "message": "Every group reached the planned sample size."
       },
       {
+        "code": "V04",
+        "kind": "data",
+        "status": "skipped",
+        "effect": "none",
+        "message": "The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. The results CSV has no assigned_at column. Question U01 asks instead."
+      },
+      {
         "code": "U01",
         "kind": "user",
         "status": "pass",
@@ -616,5 +623,16 @@
     ],
     "not_read": [],
     "posthoc_seen": []
+  },
+  "period": {
+    "required_days": 14,
+    "days": null,
+    "problem": "The results CSV has no assigned_at column. Question U01 asks instead.",
+    "first_day": null,
+    "last_day": null,
+    "empty_days": [],
+    "units_per_day": null,
+    "planned_per_day": null,
+    "before_confirmation": false
   }
 }

@@ -10,6 +10,7 @@ from experiment_copilot import (
     config,
     decision,
     interim,
+    report_period,
     report_results,
     report_segments,
     report_treatments,
@@ -156,6 +157,7 @@ def render_report(
             for c in by_kind["data"]
         ],
         "",
+        *report_period.section(result, spec, lang),
         f"### {t('Your statements (not verified by the data)')}",
         "",
         t("These are your answers, recorded as statements. The data cannot check them."),
@@ -333,7 +335,11 @@ def render_report(
 
 def _validity_text(validity, t, several: bool = False) -> str:
     """What the validity status means; a valid result from totals says what went unchecked."""
-    unrun = any(c.kind == "data" and c.status == "skipped" for c in validity.checks)
+    # Only the quality checks totals cannot run (D-53); V04 is skipped without dates (D-72).
+    unrun = any(
+        c.kind == "data" and c.status == "skipped" and c.code.startswith("Q")
+        for c in validity.checks
+    )
     if validity.status == "valid" and unrun:
         return t(VALID_FROM_TOTALS_SEVERAL if several else VALID_FROM_TOTALS)
     return t(VALIDITY_TEXT[validity.status])

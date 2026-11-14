@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Experiment | `20261107-signup-button` |
-| Analyzed at | 2026-11-07 00:00 UTC |
+| Analyzed at | 2026-12-01 00:00 UTC |
 | Decision guidance | Launch not recommended |
 | Experiment validity | valid |
 
@@ -43,6 +43,7 @@
 | Q07 | Every group has at least one row. | passed |
 | V01 | The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001). | passed |
 | V02 | Both groups reached the planned sample size. | passed |
+| V04 | The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. The results CSV has no assigned_at column. Question U01 asks instead. | not run |
 
 ### Your statements (not verified by the data)
 
@@ -120,4 +121,4 @@ None.
 - Input SHA-256: `3efbddcd6642ae51fbfb6dfb9a1e91b91dabeef14d411c19f1795c837b0d8fac`
 - Spec: `examples/signup/spec.json` (schema 0.1)
 - Command: `expcopilot analyze examples/signup/data/guardrail_worse.csv --spec examples/signup/spec.json --no-llm`
-- Your answers: U01 yes, U02 yes, U03 yes, U04 yes (recorded 2026-11-07 00:00 UTC)
+- Your answers: U01 yes, U02 yes, U03 yes, U04 yes (recorded 2026-12-01 00:00 UTC)

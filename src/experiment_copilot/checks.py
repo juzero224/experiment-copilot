@@ -146,11 +146,13 @@ def user_questions(
     skew_unknown: tuple[str, ...] = (),
     early_looks: int = 0,
     several: bool = False,
+    period_checked: bool = False,
 ) -> list[tuple[str, str]]:
     """(b) Questions asked at analysis time; "yes" means the condition was kept. U05 is
     added for an aggregated CSV, and U06 for its continuous metrics without skewness.
     U02 starts with the number of analyses before the plan, when there were any (D-64).
-    `several`: the design has several treatments (D-68).
+    `several`: the design has several treatments (D-68). `period_checked`: the
+    assignment dates showed the period (V04), so U01 is not asked (D-72).
 
     unit is the randomization unit as written in text (text.unit_name).
     """
@@ -169,7 +171,7 @@ def user_questions(
         )
     else:
         looked = ""
-    return [
+    asked = [
         ("U01", t("Did the experiment run for at least {days} days, in whole weeks?", days=days)),
         (
             "U02",
@@ -208,6 +210,7 @@ def user_questions(
         *([totals_question(unit, lang, several)] if aggregated else []),
         *([skew_question(list(skew_unknown), lang)] if skew_unknown else []),
     ]
+    return asked[1:] if period_checked else asked
 
 
 def duration_days(recommended_days: int | None) -> int:
@@ -249,6 +252,17 @@ def fetched_check(spec: ExperimentSpec, fetched_at: datetime, lang: str = "en") 
         fetched=report.timestamp(fetched_at, lang),
     )
     return data_check("V03", f"{description} {detail}", False, "incomplete")
+
+
+def assigned_description(days: int, lang: str = "en") -> str:
+    """V04 as design.md and the report state it (D-72); period.py runs it."""
+    return text.tr(
+        lang,
+        "The units were assigned over at least {days} days (the recommended duration), in "
+        "whole weeks: from the first to the last day in {column}.",
+        days=days,
+        column=config.TIME_COLUMN,
+    )
 
 
 def fetched_description(days: int, lang: str = "en") -> str:

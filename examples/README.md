@@ -12,7 +12,7 @@ planned sample of 3,839 users per group and a recommended 14 days.
 
 | Scenario | What happened | Decision guidance |
 |---|---|---|
-| `improvement` | The new button raised signups; errors unchanged | Candidate for launch review |
+| `improvement` | The new button raised signups; errors unchanged. Its `assigned_at` dates show the 14-day period (V04), so U01 is not asked | Candidate for launch review |
 | `no_effect` | No real difference | No evidence of improvement |
 | `under_sample` | Stopped at about half the planned sample | On hold |
 | `srm` | Users split 55:45 instead of 50:50 | On hold |

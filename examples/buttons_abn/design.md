@@ -122,6 +122,7 @@ One row per user, for every user assigned, including those that did nothing. A v
 | `variant` | The variant it was assigned: `A`, `B`, `C`. |
 | `signup` | 1 if the user counts toward this metric within the measurement window (Signup within 7 days of the first view of the signup page), else 0. Metric: Share of visitors who complete signup |
 | `had_error` | 1 if the user counts toward this metric within the measurement window (Signup within 7 days of the first view of the signup page), else 0. Metric: Share of visitors who hit an error during signup |
+| `assigned_at` | (Optional) The day it was first assigned, as YYYY-MM-DD (a time may follow). With it the analysis checks the experiment's duration from the data (V04) and draws the trend over time. |
 
 Other id or variant column names work with `--user-col` and `--variant-col`.
 
@@ -159,12 +160,13 @@ Totals cannot show missing values, or a user that appears twice or in both group
 - **V01** The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001).
 - **V02** Every group reached the planned sample size.
 - **V03** (Only with results fetched by `expcopilot fetch`) The results were fetched at least 14 days (the recommended duration) after the design was confirmed.
+- **V04** (Only when every row has a date in assigned_at) The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at.
 
 ### Questions you will be asked
 
 Answers are recorded as your statements, not as verified facts. "No" makes the result invalid; "don't know" puts the decision on hold.
 
-- **U01** Did the experiment run for at least 14 days, in whole weeks?
+- **U01** (Only when V04 cannot check the dates) Did the experiment run for at least 14 days, in whole weeks?
 - **U02** Did you avoid stopping the experiment or drawing conclusions because of results you saw before every group reached the planned sample size? (A stop for a reason unrelated to the results counts as "yes".)
 - **U03** Did the variants, the split between groups, and the eligibility rules stay the same for the whole experiment?
 - **U04** Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)?
