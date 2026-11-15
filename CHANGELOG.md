@@ -1,32 +1,54 @@
-# Changelog
+# 변경 이력
 
-All notable changes are listed here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/).
+눈에 띄는 변경을 적습니다. 형식은 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 버전은 [Semantic Versioning](https://semver.org/)을 따릅니다. 아래 `v0.2`~`v0.10`은 기준 문서(`docs/PROJECT_OVERVIEW.md` §8)의 범위 이름이며, 0.1.0 이후로는 아직 릴리스하지 않았습니다.
+
+## [미출시]
+
+### 추가
+
+- **로컬 화면 (v0.2):** `expcopilot ui`. 브라우저에서 설계 대화, 확정, 결과 분석, 리포트 보기를 합니다. 내 컴퓨터(`127.0.0.1`)에서만 열립니다.
+- **연속형·비율 지표 (v0.3):** 단위별 평균(Welch t-검정)과 비율(delta method). `sample-size --mean --sd`, 과거 데이터로 기준값을 계산하는 `expcopilot baseline`.
+- **합계 CSV:** 그룹별 합계 한 행으로도 분석합니다. 합계로 확인할 수 없는 항목은 질문(U05, U06)으로 묻습니다.
+- **DB에서 가져오기 (v0.4):** `expcopilot fetch`가 실험 폴더의 SQL을 SQLAlchemy URL의 DB에서 실행합니다. 권장 기간 전에 가져온 결과는 판단을 보류합니다(V03).
+- **Guardrail 허용 한도 (v0.5):** 받아들일 수 있는 최대 악화 폭을 정하면 비열등을 확인하고, 그에 필요한 표본도 계획에 넣습니다. 한도 안으로 확인된 악화는 출시를 막지 않습니다.
+- **분석 이력:** 분석할 때마다 `analyses/`에 사본을 남기고, 계획 전에 여러 번 본 결과의 거짓 양성 확률을 보여 줍니다.
+- **HTML 리포트와 차트 (v0.6):** `report.html`에 계획 대비 진행률, 지표별 차이와 신뢰구간을 그립니다.
+- **데이터 살펴보기 (v0.7):** 그룹별 분포와, 선택 열 `assigned_at`이 있으면 날짜별 추이를 보여 줍니다. 판단에는 쓰지 않습니다.
+- **A/B/n 테스트 (v0.8):** 대조군 하나와 처리군 최대 4개. Primary는 Bonferroni로 보정하고 처리군마다 판단합니다(`sample-size --treatments`).
+- **세그먼트 분석 (v0.9):** 미리 등록한 열과 사후 탐색 열마다 Primary를 보여 주고, 효과가 다른지 Cochran Q로 봅니다. 탐색용이라 판단에 쓰지 않습니다.
+- **실험 기간의 데이터 확인 (v0.10):** `assigned_at`이 있으면 배정 기간이 권장 기간 이상이고 주 단위인지 데이터로 확인합니다(V04). 이때 기간 질문(U01)은 묻지 않습니다.
+- **설계 대화:**
+  - 단계별로 묻고, 사용자 외의 배정 단위(예: 고객사)도 다룹니다.
+  - 하루·주·월 유입으로 확인할 수 있는 최소 효과를 코드가 계산해 보여 줍니다.
+  - 필요하면 대화를 멈추고 빠진 것을 정리합니다.
+  - 결과 데이터를 어디서 어떻게 모을지 `design.md`에 적습니다.
+- **대화 이어 가기:** `conversation.jsonl`에 대화를 남겨, 이어 갈 때 AI가 이전 대화를 기억하고 화면은 말풍선으로 다시 보여 줍니다. 실험마다 지난 대화를 볼 수 있고, 대화 여러 개를 함께 진행할 수 있습니다.
+- **판단 보류 때의 현재까지의 방향:** 결론이 아니라는 표시와 함께 지금까지 어느 쪽을 가리키는지 보여 줍니다.
+- **가정 기준값 비교:** 기준 비율을 가정으로 정했으면 리포트가 대조군의 실제 비율과 비교합니다.
+- **한국어 출력:** 요청을 한국어로 쓰면 설계서, 리포트, 대화 기록, 터미널 출력이 모두 한국어입니다.
+- **예제:** A/B/n 예제(`examples/buttons_abn`), 설계부터 리포트까지 한국어로 된 예제(`examples/trial_ko`), 실제 대화 기록 예제(`examples/studio_call`).
+
+### 변경
+
+- 확정된 설계를 이어 가면, 사용자가 바꾸자고 하기 전에는 바꾸지 않습니다.
+- 큰 CSV는 설계에 필요한 열만 읽어 메모리와 시간을 줄입니다. 결과는 같습니다.
+- README를 한국어 하나로 줄였습니다.
+
+### 수정
+
+- 그룹 설명에 숫자(예: "14일 체험")가 있으면 AI 해석이 늘 빠지던 문제.
+- 로컬 화면에서 분석할 때 사후 탐색 세그먼트 열을 읽지 않던 문제.
+- 로컬 화면에서 대화 중에 다른 실험을 열거나 새 실험을 시작할 수 없던 문제.
 
 ## [0.1.0] - 2026-11-07
 
-First release.
+첫 릴리스.
 
-### Added
+### 추가
 
-- `expcopilot sample-size`: sample size and duration for a two-sided two-proportion
-  z-test, with an MDE trade-off table (`--table`) and JSON output.
-- `expcopilot design`: design an experiment in conversation with an LLM. Numbers are
-  recorded only with a quote of the user's own words; the design is saved after every
-  change, can be resumed with `--spec`, and the conversation is kept in
-  `conversation.md`.
-- `expcopilot validate`: design checks D001–D015 and `--confirm` to confirm a design,
-  also for hand-written specs.
-- `expcopilot analyze`: data quality checks Q01–Q07 (including users in both groups),
-  sample ratio mismatch, a z-test with difference and relative-lift intervals, the four
-  fixed questions, and three-layer judgment (statistical result, experiment validity,
-  decision guidance) written to `analysis.json` and `report.md`.
-- Optional AI interpretation of the analysis, kept only if it matches the decision and
-  contains no numbers; `--no-llm` and `--no-input` for offline and scripted runs.
-- `design.md` and `report.md` documents, and examples for six scenarios in `examples/`.
-
-### Not included
-
-- Aggregated input (one row per group), averages and ratio metrics, A/B/n, sequential
-  or Bayesian testing, and the other items under "Limitations of v0.1" in the README.
+- `expcopilot sample-size`: 양측 두 비율 z-검정의 표본 크기와 기간, MDE별 표(`--table`), JSON 출력.
+- `expcopilot design`: LLM과 대화로 실험을 설계합니다. 숫자는 사용자 말을 인용할 때만 기록하고, 바뀔 때마다 저장하며 `--spec`으로 이어 갑니다. 대화는 `conversation.md`에 남습니다.
+- `expcopilot validate`: 설계 검사 D001–D015와 `--confirm`으로 확정. 손으로 쓴 spec도 됩니다.
+- `expcopilot analyze`: 데이터 품질 검사 Q01–Q07(두 그룹에 모두 속한 사용자 포함), 배정 비율 이상(SRM), 차이와 상대 개선의 신뢰구간, 고정 질문 네 개, 세 단계 판단(통계 결과, 실험 타당성, 의사결정 가이드)을 `analysis.json`과 `report.md`로.
+- 선택 사항인 AI 해석. 판단과 맞고 숫자가 없을 때만 넣습니다. `--no-llm`, `--no-input`.
+- `design.md`·`report.md` 문서와 시나리오 여섯 개의 예제(`examples/`).
