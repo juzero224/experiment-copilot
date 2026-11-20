@@ -38,12 +38,14 @@ def rendered(result, spec):
 def test_report_md_gives_each_treatment_its_decision(tmp_path, spec_data):
     report = rendered(*analyzed(tmp_path, with_c(spec_data)))
 
+    # Each treatment's decision in the conclusion, before anything else (D-73).
     assert (
-        "| Decision guidance | `B`: Launch not recommended; `C`: Candidate for launch review "
-        "— the final decision is yours |" in report
+        report.index("## Conclusion")
+        < report.index("### Variant `B`")
+        < report.index("## Experiment")
     )
-    assert "- **Decision guidance (`B`):** Launch not recommended" in report
-    assert "- **Primary metric (`C`):** `signup` 10.00% → 11.50% (+1.50 pp, 97.5% CI" in report
+    variant_c = report.split("### Variant `C`")[1].split("### Next steps")[0]
+    assert "- **Primary metric:** `signup` 10.00% → 11.50% (+1.50 pp, 97.5% CI" in variant_c
     assert "Each treatment is compared with the control at 0.05 / 2 = 0.025 (Bonferroni)" in report
     assert "| Metric | Variant | Control | Treatment | Difference (CI) |" in report
     assert "| `had_error` | `B` | 1.00% (180 / 18,000) | 1.50% (270 / 18,000) |" in report
@@ -59,18 +61,18 @@ def test_report_md_gives_each_treatment_its_decision(tmp_path, spec_data):
     assert "better" not in report.replace("which is better", "")
 
 
-def test_two_candidates_get_the_note_in_the_summary_and_the_decision(tmp_path, spec_data):
+def test_two_candidates_get_the_note_in_the_conclusion(tmp_path, spec_data):
     groups = {"A": BASE, "B": LIFT, "C": LIFT}
 
     report = rendered(*analyzed(tmp_path, with_c(spec_data), groups))
 
-    assert report.count("They were not compared with each other") == 2
+    assert report.count("They were not compared with each other") == 1  # once (D-73)
 
 
 def test_report_md_in_korean(tmp_path, spec_data_ko):
     report = rendered(*analyzed(tmp_path, with_c(spec_data_ko)))
 
-    assert "- **의사결정 가이드 (`B`):** 출시 비권장" in report
+    assert "### 변형 `B`\n\n**출시 비권장**" in report
     assert "각 처리군을 대조군과 0.05 / 2 = 0.025(Bonferroni)로 비교하고 97.5% 신뢰구간" in report
     assert "| 지표 | 변형 | 대조군 | 처리군 |" in report
     assert "### 변형 `C`" in report

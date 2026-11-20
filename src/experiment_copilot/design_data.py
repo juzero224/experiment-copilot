@@ -41,7 +41,7 @@ def results_data(spec: ExperimentSpec, lang: str) -> list[str]:
     for m in spec.metrics:
         what = report.cell(m.definition)
         if m.type == "unsupported":
-            what += " " + t("(not analyzed in v0.1: check by hand)")
+            what += " " + t("(not analyzed by this tool: check by hand)")
         lines.append(
             f"| `{report.cell(m.name)}` ({t(m.role)}) | {what} "
             f"| {report.cell(m.data_source or missing)} |"

@@ -31,6 +31,7 @@ _INPUT_RANGES = {
     "weekly_eligible_users": (lambda v: v >= 1, ">= 1"),
     "monthly_eligible_users": (lambda v: v >= 1, ">= 1"),
     "traffic_fraction": (lambda v: 0 < v <= 1, "(0, 1]"),
+    "unit_value": (lambda v: v > 0, "> 0"),  # D-76
 }
 
 
@@ -247,7 +248,10 @@ def metric_issues(spec: ExperimentSpec, t) -> list[ValidationIssue]:
             _issue(
                 "D012",
                 "info",
-                t("Not analyzed in v0.1, check by hand: {names}.", names=", ".join(unsupported)),
+                t(
+                    "Not analyzed by this tool, check by hand: {names}.",
+                    names=", ".join(unsupported),
+                ),
                 "metrics",
             )
         )

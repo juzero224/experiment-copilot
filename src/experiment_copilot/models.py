@@ -139,6 +139,9 @@ class DesignInputs(_Model):
         default_factory=lambda: _default(config.DEFAULT_TRAFFIC_FRACTION)
     )
     guardrails: dict[str, GuardrailInputs] = {}  # guardrail metric name -> its inputs (D-63)
+    # What one conversion of the primary (one unit of a continuous primary) is worth, as
+    # the user said it; only for the impact estimate, never asked for (D-76).
+    unit_value: Sourced[float] | None = None
 
     def volume_field(self) -> str | None:
         """The one volume field that is set; None when none or more than one is (D018)."""

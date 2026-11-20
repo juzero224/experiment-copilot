@@ -12,56 +12,13 @@ from experiment_copilot.models import ExperimentSpec
 from experiment_copilot.report import bullets, level
 
 
-def header_cell(result: AnalysisResult, lang: str) -> str:
-    """'`B`: Candidate for launch review …; `C`: No evidence of improvement …'"""
-    return "; ".join(
-        f"`{key}`: {text.tr(lang, decision.DECISION_LABELS[guidance.code])}"
-        for key, guidance in decision.by_treatment(result)
-    )
+def conclusion(result: AnalysisResult, lang: str, validity_line: str) -> list[str]:
+    """The conclusion with several treatments (§6.7.7, D-73): each treatment decided on
+    its own, the note on several candidates, validity and the next steps once."""
+    from experiment_copilot import analysis_report  # it imports this module
 
-
-def summary(result: AnalysisResult, lang: str, status: str, validity_text: str) -> list[str]:
-    """The summary bullets: each treatment's decision, the note on several candidates,
-    validity, each treatment's primary result and direction so far, and warnings."""
-    t = text.translator(lang)
-    guidance = decision.by_treatment(result)
-    lines = [
-        f"- **{t('Decision guidance')} (`{key}`):** "
-        f"{text.tr(lang, decision.DECISION_LABELS[d.code])}"
-        for key, d in guidance
-    ]
-    note = decision.candidates_note(result, lang)
-    lines += [f"- {note}"] if note else []
-    lines.append(f"- **{t('Experiment validity')}:** {status}. {validity_text}")
-    if not result.metrics:
-        return [*lines, f"- **{t('Primary metric')}:** {report_results.primary_line(None, lang)}"]
-    lines += [
-        f"- **{t('Primary metric')} (`{key}`):** "
-        f"{report_results.primary_line(interim.primary_of(result, key), lang)}"
-        for key, _ in guidance
-    ]
-    lines += [
-        f"- **{t('Direction so far (not a conclusion)')} (`{key}`):** "
-        f"{interim.summary(result, lang, key)}"
-        for key, d in guidance
-        if d.provisional is not None
-    ]
-    warning = t("Warning:")
-    lines += [
-        f"- **`{key}`: {reason}**"
-        for key, d in guidance
-        for reason in d.reasons
-        if reason.startswith(warning)
-    ]
-    return lines
-
-
-def decision_section(result: AnalysisResult, lang: str) -> list[str]:
-    """The decision guidance section: a part per treatment (§6.7.7)."""
     t = text.translator(lang)
     lines = [
-        f"## {t('Decision guidance')}",
-        "",
         t(
             "Each treatment is compared with the control and decided on its own. Treatments "
             "are not compared with each other, and this guidance does not rank them."
@@ -70,13 +27,17 @@ def decision_section(result: AnalysisResult, lang: str) -> list[str]:
     ]
     note = decision.candidates_note(result, lang)
     lines += [note, ""] if note else []
+    lines += [f"- **{t('Experiment validity')}:** {validity_line}", ""]
     for key, guidance in decision.by_treatment(result):
+        primary = interim.primary_of(result, key) if result.metrics else None
         lines += [
             f"### {t('Variant')} `{key}`",
             "",
             f"**{text.tr(lang, decision.DECISION_LABELS[guidance.code])}**",
             "",
-            *bullets(guidance.reasons, lang),
+            *analysis_report.reasons(guidance.reasons, lang),
+            "",
+            f"- **{t('Primary metric')}:** {report_results.primary_line(primary, lang)}",
         ]
         if guidance.provisional is not None:  # D-42: never a decision, never a conclusion
             lines += [
@@ -93,7 +54,7 @@ def decision_section(result: AnalysisResult, lang: str) -> list[str]:
                 *bullets(guidance.before_launch, lang),
             ]
         lines.append("")
-    return lines[:-1]
+    return [*lines, f"### {t('Next steps')}", "", *bullets(next_actions(result), lang)]
 
 
 def next_actions(result: AnalysisResult) -> list[str]:

@@ -47,7 +47,7 @@
 
 ## Metrics
 
-| Name | Role | Type | Better when | Definition | CSV column | Analyzed in v0.1 |
+| Name | Role | Type | Better when | Definition | CSV column | Analyzed |
 |---|---|---|---|---|---|---|
 | `signup` | primary | binary | increases | Share of visitors who complete signup | `signup` | yes |
 | `had_error` | guardrail | binary | decreases | Share of visitors who hit an error during signup | `had_error` | yes |
@@ -85,6 +85,19 @@ Statistical assumptions:
 - The normal approximation to the binomial holds.
 - Fixed sample: analyze once, after both groups reach the planned size.
 - Daily eligible users means new unique users per day; returning users make the real duration longer.
+
+## Impact preview (assumptions, not used for decisions)
+
+If the effect equals the MDE, over 30 days after a launch: **`signup`: +600 conversions**.
+
+| | |
+|---|---|
+| Eligible units over 30 days | 30,000 (1,000 a day × 30 days) |
+| Difference at the MDE | 10.00% → 12.00% (+2.00 pp) |
+| Change over 30 days | +600 |
+
+- If the true effect is smaller than the MDE, this experiment may not detect it, and the impact is smaller.
+- Assumptions: everyone eligible gets the change after a launch, the effect lasts, and the number of new eligible units is the user's statement.
 
 ## Stopping rule
 
@@ -162,7 +175,7 @@ Answers are recorded as your statements, not as verified facts. "No" makes the r
 - **U04** Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)?
 - **U05** (Only with an aggregated CSV) Before totaling, did you check in the source data that no value was missing, and that no user appeared twice in a group or in both groups?
 
-### Not checked in v0.1
+### Not checked by this tool
 
 Every report lists these as not checked.
 

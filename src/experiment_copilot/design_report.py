@@ -8,8 +8,23 @@ past 400 lines (§2.3).
 
 from collections.abc import Callable
 
-from experiment_copilot import checks, config, design_data, design_guardrails, report, text
+from experiment_copilot import (
+    checks,
+    config,
+    design_data,
+    design_guardrails,
+    report,
+    report_impact,
+    text,
+)
 from experiment_copilot.models import ExperimentSpec
+
+# The optional value of one primary conversion (one unit), as an input row (D-76).
+VALUE_LABEL = {
+    "binary": "Value of one conversion",
+    "continuous": "Value of one unit of the primary",
+}
+_plain = report_impact.plain
 
 
 def render_design(spec: ExperimentSpec) -> str:
@@ -89,7 +104,7 @@ def render_design(spec: ExperimentSpec) -> str:
         f"## {t('Metrics')}",
         "",
         f"| {t('Name')} | {t('Role')} | {t('Type')} | {t('Better when')} | {t('Definition')} "
-        f"| {t('CSV column')} | {t('Analyzed in v0.1')} |",
+        f"| {t('CSV column')} | {t('Analyzed')} |",
         "|---|---|---|---|---|---|---|",
     ]
     for m in spec.metrics:
@@ -160,6 +175,11 @@ def render_design(spec: ExperimentSpec) -> str:
             else []
         ),
         report.input_row(t("Traffic fraction"), inputs.traffic_fraction, report.rate, lang),
+        *(
+            [report.input_row(t(VALUE_LABEL[primary.type]), inputs.unit_value, _plain, lang)]
+            if inputs.unit_value and primary is not None and primary.type in VALUE_LABEL
+            else []
+        ),
         *design_guardrails.input_rows(spec, lang),
         "",
         f"## {t('Sample size and duration')}",
@@ -201,6 +221,7 @@ def render_design(spec: ExperimentSpec) -> str:
             *[f"- {a}" for a in plan.assumptions],
         ]
 
+    lines += report_impact.design_section(spec, lang)  # D-76
     lines += [
         "",
         f"## {t('Stopping rule')}",
@@ -254,7 +275,7 @@ def render_design(spec: ExperimentSpec) -> str:
         ],
         *design_data.totals_questions(spec, lang),
         "",
-        f"### {t('Not checked in v0.1')}",
+        f"### {t('Not checked by this tool')}",
         "",
         t("Every report lists these as not checked."),
         "",

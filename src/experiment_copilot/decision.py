@@ -361,7 +361,7 @@ def _before_launch(spec: ExperimentSpec, guardrails: list[MetricResult], t) -> l
                 )
             )
     items += [
-        t("Guardrail `{name}` is not analyzed in v0.1; check it by hand.", name=m.name)
+        t("Guardrail `{name}` is not analyzed by this tool; check it by hand.", name=m.name)
         for m in spec.metrics
         if m.role == "guardrail" and m.type == "unsupported"
     ]

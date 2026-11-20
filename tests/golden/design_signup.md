@@ -47,7 +47,7 @@
 
 ## Metrics
 
-| Name | Role | Type | Better when | Definition | CSV column | Analyzed in v0.1 |
+| Name | Role | Type | Better when | Definition | CSV column | Analyzed |
 |---|---|---|---|---|---|---|
 | `signup` | primary | binary | increases | Share of visitors who complete signup | `signup` | yes |
 | `had_error` | guardrail | binary | decreases | Share of visitors who hit an error during signup | `had_error` | yes |
@@ -87,6 +87,19 @@ Statistical assumptions:
 - Fixed sample: analyze once, after both groups reach the planned size.
 - Daily eligible users means new unique users per day; returning users make the real duration longer.
 
+## Impact preview (assumptions, not used for decisions)
+
+If the effect equals the MDE, over 30 days after a launch: **`signup`: +600 conversions**.
+
+| | |
+|---|---|
+| Eligible units over 30 days | 60,000 (2,000 a day × 30 days) |
+| Difference at the MDE | 10.00% → 11.00% (+1.00 pp) |
+| Change over 30 days | +600 |
+
+- If the true effect is smaller than the MDE, this experiment may not detect it, and the impact is smaller.
+- Assumptions: everyone eligible gets the change after a launch, the effect lasts, and the number of new eligible units is the user's statement.
+
 ## Stopping rule
 
 Analyze once, after both groups reach the planned sample (14,749 control and 14,749 treatment users) and 21 days have passed. Wait until the measurement window (Signup within the same visit) has passed for the last user that entered. Do not draw conclusions from interim results.
@@ -102,7 +115,7 @@ Set up these records before the experiment starts. Export the data once, after t
 | Assignment | Each user that enters the experiment (when: First visit to the signup page): its id and the variant it got (`A`, `B`) | The experiment table in the product database |
 | `signup` (primary) | Share of visitors who complete signup | signup_completed event |
 | `had_error` (guardrail) | Share of visitors who hit an error during signup | signup_error event |
-| `page_load_time` (guardrail) | Signup page load time (not analyzed in v0.1: check by hand) | not written yet |
+| `page_load_time` (guardrail) | Signup page load time (not analyzed by this tool: check by hand) | not written yet |
 
 ### Results CSV
 
@@ -164,7 +177,7 @@ Answers are recorded as your statements, not as verified facts. "No" makes the r
 - **U04** Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)?
 - **U05** (Only with an aggregated CSV) Before totaling, did you check in the source data that no value was missing, and that no user appeared twice in a group or in both groups?
 
-### Not checked in v0.1
+### Not checked by this tool
 
 Every report lists these as not checked.
 
@@ -179,7 +192,7 @@ Every report lists these as not checked.
 
 | Code | Severity | Message |
 |---|---|---|
-| D012 | info | Not analyzed in v0.1, check by hand: page_load_time. |
+| D012 | info | Not analyzed by this tool, check by hand: page_load_time. |
 | D028 | info | No acceptable worsening for: `had_error`. A result that is not significant will not mean these are safe, and they do not count toward launch. Set the largest worsening you could accept to have it checked. |
 
 ## Risks and how they are handled

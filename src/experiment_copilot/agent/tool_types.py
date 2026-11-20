@@ -28,6 +28,7 @@ InputField = Literal[
     "weekly_eligible_users",
     "monthly_eligible_users",
     "traffic_fraction",
+    "unit_value",
     "margin",
     "margin_type",
 ]

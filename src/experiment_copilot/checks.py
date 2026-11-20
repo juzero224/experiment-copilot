@@ -42,7 +42,7 @@ SEVERAL_CHECKS = {
     "V02": "Every group reached the planned sample size.",
 }
 
-# (c) Not checked in v0.1; always listed as not checked.
+# (c) Not checked by this tool; always listed as not checked.
 UNVERIFIABLE = (
     ("N01", "Whether assignment was truly random (the SRM check only tests the split)."),
     (

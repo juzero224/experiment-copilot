@@ -22,6 +22,7 @@ from experiment_copilot import (
     cli,
     cli_design,
     cli_ui_analysis,
+    cli_ui_dashboard,
     config,
     design,
     design_report,
@@ -39,6 +40,7 @@ STATIC = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "analysis.js": "text/javascript; charset=utf-8",
+    "dashboard.js": "text/javascript; charset=utf-8",
     "report.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
 }
@@ -168,6 +170,7 @@ class LocalServer(ThreadingHTTPServer):
             "design_html": markdown_html.render(written),
             "conversation_html": markdown_html.render(record) if record else "",
             "report_html": cli_ui_analysis.saved_report(path, spec),  # with charts (D-65)
+            "dashboard": cli_ui_dashboard.stamp(path),  # D-75
             "conversation_events": history_events(path.parent, text.language(spec.request)),
         }
 
@@ -194,6 +197,11 @@ class LocalServer(ThreadingHTTPServer):
         """Analyze a saved copy with the user's answers (D-52)."""
         path = self._spec_path(name)
         return cli_ui_analysis.run(path, self._load(path), body, self.model)
+
+    def dashboard(self, name: str, body: dict | None = None) -> dict:
+        """The results dashboard, saved or on the picked conditions (D-75)."""
+        path = self._spec_path(name)
+        return cli_ui_dashboard.view(path, self._load(path), body)
 
     def start(self, body: dict) -> dict:
         """A new design from {request}, or a saved one continued from {spec_id, message?}."""
@@ -293,6 +301,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(self.server.active())
             elif match := re.fullmatch(r"/api/experiments/([^/]+)", path):
                 self._json(self.server.experiment(match.group(1)))
+            elif match := re.fullmatch(r"/api/experiments/([^/]+)/dashboard", path):
+                self._json(self.server.dashboard(match.group(1)))
             elif match := re.fullmatch(r"/api/conversations/(\d+)/events", path):
                 after = int(parse_qs(url.query).get("after", ["0"])[0])
                 conversation = self.server.conversation(match.group(1))
@@ -331,6 +341,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(self.server.analyze(match.group(1), body))
             elif match := re.fullmatch(r"/api/experiments/([^/]+)/fetch", path):
                 self._json(self.server.fetch(match.group(1)))
+            elif match := re.fullmatch(r"/api/experiments/([^/]+)/dashboard", path):
+                self._json(self.server.dashboard(match.group(1), body))
             elif match := re.fullmatch(r"/api/conversations/(\d+)/(messages|confirm|stop)", path):
                 conversation = self.server.conversation(match.group(1))
                 action = match.group(2)

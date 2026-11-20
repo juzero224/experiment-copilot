@@ -40,7 +40,9 @@ def figures(html: str) -> list[str]:
 
 
 def svgs(html: str) -> list[ET.Element]:
-    return [ET.fromstring(s) for s in re.findall(r"<svg .*?</svg>", html, re.S)]
+    """The charts; the conclusion card's decorative mark (aria-hidden, D-73) is not one."""
+    found = [ET.fromstring(s) for s in re.findall(r"<svg .*?</svg>", html, re.S)]
+    return [svg for svg in found if svg.get("aria-hidden") != "true"]
 
 
 @pytest.fixture
@@ -49,15 +51,17 @@ def numeric(tmp_path, spec_data):
     return run(spec, rows_csv(tmp_path / "rows.csv")), spec
 
 
-def test_the_section_comes_after_the_results(numeric):
+def test_the_section_comes_with_the_exploratory_parts_before_the_method(numeric):
+    """After the results and the validity, before the method (D-73)."""
     result, spec = numeric
 
     page = page_of(result, spec)
 
     explore = page.index('<section class="viz-explore">')
     assert page.index('class="viz-root"') < explore  # the results charts come first
-    assert explore < page.index("<h2>Decision guidance</h2>")
-    assert "<h2>Looking at the data (for reference, not used for decisions)</h2>" in page
+    assert page.index(">Experiment validity</h2>") < explore
+    assert explore < page.index(">Method and assumptions</h2>")
+    assert ">Looking at the data (for reference, not used for decisions)</h2>" in page
     assert "none of it is sent to the AI" in page
 
 
@@ -193,7 +197,7 @@ def test_a_korean_report_labels_the_section_in_korean(tmp_path, spec_data_ko):
 
     page = page_of(result, spec)
 
-    assert "<h2>데이터 살펴보기 (참고용, 판단에 쓰지 않음)</h2>" in page
+    assert ">데이터 살펴보기 (참고용, 판단에 쓰지 않음)</h2>" in page
     assert "날짜별 구간은 판단 근거가 아닙니다." in page and "누적 처리군 비율" in page
     assert 'data-all="모든 지표"' in page and 'data-label="차트 보기"' in page
 

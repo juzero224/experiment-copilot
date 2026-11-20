@@ -147,7 +147,7 @@ def results(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> list[str
     )
 
     unsupported = [m for m in spec.metrics if m.type == "unsupported"]
-    lines += ["", f"### {t('Not analyzed in v0.1')}", ""]
+    lines += ["", f"### {t('Metrics not analyzed')}", ""]
     lines += [
         t("- `{name}` ({role}): check by hand.", name=cell(m.name), role=t(m.role))
         for m in unsupported

@@ -110,7 +110,7 @@ def analyze(
         control, treatments = spec.control_key(), spec.treatment_keys()
         users, groups = data.metric_groups(loaded, spec, quality)
         srm = stats.srm_check(
-            {key: users[key] for key in (control, *treatments)}, _expected_shares(spec)
+            {key: users[key] for key in (control, *treatments)}, expected_shares(spec)
         )
         planned = {control: plan.n_control, **dict.fromkeys(treatments, plan.n_treatment)}
         reached = all(users[key] >= n for key, n in planned.items())
@@ -121,26 +121,7 @@ def analyze(
             *fetched,
             period.check(assigned, lang),
         ]
-        for metric in spec.metrics:
-            if metric.type not in COMPARE:
-                continue
-            by_variant = groups[metric.name]
-            # The primary at α / k with several treatments; the others at α (§6.5.5, D-68).
-            level = design.primary_alpha(spec) if metric.role == "primary" else None
-            for treatment in treatments:
-                result = COMPARE[metric.type](
-                    metric.name,
-                    metric.role,
-                    metric.desired_direction,
-                    by_variant[control],
-                    by_variant[treatment],
-                    level or spec.inputs.alpha.value,
-                )
-                metrics.append(
-                    result.model_copy(
-                        update={"method": t(result.method), **_margin(spec, metric, result)}
-                    )
-                )
+        metrics = compare_metrics(spec, groups, t)
         checks += [user_check(code, text, answers.get(code, "unknown")) for code, text in questions]
     else:
         not_run = t("Not checked because a data quality check failed.")
@@ -175,11 +156,13 @@ def analyze(
 
     validity = Validity(status=validity_status(checks), checks=checks)
     decision, decisions = decide_all(spec, validity, metrics)
+    # The columns read, so the dashboard can read the same file the same way (D-75).
+    columns = {"user_col": quality.user_col, "variant_col": quality.variant_col}
     return AnalysisResult(
         spec_id=spec.id,
         analyzed_at=analyzed_at,
         tool_version=__version__,
-        input=loaded.info,
+        input=loaded.info.model_copy(update=columns),
         planned={"n_control": plan.n_control, "n_treatment": plan.n_treatment},
         srm=srm,
         metrics=metrics,
@@ -195,7 +178,35 @@ def analyze(
     )
 
 
-def _expected_shares(spec: ExperimentSpec) -> dict[str, float]:
+def compare_metrics(spec: ExperimentSpec, groups: dict, t) -> list[MetricResult]:
+    """Each analyzed metric against the control, per treatment, from data.metric_groups'
+    numbers: the analysis's results, and the dashboard's on a part of the units (D-75)."""
+    control, treatments = spec.control_key(), spec.treatment_keys()
+    metrics = []
+    for metric in spec.metrics:
+        if metric.type not in COMPARE:
+            continue
+        by_variant = groups[metric.name]
+        # The primary at α / k with several treatments; the others at α (§6.5.5, D-68).
+        level = design.primary_alpha(spec) if metric.role == "primary" else None
+        for treatment in treatments:
+            result = COMPARE[metric.type](
+                metric.name,
+                metric.role,
+                metric.desired_direction,
+                by_variant[control],
+                by_variant[treatment],
+                level or spec.inputs.alpha.value,
+            )
+            metrics.append(
+                result.model_copy(
+                    update={"method": t(result.method), **_margin(spec, metric, result)}
+                )
+            )
+    return metrics
+
+
+def expected_shares(spec: ExperimentSpec) -> dict[str, float]:
     """The planned split (§6.6): the treatment share with one treatment, an equal share
     for every group with several (D-68)."""
     control, treatments = spec.control_key(), spec.treatment_keys()

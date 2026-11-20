@@ -325,7 +325,7 @@ def test_other_columns_and_the_report_view(tmp_path, screen):
     assert status == 200
     assert "--user-col account_id --variant-col group" in saved(folder)[1]
     shown = request(f"{base}/api/experiments/{NAME}")[1]
-    assert shown["analyzable"] is True and "Decision guidance" in shown["report_html"]
+    assert shown["analyzable"] is True and 'class="rp-verdict' in shown["report_html"]
 
 
 def test_questions_and_summary_follow_the_request_language(tmp_path, spec_data_ko):

@@ -34,12 +34,15 @@ REFERENCE = "For reference, not a basis for decisions"
 SLOTS = ("", " viz-s2", " viz-s3", " viz-s4")
 
 
-def charts(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> str:
-    """The figures for the results section, or "" when nothing was computed."""
+def charts(result: AnalysisResult, spec: ExperimentSpec, lang: str, note: str | None = None) -> str:
+    """The figures for the results section, or "" when nothing was computed. Without a
+    `note`, an invalid or incomplete result's figures say they are for reference; the
+    dashboard passes its own (D-75)."""
     if not result.metrics:
         return ""
     t = text.translator(lang)
-    note = t(REFERENCE) if result.validity.status != "valid" else None
+    if note is None and result.validity.status != "valid":
+        note = t(REFERENCE)
     figures = [_progress(result, spec, lang, note)]
     for role in SECTION_ROLES:
         names = dict.fromkeys(m.metric for m in result.metrics if m.role == role)

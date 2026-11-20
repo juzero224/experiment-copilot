@@ -9,7 +9,9 @@
     "format": "user",
     "encoding": "utf-8-sig",
     "rows": 21000,
-    "query": null
+    "query": null,
+    "user_col": "user_id",
+    "variant_col": "variant"
   },
   "planned": {
     "n_control": 8565,

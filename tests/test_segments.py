@@ -256,7 +256,7 @@ def test_the_section_follows_the_decision_and_is_left_out_of_the_llm(tmp_path, s
     page = report_html.document(result, spec, report)
 
     order = [
-        report.index("## Decision guidance"),
+        report.index("## Conclusion"),
         report.index("## Segment analysis (exploratory, not used for the decision)"),
         report.index("## Method and assumptions"),
     ]

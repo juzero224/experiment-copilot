@@ -53,7 +53,7 @@ def section(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> tuple[st
     parts = []
     if found.distributions:
         parts.append(f"<h3>{escape(t('Distribution by group'))}</h3>")
-        parts += [_distribution(d, spec, lang) for d in found.distributions]
+        parts += [distribution(d, spec, lang) for d in found.distributions]
     if found.trend is not None or found.trend_problem:
         parts.append(f"<h3>{escape(t('Over time'))}</h3>")
         if found.trend_problem:
@@ -68,7 +68,7 @@ def section(result: AnalysisResult, spec: ExperimentSpec, lang: str) -> tuple[st
 # --- distributions ------------------------------------------------------------------------
 
 
-def _distribution(d: Distribution, spec: ExperimentSpec, lang: str) -> str:
+def distribution(d: Distribution, spec: ExperimentSpec, lang: str) -> str:
     """One row per group on the same bins and scale, the top bin apart, the median dashed."""
     t = text.translator(lang)
     groups = group_names(spec, t)

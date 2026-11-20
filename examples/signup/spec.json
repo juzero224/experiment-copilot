@@ -104,7 +104,8 @@
       "source": "default",
       "evidence": null
     },
-    "guardrails": {}
+    "guardrails": {},
+    "unit_value": null
   },
   "baseline_data": null,
   "plan": {

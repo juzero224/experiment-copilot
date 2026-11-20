@@ -52,6 +52,7 @@ function element(tag, className, content) {
 const running = () => state.conversation !== null && !state.ended;
 const liveFor = (id) => (id ? state.live.find((chat) => chat.spec_id === id) : undefined);
 const DOCUMENTS = ["design", "record", "report"];
+const VIEWS = ["chat", "design", "record", "analysis", "baseline", "report", "dashboard"];
 const HTML_OF = { design: "design_html", record: "conversation_html", report: "report_html" };
 
 // --- views -----------------------------------------------------------------------
@@ -62,12 +63,14 @@ function showView(view) {
   $("chat").hidden = view !== "chat";
   $("document").hidden = !DOCUMENTS.includes(view);
   $("analysis").hidden = view !== "analysis" && view !== "baseline";
+  $("dashboard").hidden = view !== "dashboard";
   $("topbar").hidden = view === "start";
   $("composer-wrap").hidden = !(view === "chat" && state.waiting === "message");
   showButtons();
   if (DOCUMENTS.includes(view)) showDocument(view);
   if (view === "analysis") showAnalysis(); // analysis.js
   if (view === "baseline") showBaseline(); // analysis.js
+  if (view === "dashboard") showDashboard(); // dashboard.js (D-75)
   if (view === "chat" && state.waiting === "message") $("input").focus();
 }
 
@@ -80,10 +83,19 @@ function showButtons() {
   $("show-analysis").hidden = !state.experiment?.analyzable || live;
   $("show-baseline").hidden = !state.experiment?.baseline || live;
   $("show-report").hidden = !state.experiment?.report_html;
+  $("show-dashboard").hidden = !state.experiment?.dashboard || live;
   $("continue").hidden = state.experimentId === null || live;
-  for (const name of ["chat", "design", "record", "analysis", "baseline", "report"]) {
-    $(`show-${name}`).classList.toggle("active", state.view === name);
+  for (const name of VIEWS) {
+    // The view on screen is marked in words for screen readers and by weight and line (D-74).
+    if (state.view === name) $(`show-${name}`).setAttribute("aria-current", "page");
+    else $(`show-${name}`).removeAttribute("aria-current");
   }
+}
+
+function showList(open) {
+  // In a narrow window the experiment list folds under its button (D-74).
+  document.querySelector(".sidebar").classList.toggle("open", open);
+  $("side-toggle").setAttribute("aria-expanded", String(open));
 }
 
 function showDocument(view) {
@@ -482,7 +494,14 @@ async function init() {
   for (const node of document.querySelectorAll("[data-tp]")) node.placeholder = t(node.dataset.tp);
   for (const node of document.querySelectorAll("[data-ta]")) node.setAttribute("aria-label", t(node.dataset.ta));
 
-  $("new-experiment").addEventListener("click", showNew);
+  $("new-experiment").addEventListener("click", () => {
+    showList(false);
+    showNew();
+  });
+  $("side-toggle").addEventListener("click", () => showList($("side-toggle").getAttribute("aria-expanded") !== "true"));
+  $("experiments").addEventListener("click", (event) => {
+    if (event.target.closest(".side-item")) showList(false);
+  });
   $("start-form").addEventListener("submit", startFromRequest);
   submitOnEnter($("request"), startFromRequest);
   for (const example of document.querySelectorAll(".example")) {
@@ -494,7 +513,7 @@ async function init() {
   $("composer").addEventListener("submit", send);
   submitOnEnter($("input"), send);
   $("stop").addEventListener("click", stop);
-  for (const view of ["chat", "design", "record", "analysis", "baseline", "report"]) {
+  for (const view of VIEWS) {
     $(`show-${view}`).addEventListener("click", () => go(view));
   }
   $("continue").addEventListener("click", async () => {

@@ -111,7 +111,7 @@ def test_the_korean_trial_example_is_korean_from_design_to_report():
     assert spec["status"] == "designed"
     assert not [i for i in spec["validation"] if i["severity"] == "error"]
     assert design.startswith("# 실험 설계서: 무료 체험 기간 14일 연장")
-    assert "| 의사결정 가이드 | 출시 검토 후보 — 최종 결정은 사용자 |" in report
+    assert "## 결론\n\n**출시 검토 후보 — 최종 결정은 사용자**" in report
     assert "+1.00%p: 비열등" in report
     assert "## 세그먼트 분석 (탐색적, 판단에 쓰지 않음)" in report
     assert "데이터 살펴보기" in page and "시간에 따른 추이" in page

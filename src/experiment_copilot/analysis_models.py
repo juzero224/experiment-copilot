@@ -83,6 +83,9 @@ class InputInfo(_Model):
     encoding: str
     rows: int
     query: QueryRecord | None = None  # when the file came from `expcopilot fetch` (D-61)
+    # The id and variant columns read; None in analyses before D-75 (the CLI defaults).
+    user_col: str | None = None
+    variant_col: str | None = None
 
 
 class Check(_Model):

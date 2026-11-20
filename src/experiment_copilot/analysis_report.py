@@ -10,6 +10,7 @@ from experiment_copilot import (
     config,
     decision,
     interim,
+    report_impact,
     report_period,
     report_results,
     report_segments,
@@ -65,43 +66,31 @@ def decision_label(code: str, lang: str) -> str:
 def render_report(
     result: AnalysisResult, spec: ExperimentSpec, *, spec_path: str, command: str
 ) -> str:
-    """report.md for an analysis (§10.2). Wording follows the expression rules (§10.4)."""
+    """report.md for an analysis (§10.2): the conclusion first, then what it rests on
+    (D-73). Wording follows the expression rules (§10.4)."""
     lang = text.language(spec.request)
     t = text.translator(lang)
     validity = result.validity
     several = result.decisions is not None  # each treatment decided on its own (D-68)
     status = t(validity.status)
-    if several:
-        label = report_treatments.header_cell(result, lang)
-        summary = report_treatments.summary(result, lang, status, _validity_text(validity, t, True))
-    else:
-        guidance = result.decision
-        label = decision_label(guidance.code, lang)
-        primary = next((m for m in result.metrics if m.role == "primary"), None)
-        warning = t("Warning:")
-        summary = [
-            f"- **{t('Decision guidance')}:** {label}",
-            f"- **{t('Experiment validity')}:** {status}. {_validity_text(validity, t)}",
-            f"- **{t('Primary metric')}:** {report_results.primary_line(primary, lang)}",
-            *(
-                [
-                    f"- **{t('Direction so far (not a conclusion)')}:** "
-                    f"{interim.summary(result, lang)}"
-                ]
-                if guidance.provisional is not None
-                else []
-            ),
-            *[f"- **{reason}**" for reason in guidance.reasons if reason.startswith(warning)],
-        ]
+    validity_line = f"{status}. {_validity_text(validity, t, several)}"
+    conclusion = (
+        report_treatments.conclusion(result, lang, validity_line)
+        if several
+        else _conclusion(result, lang, validity_line)
+    )
     lines = [
         t("# Analysis report: {title}", title=spec.title),
         "",
-        "| | |",
-        "|---|---|",
-        f"| {t('Experiment')} | `{cell(spec.id)}` |",
-        f"| {t('Analyzed at')} | {timestamp(result.analyzed_at, lang)} |",
-        f"| {t('Decision guidance')} | {label} |",
-        f"| {t('Experiment validity')} | {status} |",
+        t(
+            "Experiment `{id}` · analyzed {time}",
+            id=cell(spec.id),
+            time=timestamp(result.analyzed_at, lang),
+        ),
+        "",
+        f"## {t('Conclusion')}",
+        "",
+        *conclusion,
         "",
         "> "
         + t(
@@ -109,13 +98,58 @@ def render_report(
             "in the code, not from an AI. The final decision is yours."
         ),
         "",
-        f"## {t('Summary')}",
+        *_experiment(spec, lang),
         "",
-        *summary,
+        f"## {t(RESULTS_HEADING[validity.status])}",
         "",
-        f"## {t('Experiment')}",
+        *report_results.results(result, spec, lang),
         "",
+        *report_impact.section(spec, result, lang),  # assumptions, after the results (D-76)
+        *_validity(result, spec, lang, several),
+        *_interpretation(result, lang),
+        *report_segments.section(result, spec, lang),  # exploratory (D-69)
+        "",
+        *_method(result, spec, lang, several),
+        "",
+        *_reproducibility(result, spec, lang, spec_path=spec_path, command=command),
     ]
+    return "\n".join(lines)
+
+
+def _conclusion(result: AnalysisResult, lang: str, validity_line: str) -> list[str]:
+    """One treatment: the decision, why, the primary, validity, and what to do (D-73)."""
+    t = text.translator(lang)
+    guidance = result.decision
+    primary = next((m for m in result.metrics if m.role == "primary"), None)
+    lines = [
+        f"**{decision_label(guidance.code, lang)}**",
+        "",
+        *reasons(guidance.reasons, lang),
+        "",
+        f"- **{t('Primary metric')}:** {report_results.primary_line(primary, lang)}",
+        f"- **{t('Experiment validity')}:** {validity_line}",
+    ]
+    if guidance.provisional is not None:  # D-42: never a decision, never a conclusion
+        lines += [
+            "",
+            f"### {t('Direction so far (not a conclusion)')}",
+            "",
+            *bullets(interim.report_items(result, lang), lang),
+        ]
+    if guidance.before_launch:
+        lines += ["", f"### {t('Check before launch')}", "", *bullets(guidance.before_launch, lang)]
+    return [*lines, "", f"### {t('Next steps')}", "", *bullets(guidance.next_actions, lang)]
+
+
+def reasons(items: list[str], lang: str) -> list[str]:
+    """The decision's reasons, warnings in bold."""
+    warning = text.tr(lang, "Warning:")
+    return bullets([f"**{r}**" if r.startswith(warning) else r for r in items], lang)
+
+
+def _experiment(spec: ExperimentSpec, lang: str) -> list[str]:
+    t = text.translator(lang)
+    lines = [f"## {t('Experiment')}", ""]
     if spec.context is not None and spec.context.decision:
         lines.append(f"- **{t('Decision this experiment informs')}:** {spec.context.decision}")
     if spec.hypothesis is not None:
@@ -140,13 +174,17 @@ def render_report(
             f"- **{t('Planned sample')}:** {groups}{days}",
             f"- **{t('Stopping rule')}:** {plan.stopping_rule}",
         ]
+    return lines
 
+
+def _validity(result: AnalysisResult, spec: ExperimentSpec, lang: str, several: bool) -> list[str]:
+    t = text.translator(lang)
+    validity = result.validity
     by_kind = {kind: [c for c in validity.checks if c.kind == kind] for kind in CHECK_KINDS}
-    lines += [
-        "",
+    return [
         f"## {t('Experiment validity')}",
         "",
-        f"**{status}.** {_validity_text(validity, t, several)}",
+        f"**{t(validity.status)}.** {_validity_text(validity, t, several)}",
         "",
         f"### {t('Checked from the data')}",
         "",
@@ -171,47 +209,44 @@ def render_report(
         "",
         f"### {t('Not checked by this analysis')}",
         "",
-        t("v0.1 cannot check these. Consider them before relying on the result."),
+        t("This tool cannot check these. Consider them before relying on the result."),
         "",
         *[f"- **{c.code}** {c.message} {t('Not checked.')}" for c in by_kind["unverifiable"]],
         "",
         *interim.history_section(result, lang),
-        f"## {t(RESULTS_HEADING[validity.status])}",
+    ]
+
+
+def _interpretation(result: AnalysisResult, lang: str) -> list[str]:
+    """The AI interpretation, apart from the decision, with its own suggested next steps."""
+    note = result.interpretation
+    if note is None:
+        return []
+    t = text.translator(lang)
+    return [
+        f"## {t('AI interpretation (review needed)')}",
+        "",
+        t("Written by {model}. It cannot change the decision guidance above.", model=note.model),
+        "",
+        note.summary,
+        "",
+        note.interpretation,
+        "",
+        t("Limitations:"),
+        "",
+        *bullets(note.limitations, lang),
+        "",
+        t("Suggested next steps:"),
+        "",
+        *bullets(note.next_actions, lang),
         "",
     ]
-    lines += report_results.results(result, spec, lang)
 
-    if several:
-        lines += ["", *report_treatments.decision_section(result, lang)]
-    else:
-        lines += [
-            "",
-            f"## {t('Decision guidance')}",
-            "",
-            f"**{label}**",
-            "",
-            *bullets(guidance.reasons, lang),
-        ]
-        if guidance.provisional is not None:  # D-42: never a decision, never a conclusion
-            lines += [
-                "",
-                f"### {t('Direction so far (not a conclusion)')}",
-                "",
-                *bullets(interim.report_items(result, lang), lang),
-            ]
-        if guidance.before_launch:
-            lines += [
-                "",
-                f"### {t('Check before launch')}",
-                "",
-                *bullets(guidance.before_launch, lang),
-            ]
 
-    lines += report_segments.section(result, spec, lang)  # exploratory (D-69)
-
+def _method(result: AnalysisResult, spec: ExperimentSpec, lang: str, several: bool) -> list[str]:
+    t = text.translator(lang)
     alpha = spec.inputs.alpha.value
-    lines += [
-        "",
+    return [
         f"## {t('Method and assumptions')}",
         "",
         t(
@@ -267,33 +302,16 @@ def render_report(
             unit=text.unit_name(spec.randomization_unit, lang),
         ),
     ]
-    if result.interpretation is not None:
-        note = result.interpretation
-        lines += [
-            "",
-            f"## {t('AI interpretation (review needed)')}",
-            "",
-            t(
-                "Written by {model}. It cannot change the decision guidance above.",
-                model=note.model,
-            ),
-            "",
-            note.summary,
-            "",
-            note.interpretation,
-            "",
-            t("Limitations:"),
-            "",
-            *bullets(note.limitations, lang),
-        ]
 
-    suggestions = result.interpretation.next_actions if result.interpretation else []
-    actions = report_treatments.next_actions(result) if several else guidance.next_actions
-    lines += ["", f"## {t('Next steps')}", "", *bullets(actions + suggestions, lang)]
 
-    answers = [f"{c.code} {t(USER_STATUS[c.status])}" for c in by_kind["user"]]
-    lines += [
-        "",
+def _reproducibility(
+    result: AnalysisResult, spec: ExperimentSpec, lang: str, *, spec_path: str, command: str
+) -> list[str]:
+    t = text.translator(lang)
+    answers = [
+        f"{c.code} {t(USER_STATUS[c.status])}" for c in result.validity.checks if c.kind == "user"
+    ]
+    return [
         f"## {t('Reproducibility')}",
         "",
         t("- Tool version: {version}", version=result.tool_version),
@@ -330,7 +348,6 @@ def render_report(
         ),
         "",
     ]
-    return "\n".join(lines)
 
 
 def _validity_text(validity, t, several: bool = False) -> str:

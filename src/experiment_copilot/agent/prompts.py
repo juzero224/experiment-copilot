@@ -129,6 +129,9 @@ left to ask.
 earlier message; do not ask them to repeat it.
 - Do not change alpha, power, treatment share or traffic fraction unless the user asks; \
 the defaults are already set.
+- If the user says what one conversion of the primary metric is worth (for example a \
+paid plan's price), record it as unit_value quoting them. Do not ask for it: it only \
+adds money to the impact estimate.
 - The "Current design" message shows the latest state. Fix the issues it lists.
 """
 

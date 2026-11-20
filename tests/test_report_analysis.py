@@ -27,18 +27,18 @@ GOLDEN_KO = Path(__file__).parent / "golden" / "report_scenario_b_ko.md"
 YES = {f"U0{i}": "yes" for i in range(1, 5)}
 SPEC_PATH = "experiments/20261024-signup-button/spec.json"
 COMMAND = f"expcopilot analyze results.csv --spec {SPEC_PATH}"
+# The conclusion first, then what it rests on (D-73).
 SECTIONS = [
     "# Analysis report: ",
-    "## Summary",
+    "## Conclusion",
+    "### Next steps",
     "## Experiment",
+    "## ",  # results; its heading depends on validity
     "## Experiment validity",
     "### Checked from the data",
     "### Your statements (not verified by the data)",
     "### Not checked by this analysis",
-    "## ",  # results; its heading depends on validity
-    "## Decision guidance",
     "## Method and assumptions",
-    "## Next steps",
     "## Reproducibility",
 ]
 # Words that would claim more than the analysis shows (§10.4, CLAUDE.md rule 5).
@@ -239,16 +239,15 @@ def test_p_values_have_two_significant_digits(value, text):
 # Korean (D-41): the same rules hold for a report written in Korean.
 SECTIONS_KO = [
     "# 분석 리포트: ",
-    "## 요약",
+    "## 결론",
+    "### 다음 행동",
     "## 실험",
+    "## ",
     "## 실험 타당성",
     "### 데이터로 확인하는 항목",
     "### 사용자 진술 (데이터로 검증하지 않음)",
     "### 이 분석이 확인하지 못한 것",
-    "## ",
-    "## 의사결정 가이드",
     "## 방법과 가정",
-    "## 다음 행동",
     "## 재현 정보",
 ]
 # Korean wording that would claim more than the analysis shows (§10.4, CLAUDE.md rule 5).
@@ -291,7 +290,7 @@ def test_korean_interim_report_flags_the_worsening_without_a_launch_word(tmp_pat
     assert result.decision.code == "HOLD"
     assert "## 중간 관측 결과 (참고용, 의사결정 근거 아님)" in rendered
     assert "- **경고: 이번 결과에서 `had_error`에 유의한 악화가 나타났습니다.**" in rendered
-    assert "출시" not in rendered.split("## 의사결정 가이드")[1].split("## 방법과 가정")[0]
+    assert "출시" not in rendered.split("## 결론")[1].split("## 실험")[0]
 
 
 def test_korean_numbers_use_percentage_points_and_named_units(tmp_path, spec_data_ko):
@@ -331,8 +330,9 @@ def test_an_interim_result_says_where_it_points_and_what_would_settle_it(tmp_pat
     assert "with 61% of the planned sample." in section
     assert PEEKING in section
     assert "keep running to the planned sample; if you cannot, plan a re-run" in section
-    summary = rendered.split("## Experiment\n")[0]
-    assert "- **Direction so far (not a conclusion):** The primary metric points" in summary
+    conclusion = rendered.split("## Experiment\n")[0]  # the conclusion comes first (D-73)
+    assert "### Direction so far (not a conclusion)" in conclusion
+    assert "- The primary metric points toward improvement" in conclusion
     assert "conclusion:" not in rendered.lower().replace("(not a conclusion)", "")
 
 

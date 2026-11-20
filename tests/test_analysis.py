@@ -191,7 +191,7 @@ def test_before_launch_lists_untestable_and_unanalyzed_guardrails(spec_data):
 
     items = "\n".join(decision.before_launch)
     assert "`guardrail_metric` could not be tested" in items
-    assert "`complaints` is not analyzed in v0.1" in items
+    assert "`complaints` is not analyzed by this tool" in items
     assert "N01–N06" in items
     assert "lower end of the primary metric's confidence interval" in items
 

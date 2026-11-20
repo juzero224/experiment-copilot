@@ -136,7 +136,8 @@
         "baseline_sd": null,
         "baseline_skewness": null
       }
-    }
+    },
+    "unit_value": null
   },
   "baseline_data": null,
   "plan": {

@@ -178,6 +178,21 @@
     show("");
   }
 
+  // Printing shows what is folded (D-73), then folds it again.
+  var unfolded = [];
+  window.addEventListener("beforeprint", function () {
+    unfolded = Array.prototype.slice.call(document.querySelectorAll("details:not([open])"));
+    unfolded.forEach(function (part) {
+      part.setAttribute("open", "");
+    });
+  });
+  window.addEventListener("afterprint", function () {
+    unfolded.forEach(function (part) {
+      part.removeAttribute("open");
+    });
+    unfolded = [];
+  });
+
   window.expcopilotReport = function (container) {
     if (!container) return;
     tips(container);

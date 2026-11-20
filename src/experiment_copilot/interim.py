@@ -60,14 +60,6 @@ def report_items(result: AnalysisResult, lang: str, treatment: str | None = None
     return items
 
 
-def summary(result: AnalysisResult, lang: str, treatment: str | None = None) -> str:
-    """One line for the report summary, with the warning first when the result is invalid."""
-    line = sentence(result, lang, treatment)
-    if result.validity.status == "invalid":
-        line = f"{text.tr(lang, INVALID_WARNING)} {line}"
-    return line
-
-
 def sentence(result: AnalysisResult, lang: str, treatment: str | None = None) -> str:
     """Where the primary points, with its interval and the share of the planned sample."""
     t = text.translator(lang)

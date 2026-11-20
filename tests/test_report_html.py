@@ -8,12 +8,13 @@ import copy
 import math
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 from csvdata import ANALYZED_AT, SCENARIO_B, designed_spec, results_csv
 from typer.testing import CliRunner
 
-from experiment_copilot import cli_ui_analysis
+from experiment_copilot import cli_ui_analysis, report_html
 from experiment_copilot.analysis import analyze
 from experiment_copilot.analysis_models import AnalysisHistory
 from experiment_copilot.analysis_report import render_report
@@ -144,7 +145,7 @@ def test_no_charts_when_nothing_was_computed(tmp_path, spec_data):
     result, spec, report = run(tmp_path, spec_data, extra_rows=["A000001,B,0,0"])
 
     assert charts(result, spec, "en") == ""
-    assert "viz-root" not in fragment(result, spec, report)
+    assert 'class="viz-root"' not in fragment(result, spec, report)
 
 
 def test_text_is_escaped_and_long_names_are_cut(tmp_path, spec_data):
@@ -171,13 +172,15 @@ def test_the_document_is_one_file_with_the_charts_under_the_results(tmp_path, sp
     assert page.startswith('<!doctype html>\n<html lang="en">')
     assert '<meta charset="utf-8">' in page
     assert "<title>Analysis report: Signup button redesign</title>" in page
-    # One script, written into the file (D-66); nothing is loaded from anywhere.
-    assert page.count("<script") == 1 and " src=" not in page and " href=" not in page
+    # One script, written into the file (D-66); nothing is loaded from anywhere. The only
+    # links are the contents' anchors within the page (D-73).
+    assert page.count("<script") == 1 and " src=" not in page and "<link" not in page
+    assert re.findall(r' href="([^#][^"]*)"', page) == []
     assert "http://" not in page and "https://" not in page
-    assert page.index("<h2>Results</h2>") < page.index('class="viz-root"')
+    assert page.index(">Results</h2>") < page.index('class="viz-root"')
     assert page.index('class="viz-root"') < page.index("<h3>Primary metric</h3>")
     assert "prefers-color-scheme:dark" in page
-    assert page.count("<svg") == 5  # progress, and two per metric (signup, had_error)
+    assert page.count('<svg class="viz-svg"') == 5  # progress, two per metric (signup, had_error)
 
 
 def test_a_korean_report_labels_its_charts_in_korean(tmp_path, spec_data_ko):
@@ -219,7 +222,7 @@ def test_the_screen_shows_the_saved_report_with_charts(tmp_path, spec_data):
 
     assert cli_ui_analysis.saved_report(spec_path, spec).count("<svg") == 0  # no analysis.json
     (tmp_path / "analysis.json").write_text(result.model_dump_json(), encoding="utf-8")
-    assert cli_ui_analysis.saved_report(spec_path, spec).count("<svg") == 5
+    assert cli_ui_analysis.saved_report(spec_path, spec).count('<svg class="viz-svg"') == 5
     (tmp_path / "analysis.json").write_text("{broken", encoding="utf-8")
     shown = cli_ui_analysis.saved_report(spec_path, spec)
     assert "<h2>Results</h2>" in shown and "<svg" not in shown
@@ -236,3 +239,27 @@ def test_the_history_copy_is_optional(tmp_path, spec_data):
     kept = history.save(result.model_copy(update={"history": AnalysisHistory()}), report, spec_path)
 
     assert sorted(p.name for p in kept.iterdir()) == ["analysis.json", "report.md"]
+
+
+def _colors(css: str, prefix: str) -> dict[str, str]:
+    found = re.findall(rf"--{prefix}(good|neutral|warn|bad|accent):\s*(#[0-9a-f]{{6}})", css)
+    return dict(found)
+
+
+def test_the_screen_and_the_report_use_the_same_status_colors():
+    # D-74: the local screen and the report mark good, neutral, warn and bad (and links and
+    # focus) with one set of colors, in the light and in the dark scheme.
+    screen = (Path(report_html.__file__).parent / "web" / "style.css").read_text(encoding="utf-8")
+    dark = "@media (prefers-color-scheme:dark)"
+    screen_light, screen_dark = screen.split("@media (prefers-color-scheme: dark)", 1)
+    report_light, report_dark = report_html.REPORT_STYLE.split(dark, 1)
+    page_light, page_dark = report_html.PAGE_STYLE.split(dark, 1)
+
+    for screen_part, report_part, page_part in [
+        (screen_light, report_light, page_light),
+        (screen_dark, report_dark, page_dark),
+    ]:
+        shown = _colors(screen_part, "")
+        status = {k: shown[k] for k in ("good", "neutral", "warn", "bad")}
+        assert status == _colors(report_part, "rp-")
+        assert shown["accent"] == _colors(page_part, "")["accent"]

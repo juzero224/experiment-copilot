@@ -268,7 +268,9 @@ _TOOLS = {
         "For a guardrail, set metric to its name to record the largest worsening the user "
         "accepts (margin, with margin_type relative or absolute) and its baseline. "
         "Record new eligible units in the period the user used (daily_eligible_users, "
-        "weekly_eligible_users or monthly_eligible_users); recording one clears the others.",
+        "weekly_eligible_users or monthly_eligible_users); recording one clears the others. "
+        "If the user states what one conversion of the primary (one unit of a continuous "
+        "primary) is worth, record it as unit_value; never ask for it.",
         input_tools.record_inputs,
     ),
     "mde_tradeoff": _Tool(

@@ -39,7 +39,7 @@ SECTIONS = [
     "## Checks at analysis time",
     "### Checked from the data",
     "### Questions you will be asked",
-    "### Not checked in v0.1",
+    "### Not checked by this tool",
     "## Validation",
     "## Risks and how they are handled",
     "## Open questions",
@@ -186,7 +186,10 @@ def test_the_results_data_section_follows_the_spec(spec_data):
         "| `had_error` (guardrail) | Share of visitors who hit an error during signup | not "
         in section
     )
-    assert "Revenue per visitor (not analyzed in v0.1: check by hand) | billing table |" in section
+    assert (
+        "Revenue per visitor (not analyzed by this tool: check by hand) | billing table |"
+        in section
+    )
     assert "```csv\nuser_id,variant,signed_up,had_error\n```" in section
     assert "```csv\nvariant,users,signed_up,had_error\n```" in section
     assert "| `signed_up` | 1 if the user counts toward this metric" in section
@@ -220,7 +223,7 @@ SECTIONS_KO = [
     "## 분석 시 확인 항목",
     "### 데이터로 확인하는 항목",
     "### 분석 때 받을 질문",
-    "### v0.1이 확인하지 못하는 항목",
+    "### 이 도구가 확인하지 못하는 항목",
     "## 검증\n",
     "## 위험과 대응",
     "## 미결 질문",

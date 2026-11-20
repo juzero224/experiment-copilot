@@ -9,7 +9,10 @@
 <body>
   <div class="app">
     <nav class="sidebar" aria-label="Experiments" data-ta="Experiments">
-      <div class="side-top"><span class="brand">Experiment Copilot</span></div>
+      <div class="side-top">
+        <span class="brand">Experiment Copilot</span>
+        <button id="side-toggle" class="pill side-toggle" type="button" aria-expanded="false" aria-controls="experiments" data-t="Experiments">Experiments</button>
+      </div>
       <button id="new-experiment" class="side-new" type="button">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         <span data-t="New experiment">New experiment</span>
@@ -20,16 +23,21 @@
 
     <main class="main">
       <header id="topbar" class="topbar" hidden>
-        <span id="view-title" class="title"></span>
-        <span id="view-status" class="chip"></span>
-        <span class="grow"></span>
-        <button id="show-chat" class="pill" type="button" data-t="Conversation">Conversation</button>
-        <button id="show-design" class="pill" type="button" data-t="Design document">Design document</button>
-        <button id="show-record" class="pill" type="button" data-t="Conversation record">Conversation record</button>
-        <button id="show-analysis" class="pill" type="button" data-t="Analyze results" hidden>Analyze results</button>
-        <button id="show-baseline" class="pill" type="button" data-t="Baseline from past data" hidden>Baseline from past data</button>
-        <button id="show-report" class="pill" type="button" data-t="Report" hidden>Report</button>
-        <button id="continue" class="pill dark" type="button" data-t="Continue this design" hidden>Continue this design</button>
+        <div class="topbar-row">
+          <span id="view-title" class="title"></span>
+          <span id="view-status" class="chip"></span>
+          <span class="grow"></span>
+          <button id="continue" class="pill dark" type="button" data-t="Continue this design" hidden>Continue this design</button>
+        </div>
+        <nav class="tabs" aria-label="Views" data-ta="Views">
+          <button id="show-chat" class="tab" type="button" data-t="Conversation">Conversation</button>
+          <button id="show-design" class="tab" type="button" data-t="Design document">Design document</button>
+          <button id="show-record" class="tab" type="button" data-t="Conversation record">Conversation record</button>
+          <button id="show-analysis" class="tab" type="button" data-t="Analyze results" hidden>Analyze results</button>
+          <button id="show-baseline" class="tab" type="button" data-t="Baseline from past data" hidden>Baseline from past data</button>
+          <button id="show-report" class="tab" type="button" data-t="Report" hidden>Report</button>
+          <button id="show-dashboard" class="tab" type="button" data-t="Dashboard" hidden>Dashboard</button>
+        </nav>
       </header>
 
       <section id="start" class="start" hidden>
@@ -80,6 +88,10 @@
         <div id="analysis-body" class="stack"></div>
       </section>
 
+      <section id="dashboard" class="dashboard" hidden>
+        <div id="dashboard-body" class="stack"></div>
+      </section>
+
       <section id="document" class="document" hidden>
         <article id="doc" class="doc"></article>
         <nav id="toc" class="toc" aria-label="On this page" data-ta="On this page">
@@ -92,5 +104,6 @@
   <script src="/static/report.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/analysis.js"></script>
+  <script src="/static/dashboard.js"></script>
 </body>
 </html>
