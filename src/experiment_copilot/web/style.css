@@ -288,6 +288,54 @@ label.pill { cursor: pointer; }
 .dash-view { line-height: 1.6; overflow-wrap: break-word; }
 .dash-view h3 { font-size: var(--text-body); }
 
+/* the flow of one experiment (D-77): the state is in words, the mark and color repeat it */
+.flow-view { flex: 1; width: 100%; max-width: 780px; margin: 0 auto; padding: 24px 24px 56px; }
+.steps { list-style: none; margin: 0; padding: 0; }
+.step { display: flex; gap: 14px; }
+.rail { display: flex; flex-direction: column; align-items: center; width: 24px; flex: none; }
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: var(--bg);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--muted);
+}
+.rail-line { flex: 1; width: 2px; min-height: 16px; background: var(--line-2); }
+.step-body { flex: 1; min-width: 0; padding: 1px 0 20px; }
+.step-head { margin: 0 0 2px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.step-name { font-weight: 600; }
+.step-state { font-size: var(--text-ui); font-weight: 600; color: var(--muted); }
+.step-line { margin: 0; font-size: var(--text-ui); color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.step code, .next-box code { font-family: var(--mono); font-size: 0.92em; color: var(--text-2); }
+.step.done .mark, .step.done .step-state { color: var(--good); }
+.step.open .mark, .step.open .step-state { color: var(--accent); }
+.step.blocked .mark, .step.blocked .step-state { color: var(--bad); }
+.step.partial .mark, .step.partial .step-state { color: var(--warn); }
+.step.hold .mark, .step.hold .step-state, .step.neutral .mark, .step.neutral .step-state { color: var(--neutral); }
+.step.waiting .step-name { color: var(--muted); font-weight: 500; }
+.step.waiting .mark { border-color: var(--line-2); }
+.next-box { margin-top: 10px; padding: 14px 16px; border-radius: 14px; background: var(--soft); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.box-label { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+.next-line { margin: 0; font-size: var(--text-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.box-list { margin: 0; padding-left: 20px; font-size: var(--text-ui); color: var(--text-2); }
+.flow-extra:empty { display: none; }
+.flow-extra .card { display: flex; flex-direction: column; gap: 10px; }
+.flow-extra .card > p { margin: 0; }
+.copy-title { font-weight: 600; overflow-wrap: anywhere; }
+.flow-view > div > .note { margin: 8px 0 0; font-size: var(--text-sm); color: var(--muted); }
+/* a follow-up on the start screen names its earlier experiment */
+.follow-up { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 16px; border: 1px solid var(--line-2); border-radius: 16px; background: var(--soft); }
+.follow-up p { margin: 0; }
+.follow-up-title { font-size: var(--text-ui); overflow-wrap: anywhere; }
+
 /* documents */
 .document { display: flex; flex-wrap: wrap; gap: 40px; justify-content: center; padding: 20px 24px 56px; }
 .doc { flex: 999 1 560px; min-width: 0; max-width: 760px; line-height: 1.7; overflow-wrap: break-word; }
@@ -318,7 +366,7 @@ label.pill { cursor: pointer; }
   .sidebar .side-toggle { display: inline-flex; margin-left: auto; min-height: 32px; }
   .sidebar:not(.open) .side-list, .sidebar:not(.open) .side-foot { display: none; }
   .topbar { padding: 8px 16px 0; }
-  .start, .chat, .analysis, .dashboard, .document { padding-left: 16px; padding-right: 16px; }
+  .start, .chat, .analysis, .dashboard, .document, .flow-view { padding-left: 16px; padding-right: 16px; }
   .composer-wrap { padding: 0 16px 12px; }
   .msg.user { max-width: 92%; }
   .toc { display: none; }

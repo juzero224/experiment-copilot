@@ -90,6 +90,16 @@ class DesignFiles:
         else:
             self.record(f"\n*{question}* {t('no')}. {reason}".rstrip() + "\n", event)
 
+    def follows(self, event: dict) -> None:
+        """A follow-up design (D-77): what its model was told about the earlier experiment."""
+        line = followed_note(event, self.lang)
+        self.record(f"\n*{line}*\n", event)
+
+    def copied(self, source: str) -> None:
+        """A design copied from a confirmed one to run it again (D-77)."""
+        line = text.tr(self.lang, "Copied the design from `{id}`.", id=source)
+        self.record(f"\n*{line}*\n", {"type": "copied", "spec_id": source})
+
     def paused(self, so_far: str) -> None:
         t = text.translator(self.lang)
         self.record(
@@ -119,6 +129,17 @@ def table_event(computed: tables.Shown) -> dict:
         "rows": [list(row) for row in computed.rows],
         "notes": list(computed.notes),
     }
+
+
+def followed_note(event: dict, lang: str) -> str:
+    """The line a follow-up's record and screen show for its `follows` event (D-77)."""
+    return text.tr(
+        lang,
+        "Sent the design and result summary of the earlier experiment `{id}` ({title}) to "
+        "the AI with this conversation.",
+        id=event.get("spec_id", ""),
+        title=event.get("title", ""),
+    )
 
 
 def confirm_event(proposed: ExperimentSpec, lang: str) -> dict:

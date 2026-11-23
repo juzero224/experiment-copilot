@@ -162,4 +162,6 @@ def _message(event: dict) -> dict | None:
     if event["type"] == "answer" and not event.get("confirmed"):
         reason = str(event.get("reason") or "")
         return {"role": "user", "content": REJECTED.format(reason=reason).strip()}
+    if event["type"] == "follows":  # a follow-up's earlier experiment, as first sent (D-77)
+        return {"role": "system", "content": str(event.get("content", ""))}
     return None

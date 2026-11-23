@@ -23,14 +23,14 @@ from experiment_copilot import (
     cli_design,
     cli_ui_analysis,
     cli_ui_dashboard,
+    cli_ui_experiments,
+    cli_ui_flow,
     config,
     design,
-    design_report,
-    markdown_html,
     text,
 )
 from experiment_copilot.agent.client import MissingApiKeyError
-from experiment_copilot.cli_ui_design import ApiError, Conversation, history_events
+from experiment_copilot.cli_ui_design import ApiError, Conversation
 from experiment_copilot.cli_ui_strings import STRINGS
 from experiment_copilot.models import ExperimentSpec
 
@@ -41,6 +41,7 @@ STATIC = {
     "app.js": "text/javascript; charset=utf-8",
     "analysis.js": "text/javascript; charset=utf-8",
     "dashboard.js": "text/javascript; charset=utf-8",
+    "flow.js": "text/javascript; charset=utf-8",
     "report.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
 }
@@ -122,57 +123,11 @@ class LocalServer(ThreadingHTTPServer):
         return {"lang": self.lang, "strings": {s: t(s) for s in STRINGS}}
 
     def experiments(self) -> list[dict]:
-        t = text.translator(self.lang)
-        listed, broken = [], []
-        folders = sorted(p for p in self.out.iterdir() if p.is_dir()) if self.out.is_dir() else []
-        for folder in folders:
-            path = folder / "spec.json"
-            if not path.is_file():
-                continue
-            try:
-                spec = ExperimentSpec.model_validate_json(path.read_text(encoding="utf-8"))
-            except (ValueError, OSError):
-                broken.append({"id": folder.name, "error": t("Could not read this spec.")})
-                continue
-            listed.append(
-                {
-                    "id": folder.name,
-                    "title": spec.title,
-                    "status": spec.status,
-                    "status_label": t(spec.status),
-                    "updated_at": spec.updated_at.isoformat(),
-                }
-            )
-        listed.sort(key=lambda item: item["updated_at"], reverse=True)
-        return listed + broken
+        return cli_ui_experiments.listed(self.out, self.lang)
 
     def experiment(self, name: str) -> dict:
         path = self._spec_path(name)
-        spec = self._load(path)
-        design_md = path.with_name("design.md")
-        conversation_md = path.with_name("conversation.md")
-        written = (
-            design_md.read_text(encoding="utf-8")
-            if design_md.is_file()
-            else design_report.render_design(design.recompute(spec))
-        )
-        record = conversation_md.read_text(encoding="utf-8") if conversation_md.is_file() else ""
-        return {
-            "id": name,
-            "title": spec.title,
-            "status": spec.status,
-            "status_label": text.tr(self.lang, spec.status),
-            "analyzable": spec.status == "designed" and spec.plan is not None,
-            # A draft can take its baseline from past data (D-57).
-            "baseline": spec.status == "draft"
-            and any(m.role == "primary" and m.type != "unsupported" for m in spec.metrics),
-            "query": cli_ui_analysis.query_view(path, spec),  # D-61
-            "design_html": markdown_html.render(written),
-            "conversation_html": markdown_html.render(record) if record else "",
-            "report_html": cli_ui_analysis.saved_report(path, spec),  # with charts (D-65)
-            "dashboard": cli_ui_dashboard.stamp(path),  # D-75
-            "conversation_events": history_events(path.parent, text.language(spec.request)),
-        }
+        return cli_ui_experiments.detail(path, self._load(path), self.lang)
 
     def receive(self, name: str, options: dict, body: "cli_ui_analysis.Body") -> dict:
         """The analysis screen's results CSV, streamed to disk and checked (D-52, D-54)."""
@@ -203,10 +158,25 @@ class LocalServer(ThreadingHTTPServer):
         path = self._spec_path(name)
         return cli_ui_dashboard.view(path, self._load(path), body)
 
+    def copy(self, name: str, make: bool) -> dict:
+        """The same confirmed design as a new experiment (D-77): its confirmation card, or,
+        once the user confirmed it (`make`), the copy."""
+        path = self._spec_path(name)
+        spec = self._load(path)
+        if not make:
+            return cli_ui_flow.copy_card(spec)
+        self._no_conversation(name)
+        return cli_ui_flow.copy(self.out, spec)
+
     def start(self, body: dict) -> dict:
-        """A new design from {request}, or a saved one continued from {spec_id, message?}."""
+        """A new design from {request, follows?}, or a saved one continued from {spec_id,
+        message?}. `follows` names the earlier experiment of a follow-up (D-77)."""
         request = str(body.get("request") or "").strip()
         name = body.get("spec_id")
+        follows = None
+        if body.get("follows") and not name:
+            earlier = self._spec_path(str(body["follows"]))
+            follows = cli_ui_flow.follow_up(earlier, self._load(earlier))
         if name:
             spec_path = self._spec_path(str(name))
             spec = design.recompute(self._load(spec_path))
@@ -226,7 +196,7 @@ class LocalServer(ThreadingHTTPServer):
             ) from None
         with self._lock:
             cid = str(next(self._ids))
-            conversation = Conversation(self.out, spec_path, spec, first, lang, client)
+            conversation = Conversation(self.out, spec_path, spec, first, lang, client, follows)
             self.conversations[cid] = conversation
         conversation.start()
         return {"conversation": cid}
@@ -303,6 +273,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(self.server.experiment(match.group(1)))
             elif match := re.fullmatch(r"/api/experiments/([^/]+)/dashboard", path):
                 self._json(self.server.dashboard(match.group(1)))
+            elif match := re.fullmatch(r"/api/experiments/([^/]+)/copy", path):
+                self._json(self.server.copy(match.group(1), make=False))
             elif match := re.fullmatch(r"/api/conversations/(\d+)/events", path):
                 after = int(parse_qs(url.query).get("after", ["0"])[0])
                 conversation = self.server.conversation(match.group(1))
@@ -343,6 +315,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(self.server.fetch(match.group(1)))
             elif match := re.fullmatch(r"/api/experiments/([^/]+)/dashboard", path):
                 self._json(self.server.dashboard(match.group(1), body))
+            elif match := re.fullmatch(r"/api/experiments/([^/]+)/copy", path):
+                self._json(self.server.copy(match.group(1), make=True))
             elif match := re.fullmatch(r"/api/conversations/(\d+)/(messages|confirm|stop)", path):
                 conversation = self.server.conversation(match.group(1))
                 action = match.group(2)

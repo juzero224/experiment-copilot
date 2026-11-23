@@ -28,6 +28,16 @@ from experiment_copilot.models import (
     ValidationIssue,
 )
 
+# What /show, a paused design and the screen's flow (D-77) list as still missing.
+MISSING_LABELS = {
+    "baseline_rate": "Baseline rate",
+    "baseline_mean": "Baseline mean (or ratio)",
+    "baseline_sd": "Standard deviation per unit",
+    "mde": "MDE",
+    "mde_type": "MDE type (relative or absolute)",
+    "daily_eligible_users": "New eligible units (per day, week or month)",
+}
+
 
 def missing_inputs(inputs: DesignInputs, primary: Metric | None = None) -> list[str]:
     """Inputs the plan still needs; any one of the volume fields will do (D-43). A

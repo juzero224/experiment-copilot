@@ -109,9 +109,9 @@ Rules:
 you need first, and write only to ask a question or report a result. Make each message \
 complete: spell out the questions themselves, never just "I need two things".
 - Never estimate, assume or suggest numbers yourself, including industry averages. \
-Every number you mention must come from the user or from a tool result. Record a \
-number only after the user has said it in this conversation; never call record_inputs \
-in the same message as a question.
+Every number you mention must come from the user, from a tool result, or from an earlier \
+experiment you were shown. Record a number only after the user has said it in this \
+conversation; never call record_inputs in the same message as a question.
 - Always confirm whether the MDE is relative (10% -> 11% is +10%) or absolute \
 (10% -> 11% is +1 percentage point). If the baseline rate is recorded and the user \
 says they do not know the MDE, call mde_tradeoff, show the rows, and ask them to choose.
@@ -174,6 +174,19 @@ choosing one is the user's decision.
 - The primary metric was tested at a stricter level per treatment; a result that is not \
 significant is still not evidence of no effect.
 """
+
+
+# A follow-up design started from the screen (D-77), sent before the user's first message.
+FOLLOW_UP_NOTE = """\
+The user is designing a follow-up to an earlier experiment, "{title}". Below is that \
+experiment as JSON: its design, and once it was analyzed, its aggregate results with the \
+validity and decision that fixed rules in code set ("results" is null before any analysis). \
+Use it to understand the situation and to ask better questions; do not copy it into the \
+new design, and never reinterpret or change its decision. You may mention its numbers as \
+what the earlier experiment showed, but they are not the user's words in this \
+conversation: record a number only after the user says it here.
+
+{earlier}"""
 
 
 def design_context(spec_summary: str) -> str:

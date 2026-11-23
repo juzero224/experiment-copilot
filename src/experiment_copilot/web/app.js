@@ -29,6 +29,7 @@ const state = {
   visit: 0, // changes whenever another experiment or conversation is opened
   loading: false, // an experiment is being opened
   wanted: null, // a view picked while it was being opened
+  followUp: null, // {id, title}: the earlier experiment of a follow-up design (D-77)
 };
 
 async function api(path, body) {
@@ -52,7 +53,7 @@ function element(tag, className, content) {
 const running = () => state.conversation !== null && !state.ended;
 const liveFor = (id) => (id ? state.live.find((chat) => chat.spec_id === id) : undefined);
 const DOCUMENTS = ["design", "record", "report"];
-const VIEWS = ["chat", "design", "record", "analysis", "baseline", "report", "dashboard"];
+const VIEWS = ["flow", "chat", "design", "record", "analysis", "baseline", "report", "dashboard"];
 const HTML_OF = { design: "design_html", record: "conversation_html", report: "report_html" };
 
 // --- views -----------------------------------------------------------------------
@@ -64,6 +65,7 @@ function showView(view) {
   $("document").hidden = !DOCUMENTS.includes(view);
   $("analysis").hidden = view !== "analysis" && view !== "baseline";
   $("dashboard").hidden = view !== "dashboard";
+  $("flow").hidden = view !== "flow";
   $("topbar").hidden = view === "start";
   $("composer-wrap").hidden = !(view === "chat" && state.waiting === "message");
   showButtons();
@@ -71,6 +73,7 @@ function showView(view) {
   if (view === "analysis") showAnalysis(); // analysis.js
   if (view === "baseline") showBaseline(); // analysis.js
   if (view === "dashboard") showDashboard(); // dashboard.js (D-75)
+  if (view === "flow") showFlow(); // flow.js (D-77)
   if (view === "chat" && state.waiting === "message") $("input").focus();
 }
 
@@ -78,6 +81,7 @@ function showButtons() {
   const live = Boolean(liveFor(state.experimentId)); // its spec may still change
   const said = state.experiment?.conversation_events?.length > 0;
   $("show-chat").hidden = !(running() || live || said);
+  $("show-flow").hidden = state.experimentId === null;
   $("show-design").hidden = state.experimentId === null;
   $("show-record").hidden = state.experimentId === null;
   $("show-analysis").hidden = !state.experiment?.analyzable || live;
@@ -192,7 +196,7 @@ async function openExperiment(id, view) {
   state.experimentId = id;
   if (state.chatId !== id || !running()) detach(); // that conversation goes on on the server
   showHeader(data.title, data.status, data.status_label);
-  const fallback = view ?? (liveFor(id) ? "chat" : "design");
+  const fallback = view ?? (liveFor(id) ? "chat" : "flow"); // the flow first (D-77)
   let next = state.wanted ?? fallback; // a view picked while it was opening
   state.wanted = null;
   showButtons();
@@ -264,11 +268,15 @@ function detach() {
   $("messages").replaceChildren();
 }
 
-function showNew() {
+function showNew(followUp = null) {
   navigate();
   detach();
   state.experimentId = null;
   state.experiment = null;
+  // A follow-up names its earlier experiment above the request (D-77).
+  state.followUp = followUp;
+  $("follow-up").hidden = !followUp;
+  $("follow-up-name").textContent = followUp ? followUp.title : "";
   $("start-error").hidden = true;
   showView("start");
   $("request").focus();
@@ -465,6 +473,15 @@ function finish() {
   loadExperiments();
 }
 
+async function continueDesign() {
+  try {
+    await startConversation({ spec_id: state.experimentId });
+  } catch (error) {
+    showView("chat");
+    $("messages").append(element("p", "error", error.message));
+  }
+}
+
 // --- start ---------------------------------------------------------------------------
 
 function submitOnEnter(textarea, submit) {
@@ -478,8 +495,11 @@ async function startFromRequest(event) {
   const request = $("request").value.trim();
   if (!request) return;
   try {
-    await startConversation({ request });
+    const follows = state.followUp ? { follows: state.followUp.id } : {};
+    await startConversation({ request, ...follows });
     $("request").value = "";
+    state.followUp = null;
+    $("follow-up").hidden = true;
   } catch (error) {
     $("start-error").textContent = error.message;
     $("start-error").hidden = false;
@@ -516,13 +536,11 @@ async function init() {
   for (const view of VIEWS) {
     $(`show-${view}`).addEventListener("click", () => go(view));
   }
-  $("continue").addEventListener("click", async () => {
-    try {
-      await startConversation({ spec_id: state.experimentId });
-    } catch (error) {
-      showView("chat");
-      $("messages").append(element("p", "error", error.message));
-    }
+  $("continue").addEventListener("click", continueDesign);
+  $("follow-up-clear").addEventListener("click", () => {
+    state.followUp = null;
+    $("follow-up").hidden = true;
+    $("request").focus();
   });
 
   await loadExperiments();

@@ -46,15 +46,7 @@ FOREIGN_NOTE = (
     "Your last reply was not shown to the user: it contained characters from another "
     "writing system ({characters}). Write the same reply again using only {language}."
 )
-# What /show and a paused design list as still missing (design.missing_inputs).
-MISSING_LABELS = {
-    "baseline_rate": "Baseline rate",
-    "baseline_mean": "Baseline mean (or ratio)",
-    "baseline_sd": "Standard deviation per unit",
-    "mde": "MDE",
-    "mde_type": "MDE type (relative or absolute)",
-    "daily_eligible_users": "New eligible units (per day, week or month)",
-}
+MISSING_LABELS = design.MISSING_LABELS  # what /show and a paused design list as missing
 
 
 @dataclass(frozen=True)
@@ -240,15 +232,20 @@ def _next_user_message(state: _State) -> str | None:
             return text
 
 
-def _messages(spec: ExperimentSpec, history: list[dict]) -> list[dict]:
-    snapshot = spec.model_dump(
+def snapshot(spec: ExperimentSpec) -> dict:
+    """The design as the model sees it, without timestamps (also a follow-up's earlier
+    experiment, D-77)."""
+    return spec.model_dump(
         mode="json", exclude={"schema_version", "created_at", "updated_at", "confirmed_at"}
     )
+
+
+def _messages(spec: ExperimentSpec, history: list[dict]) -> list[dict]:
     return [
         {"role": "system", "content": prompts.DESIGN_SYSTEM_PROMPT},
         {
             "role": "system",
-            "content": prompts.design_context(json.dumps(snapshot, ensure_ascii=False)),
+            "content": prompts.design_context(json.dumps(snapshot(spec), ensure_ascii=False)),
         },
         *history,
     ]

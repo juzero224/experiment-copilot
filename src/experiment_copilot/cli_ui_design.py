@@ -52,10 +52,12 @@ class Conversation:
         first_message: str | None,
         lang: str,
         client,
+        follows: dict | None = None,
     ) -> None:
         self.files = cli_design_files.DesignFiles(out, spec_path, lang)
         self.spec = spec
         self.first_message = first_message
+        self.follows = follows  # a follow-up's earlier experiment (D-77)
         self.lang = lang
         self.client = client
         self.slug_locked = spec_path is not None
@@ -75,6 +77,11 @@ class Conversation:
     def start(self) -> None:
         for event in earlier_events(self.earlier, self.lang):
             self._emit(event)
+        if self.follows:
+            self.files.follows(self.follows)
+            self._emit(
+                {"type": "note", "text": cli_design_files.followed_note(self.follows, self.lang)}
+            )
         if self.first_message:
             self.files.user(self.first_message)
             self._emit({"type": "user", "text": self.first_message})
@@ -159,6 +166,9 @@ class Conversation:
             ask=self._ask, say=self._say, show=self._show, confirm=self._confirm, save=self._save
         )
         ending, message = "error", ""
+        earlier = list(self.earlier.messages)
+        if self.follows:  # before the first message, as a resumed run gets it from the log
+            earlier.append({"role": "system", "content": self.follows["content"]})
         try:
             result = design_agent.run(
                 self.client,
@@ -166,7 +176,7 @@ class Conversation:
                 self.first_message,
                 session,
                 slug_locked=self.slug_locked,
-                earlier=self.earlier.messages,
+                earlier=earlier,
                 earlier_said=self.earlier.said,
             )
             ending = result.ended
@@ -253,6 +263,12 @@ def earlier_events(
             shown.append({"type": "note", "text": note, "earlier": True})
         elif kind == "ended":
             note = t("Ended: {ending}.", ending=t(str(event.get("ending", ""))))
+            shown.append({"type": "note", "text": note, "earlier": True})
+        elif kind == "follows":  # D-77
+            note = cli_design_files.followed_note(event, lang)
+            shown.append({"type": "note", "text": note, "earlier": True})
+        elif kind == "copied":  # D-77
+            note = t("Copied the design from `{id}`.", id=event.get("spec_id", ""))
             shown.append({"type": "note", "text": note, "earlier": True})
     if shown and continued:
         shown.append({"type": "divider", "text": t("Continued here")})

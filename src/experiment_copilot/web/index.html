@@ -30,6 +30,7 @@
           <button id="continue" class="pill dark" type="button" data-t="Continue this design" hidden>Continue this design</button>
         </div>
         <nav class="tabs" aria-label="Views" data-ta="Views">
+          <button id="show-flow" class="tab" type="button" data-t="Flow">Flow</button>
           <button id="show-chat" class="tab" type="button" data-t="Conversation">Conversation</button>
           <button id="show-design" class="tab" type="button" data-t="Design document">Design document</button>
           <button id="show-record" class="tab" type="button" data-t="Conversation record">Conversation record</button>
@@ -42,6 +43,11 @@
 
       <section id="start" class="start" hidden>
         <h1 data-t="What would you like to test?">What would you like to test?</h1>
+        <div id="follow-up" class="follow-up" hidden>
+          <p class="follow-up-title"><span data-t="Follow-up to">Follow-up to</span> <b id="follow-up-name"></b></p>
+          <p class="hint" data-t="The design and result summary of that experiment (aggregates only) go to the AI with your request. Raw data does not.">The design and result summary of that experiment (aggregates only) go to the AI with your request. Raw data does not.</p>
+          <button id="follow-up-clear" class="pill quiet" type="button" data-t="Remove">Remove</button>
+        </div>
         <form id="start-form" class="composer big">
           <label class="sr" for="request" data-t="What would you like to test?">What would you like to test?</label>
           <textarea id="request" rows="2" data-tp="Describe the change and the effect you expect"></textarea>
@@ -88,6 +94,10 @@
         <div id="analysis-body" class="stack"></div>
       </section>
 
+      <section id="flow" class="flow-view" hidden>
+        <div id="flow-body"></div>
+      </section>
+
       <section id="dashboard" class="dashboard" hidden>
         <div id="dashboard-body" class="stack"></div>
       </section>
@@ -105,5 +115,6 @@
   <script src="/static/app.js"></script>
   <script src="/static/analysis.js"></script>
   <script src="/static/dashboard.js"></script>
+  <script src="/static/flow.js"></script>
 </body>
 </html>

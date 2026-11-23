@@ -1988,4 +1988,90 @@ KO: dict[str, str] = {
         "분석은 이 열의 값마다 Primary 지표를 보여 줍니다. 판단을 바꾸지 않고, 열마다 신뢰구간을 "
         '값 수로 보정합니다. 결과 CSV의 다른 열도 "사후 탐색" 표시와 함께 봅니다.'
     ),
+    # The flow view (D-77)
+    "The recommended duration ({days} days from the confirmation) has not passed yet; it "
+    "passes on {when}. Do not draw conclusions from results seen before then (peeking).": (
+        "확정한 때부터 권장 기간({days}일)이 아직 지나지 않았습니다. {when}에 지납니다. 그 전에 본 "
+        "결과로 결론 내리지 마세요(peeking)."
+    ),
+    "Confirmed {when}.": "{when}에 확정했습니다.",
+    "Open questions: {n}": "열린 질문: {n}개",
+    "Every input is in. Confirm the design in its conversation.": (
+        "입력은 모두 있습니다. 설계 대화에서 확정하세요."
+    ),
+    "Not yet": "아직",
+    "The last analysis was made before this design was confirmed.": (
+        "마지막 분석은 지금 설계를 확정하기 전에 한 것이라 여기에 쓰지 않습니다."
+    ),
+    "Latest file: {file}": "가장 최근 파일: {file}",
+    "Received, not analyzed": "받음, 분석 전",
+    "No results data received yet.": "아직 결과 데이터를 받지 않았습니다.",
+    "The recommended duration ({days} days) passes on {when}.": (
+        "권장 기간({days}일)은 {when}에 지납니다."
+    ),
+    "Waiting for data": "데이터 기다림",
+    "File: {file}, {rows} rows": "파일: {file}, {rows}행",
+    "Fetched from the database {when}.": "{when}에 DB에서 가져왔습니다.",
+    "Units per group, of the plan: {groups}": "그룹별 단위 수 / 계획: {groups}",
+    "Analyzed {when}.": "{when}에 분석했습니다.",
+    "Received": "받음",
+    "Not checked": "확인 안 함",
+    "Data quality checks passed: {n}": "통과한 데이터 품질 검사: {n}개",
+    "Not run (totals cannot show them): {n}": "실행 안 함(합계로는 알 수 없음): {n}개",
+    "Checked with data: {items}": "데이터로 확인: {items}",
+    "Your answers, recorded as statements: {items}": "사용자 답(진술로 기록): {items}",
+    "This analysis cannot check: {codes}": "이 분석이 확인할 수 없음: {codes}",
+    "Each treatment has its own decision": "처리군마다 판단",
+    "Only a confirmed design can be run again.": "확정된 설계만 다시 실험할 수 있습니다.",
+    "(rerun)": "(재실험)",
+    "This design cannot be confirmed as it is ({codes}). Continue the design to fix it first.": (
+        "이 설계는 지금 그대로는 확정할 수 없습니다({codes}). 먼저 설계 이어 가기로 고치세요."
+    ),
+    "Copied the design from `{id}`.": "`{id}`에서 설계를 복사했습니다.",
+    "Flow": "흐름",
+    "Design": "설계",
+    "Data": "데이터",
+    "Data quality checks": "품질 검사",
+    "Validity": "타당성",
+    "Decision": "판단",
+    "Next action · a sentence set by code rules": "다음 행동 · 코드 규칙이 정한 문장",
+    "Check before launch · a list made by code": "출시 전 확인 필요 · 코드가 만든 목록",
+    "Continue the design": "설계 이어 가기",
+    "Upload the results or fetch them from the database": (
+        "결과 데이터 올리기 또는 DB에서 가져오기"
+    ),
+    "New experiment with the same design": "같은 설계로 새 실험 만들기",
+    "See the reasons in the report": "리포트에서 근거 보기",
+    "Analyze again": "다시 분석하기",
+    "See the check-before-launch list in the report": "리포트의 출시 전 확인 목록 보기",
+    "Explore the results in the dashboard": "대시보드에서 결과 살펴보기",
+    "Start designing a follow-up experiment": "후속 실험 설계 시작",
+    "A design conversation is running for this experiment.": (
+        "이 실험의 설계 대화가 진행 중입니다."
+    ),
+    "Open anyway": "그래도 열기",
+    "Cancel": "취소",
+    "Loading...": "불러오는 중...",
+    "Create a new experiment with this design?": "이 설계로 새 실험을 만들까요?",
+    "It is saved as confirmed in a new folder. This experiment's data, queries and analyses "
+    "are not copied.": (
+        "새 폴더에 확정된 설계로 저장합니다. 이 실험의 데이터, 쿼리, 분석은 복사하지 않습니다."
+    ),
+    "Confirm and create": "확정하고 만들기",
+    "Follow-up to": "후속 실험:",
+    "The design and result summary of that experiment (aggregates only) go to the AI with "
+    "your request. Raw data does not.": (
+        "이전 실험의 설계와 결과 요약(집계 수치만)을 요청과 함께 AI에 보냅니다. 원시 데이터는 "
+        "보내지 않습니다."
+    ),
+    "Remove": "빼기",
+    "The buttons only open views of this tool. Launching, feature flags and traffic changes "
+    "are up to you and your experiment platform.": (
+        "버튼은 이 도구의 화면만 엽니다. 출시, Feature Flag, 트래픽 변경은 사용자와 실험 "
+        "플랫폼이 합니다."
+    ),
+    "Sent the design and result summary of the earlier experiment `{id}` ({title}) to the AI "
+    "with this conversation.": (
+        "이전 실험 `{id}`({title})의 설계와 결과 요약을 이 대화와 함께 AI에 보냈습니다."
+    ),
 }
