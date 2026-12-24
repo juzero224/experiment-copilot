@@ -544,6 +544,11 @@ async function init() {
   });
 
   await loadExperiments();
+  // The demo screen (demo/build.py, D-78) cannot start a design: it opens an example.
+  if (data.demo) {
+    await openExperiment(data.demo.open);
+    return;
+  }
   // A reloaded page picks up the last conversation still running; the others are in the list.
   if (state.live.length === 0) {
     showNew();

@@ -3,6 +3,19 @@ EXPCOPILOT_LANG language; app.js asks for it. Split from cli_ui.py when it passe
 lines (§2.3).
 """
 
+# The demo screen's own wording (demo/build.py, D-78); demo/demo.js has DEMO_REFUSAL too.
+DEMO_TITLE = "Experiment Copilot demo"
+DEMO_FOOT = "Demo with example data"
+DEMO_BANNER = (
+    "Demo: example experiments computed in advance by this tool's code. Design conversations, "
+    "analysis and computing again work once the tool is installed on your computer."
+)
+DEMO_REFUSAL = "This does not work in the demo. Install the tool on your computer to use it."
+DEMO_RECOMPUTE = (
+    "The demo cannot compute again on other conditions. Install the tool on your computer to "
+    "try it."
+)
+
 STRINGS = (
     "Experiments",
     "New experiment",
@@ -124,4 +137,9 @@ STRINGS = (
     "Remove",
     "The buttons only open views of this tool. Launching, feature flags and traffic changes "
     "are up to you and your experiment platform.",
+    DEMO_TITLE,
+    DEMO_FOOT,
+    DEMO_BANNER,
+    DEMO_REFUSAL,
+    DEMO_RECOMPUTE,
 )

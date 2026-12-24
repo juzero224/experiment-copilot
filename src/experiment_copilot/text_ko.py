@@ -1297,6 +1297,20 @@ KO: dict[str, str] = {
     ),
     "after the results": "사후 탐색",
     "Open on 127.0.0.1 only": "127.0.0.1에서만 열림",
+    "Experiment Copilot demo": "Experiment Copilot 데모",
+    "Demo with example data": "예제 데이터로 만든 데모",
+    "Demo: example experiments computed in advance by this tool's code. Design conversations, "
+    "analysis and computing again work once the tool is installed on your computer.": (
+        "데모: 이 도구의 코드로 미리 계산해 둔 예제 실험입니다. 설계 대화, 분석, 다시 계산은 "
+        "내 컴퓨터에 설치하면 쓸 수 있습니다."
+    ),
+    "This does not work in the demo. Install the tool on your computer to use it.": (
+        "데모에서는 할 수 없습니다. 내 컴퓨터에 설치하면 쓸 수 있습니다."
+    ),
+    "The demo cannot compute again on other conditions. Install the tool on your computer to "
+    "try it.": (
+        "데모에서는 조건을 골라 다시 계산할 수 없습니다. 내 컴퓨터에 설치하면 해 볼 수 있습니다."
+    ),
     "Today": "오늘",
     "Yesterday": "어제",
     "Previous 7 days": "지난 7일",

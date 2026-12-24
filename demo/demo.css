@@ -1,0 +1,13 @@
+/* The demo screen's notice (demo/build.py, D-78), in the local screen's colors (style.css). */
+.demo-banner {
+  margin: 0;
+  padding: 8px 16px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--line);
+}
+
+/* The title row's main button needs a design conversation, which the demo cannot hold. */
+#continue { display: none !important; }
