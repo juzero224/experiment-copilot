@@ -1,10 +1,28 @@
 import os
 
 import pytest
+from fake_openai import FakeOpenAI
+
+from experiment_copilot.agent import chatgpt_auth
 
 # Output with no experiment follows EXPCOPILOT_LANG, and help text is read when the CLI is
 # imported (D-41). Tests expect the default unless they set it themselves.
 os.environ.pop("EXPCOPILOT_LANG", None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_sign_in(tmp_path, monkeypatch):
+    """No test sees, uses or changes the ChatGPT sign-in of whoever runs it (D-79)."""
+    monkeypatch.setattr(chatgpt_auth, "FOLDER", tmp_path / "home" / ".expcopilot")
+
+
+@pytest.fixture
+def openai_server(monkeypatch):
+    """OpenAI's sign-in and model servers, on this computer (tests/fake_openai.py)."""
+    server = FakeOpenAI().start(monkeypatch)
+    yield server
+    server.shutdown()
+    server.server_close()
 
 
 @pytest.fixture

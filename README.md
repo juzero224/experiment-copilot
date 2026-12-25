@@ -9,7 +9,7 @@ A/B 테스트 경험이 적은 사람도 통계적으로 맞는 실험을 설계
 
 ## 설치
 
-[uv](https://docs.astral.sh/uv/)가 필요합니다. 대화로 설계하려면 OpenAI API 키도 필요합니다.
+[uv](https://docs.astral.sh/uv/)가 필요합니다.
 
 ```bash
 git clone https://github.com/juzero224/experiment-copilot.git
@@ -17,9 +17,34 @@ cd experiment-copilot
 uv sync
 ```
 
-API 키는 `export OPENAI_API_KEY="sk-..."`(Windows는 `setx OPENAI_API_KEY "sk-..."` 후 새 터미널)로 설정합니다.
+## AI 연결
 
-## 빠른 시작 (API 키 없이)
+계산, 설계 검사, 분석은 AI 없이도 됩니다. 대화로 설계하거나 AI 해석을 받으려면 셋 중 하나를 고르세요.
+
+**1. ChatGPT 요금제로 로그인.** API 키 없이 구독 사용량으로 씁니다.
+
+```bash
+uv run expcopilot login    # 브라우저에서 로그인. 해제는 logout
+```
+
+로컬 화면의 "ChatGPT로 계속하기" 버튼으로도 됩니다. 로그인하면 API 키가 있어도 요금제를 쓰고, 한도에 닿아도 API 키로 저절로 넘어가지 않습니다. 쓸 수 있는 요금제와 한도는 OpenAI가 정하며 [사용량 화면](https://chatgpt.com/settings/usage)에서 볼 수 있습니다. 로그인 정보는 이 컴퓨터의 `~/.expcopilot/`에만 저장합니다.
+
+**2. Claude Code나 Codex 안에서.** 그쪽 구독으로 대화하고, 계산과 검사는 이 도구가 합니다. 한 번만 등록하세요(`<폴더>`는 이 저장소의 전체 경로).
+
+```bash
+claude mcp add --scope user expcopilot -- uv run --directory "<폴더>" expcopilot mcp
+codex mcp add expcopilot -- uv run --directory "<폴더>" expcopilot mcp
+```
+
+그다음 "회원가입 버튼을 바꾸는 실험을 설계해 줘"처럼 말하면 됩니다. 실험은 로컬 화면과 같은 `experiments/`에 저장되어 화면에서 이어 볼 수 있습니다. 알아 둘 점:
+
+- 이 도구는 사용자의 말을 직접 듣지 못하므로, 그렇게 받은 숫자에는 "AI 도우미가 전한 말"이라고 적습니다. **확정할 때 숫자와 인용이 내가 한 말이 맞는지 꼭 확인하세요.**
+- 확정은 확인 창이나 터미널(`expcopilot validate ... --confirm`)에서 사용자가 직접 합니다. 확인 창은 말한 숫자마다 인용과 함께 "맞나요?"를 묻습니다. 틀린 값은 체크를 풀면 확정되지 않습니다. AI가 터미널 명령으로 대신 확정하거나 파일을 고치려 하면 허용하지 마세요. 이 도구가 막을 수는 없습니다.
+- 결과 분석은 명령이나 로컬 화면에서 합니다. AI에 결과 CSV를 읽게 하면 원시 데이터가 그쪽으로 나갑니다. 분석한 뒤에는 리포트(집계 수치)를 설명해 달라고 할 수 있습니다.
+
+**3. OpenAI API 키.** 쓴 만큼 내며 ChatGPT 구독과 별도입니다. `export OPENAI_API_KEY="sk-..."`(Windows는 `setx OPENAI_API_KEY "sk-..."` 후 새 터미널)로 설정합니다.
+
+## 빠른 시작 (AI 없이)
 
 ```bash
 uv run expcopilot analyze examples/signup/data/improvement.csv --spec examples/signup/spec.json --no-llm --out my-first-report
@@ -33,7 +58,7 @@ uv run expcopilot analyze examples/signup/data/improvement.csv --spec examples/s
 # 1. 표본 크기와 기간
 uv run expcopilot sample-size --baseline 0.10 --mde-rel 0.10 --daily-users 2000
 
-# 2. 대화로 설계 (API 키 필요)
+# 2. 대화로 설계 (AI 연결 필요)
 uv run expcopilot design "회원가입 버튼 디자인을 바꾸면 가입 전환율이 오를까?"
 
 # 3. 설계 검사와 확정
@@ -67,12 +92,12 @@ uv run expcopilot ui
 
 | 변수 | 용도 |
 |---|---|
-| `OPENAI_API_KEY` | 대화 설계와 AI 해석 |
+| `OPENAI_API_KEY` | 대화 설계와 AI 해석 (ChatGPT로 로그인하지 않았을 때) |
 | `EXPCOPILOT_MODEL` | 사용할 모델 (기본 `gpt-6-luna`) |
 | `EXPCOPILOT_LANG` | `ko`면 도움말과 화면 문구가 한국어. 실험 내용은 요청 언어를 따릅니다 |
 | `EXPCOPILOT_DB_URL` | `fetch`가 접속할 DB의 SQLAlchemy URL |
 
-OpenAI API 요금은 ChatGPT 구독과 별도입니다. AI에는 대화·설계 텍스트와 집계 결과만 보냅니다.
+AI에는 대화·설계 텍스트와 집계 결과만 보냅니다. ChatGPT 요금제로 보낸 내용이 모델 학습에 쓰이는지는 OpenAI 문서에서 확인하지 못했습니다. 민감한 내용이라면 ChatGPT의 데이터 설정을 먼저 확인하세요.
 
 ## 더 보기
 

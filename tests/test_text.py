@@ -39,7 +39,7 @@ from experiment_copilot import (
     stats_noninferiority,
     text,
 )
-from experiment_copilot.agent import design_agent
+from experiment_copilot.agent import client, design_agent
 from experiment_copilot.analysis_models import Validity
 from experiment_copilot.cli_design import NO_API_KEY_HELP
 from experiment_copilot.models import ExperimentSpec, Metric, Source, ValidationIssue, Variant
@@ -80,11 +80,16 @@ def translated_calls() -> dict[str, list[set[str] | None]]:
     return found
 
 
+RAISED = {"MissingApiKeyError", "LLMError", "LoginError"}
+
+
 def llm_error_templates() -> set[str]:
-    """Messages agent/client.py raises, as templates (_describe and the missing key)."""
-    tree = ast.parse((PACKAGE / "agent" / "client.py").read_text(encoding="utf-8"))
-    templates = set()
-    for node in ast.walk(tree):
+    """Messages the client and the ChatGPT sign-in raise, as templates: those written where
+    they are raised, _describe's, and the client's constants."""
+    names = ("client.py", "chatgpt_auth.py", "chatgpt_login.py")
+    trees = [ast.parse((PACKAGE / "agent" / n).read_text(encoding="utf-8")) for n in names]
+    templates = {client.CUT_OFF, *client.PLAN_CODES.values()}
+    for node in (node for tree in trees for node in ast.walk(tree)):
         if isinstance(node, ast.FunctionDef) and node.name == "_describe":
             for ret in ast.walk(node):
                 if isinstance(ret, ast.Return) and isinstance(ret.value, ast.Tuple):
@@ -93,7 +98,8 @@ def llm_error_templates() -> set[str]:
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id == "MissingApiKeyError"
+            and node.func.id in RAISED
+            and isinstance(node.args[0], ast.Constant)
         ):
             templates.add(node.args[0].value)
     return templates

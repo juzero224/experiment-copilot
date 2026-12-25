@@ -55,6 +55,10 @@ DEFAULT_MODEL = "gpt-6-luna"
 LLM_REASONING_EFFORT = "none"
 LLM_TIMEOUT_SECONDS = 60
 LLM_MAX_OUTPUT_TOKENS = 4000
+# Signing in with a ChatGPT plan (D-79): how long to wait for the browser, and how long
+# before its end an access token is renewed.
+LOGIN_WAIT_SECONDS = 300
+TOKEN_REFRESH_SECONDS = 300
 
 # Output with no experiment (help, sample-size) follows EXPCOPILOT_LANG (D-41).
 DEFAULT_LANGUAGE = "en"

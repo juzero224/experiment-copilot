@@ -29,6 +29,9 @@ RUN_HEADING = re.compile(r"^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$", re.MULTILINE
 # and the lines between messages (computed tables, the confirmation screen and its answer,
 # a pause, the ending).
 SPEAKERS = {f"**{text.tr(lang, 'You')}:** ": "user" for lang in ("en", "ko")}
+SPEAKERS |= {
+    f"**{text.tr(lang, 'You (relayed by an AI assistant)')}:** ": "relayed" for lang in ("en", "ko")
+}
 SPEAKERS["**Copilot:** "] = "copilot"
 MARKERS = tuple(
     "*" + phrase
@@ -51,6 +54,13 @@ RECORD_NOTE = (
     "cannot be quoted as evidence; ask the user again for any number to record.\n\n{record}"
 )
 
+# The user's words an AI assistant passed on over MCP (D-80), as the model reads them.
+RELAYED = "[An AI assistant passed this on as the user's words] {words}"
+RELAYED_NOTE = (
+    "Messages above that an AI assistant passed on were not typed by the user here, so they "
+    "cannot be quoted as evidence; ask the user again for any number to record."
+)
+
 
 @dataclass(frozen=True)
 class Earlier:
@@ -60,6 +70,7 @@ class Earlier:
     record: str = ""  # conversation.md up to the first logged run
     messages: list[dict] = field(default_factory=list)  # for the model, before its notes
     said: list[str] = field(default_factory=list)  # logged user messages, quotable (§5.3)
+    relayed: list[str] = field(default_factory=list)  # passed on over MCP; quotable there (D-80)
 
     def message_count(self) -> int:
         """The user and Copilot messages the model gets, without the notes."""
@@ -72,7 +83,9 @@ def load(folder: Path) -> Earlier:
     events = _events(folder / FILE)
     record = _unlogged(_read(folder / RECORD), sum(e["type"] == "start" for e in events))
     turns = [message for event in events if (message := _message(event))]
-    said = [m["content"] for e in events if e["type"] == "user" and (m := _message(e))]
+    users = [e for e in events if e["type"] == "user" and _message(e)]
+    said = [str(e["text"]) for e in users if not e.get("relayed")]
+    relayed = [str(e["text"]) for e in users if e.get("relayed")]
     said += [str(e["reason"]) for e in events if e["type"] == "answer" and e.get("reason")]
 
     budget, kept = config.RESUME_MAX_CHARS, []
@@ -87,7 +100,9 @@ def load(folder: Path) -> Earlier:
     messages += kept
     if kept:
         messages.append({"role": "system", "content": EARLIER_NOTE})
-    return Earlier(events=events, record=record, messages=messages, said=said)
+    if relayed:
+        messages.append({"role": "system", "content": RELAYED_NOTE})
+    return Earlier(events=events, record=record, messages=messages, said=said, relayed=relayed)
 
 
 def record_entries(record: str) -> list[dict]:
@@ -115,6 +130,8 @@ def _entry(entry: dict) -> dict:
     if entry["type"] == "start":
         return entry
     written = "\n".join(entry["lines"]).strip()
+    if entry["type"] == "relayed":
+        return {"type": "user", "relayed": True, "text": written}
     if entry["type"] != "marker":
         return {"type": entry["type"], "text": written}
     if "\n" not in written:  # "*Confirm this design?* yes", "*Ended: confirmed.*"
@@ -156,7 +173,10 @@ def _message(event: dict) -> dict | None:
     """An event as the model saw it in its own run, or None for what it did not see."""
     if event["type"] == "user":
         said = str(event.get("text", ""))
-        return None if said.strip() in COMMANDS else {"role": "user", "content": said}
+        if said.strip() in COMMANDS:
+            return None
+        content = RELAYED.format(words=said) if event.get("relayed") else said
+        return {"role": "user", "content": content}
     if event["type"] == "copilot":
         return {"role": "assistant", "content": str(event.get("text", ""))}
     if event["type"] == "answer" and not event.get("confirmed"):

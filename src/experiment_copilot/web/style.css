@@ -113,6 +113,17 @@ a { color: inherit; }
 .side-group { margin: 14px 10px 4px; font-size: var(--text-xs); color: var(--muted); }
 .side-empty { margin: 14px 10px; font-size: var(--text-sm); color: var(--muted); }
 .side-list { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+/* the AI connection (D-79) */
+.side-llm { margin: 8px 10px 0; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.llm-name { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.llm-line { margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.llm-line.error { color: var(--bad); }
+.side-llm .pill { margin-top: 4px; }
+.link { padding: 0; border: none; background: none; font: inherit; color: inherit; text-decoration: underline; }
+.llm-notice { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 16px; font-size: var(--text-sm); color: var(--text-2); background: var(--accent-soft); border-bottom: 1px solid var(--line); }
+.start-llm { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.start-llm p { margin: 0; }
+.usage { align-self: flex-start; text-decoration: none; }
 .side-foot { margin: 8px 10px 0; font-size: var(--text-xs); color: var(--muted); font-family: var(--mono); }
 
 /* top bar: the experiment, then its views (D-74) */
@@ -214,6 +225,7 @@ a { color: inherit; }
 .thread { display: flex; flex-direction: column; gap: 22px; }
 .msg { overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: 78%; padding: 10px 18px; border-radius: 22px; background: var(--bubble); white-space: pre-wrap; }
+.relayed { align-self: flex-end; margin: 0 6px -8px; font-size: var(--text-xs); color: var(--muted); }
 .msg.copilot { color: var(--text-2); }
 .msg.copilot p { margin: 0 0 10px; }
 .msg.copilot p:last-child, .msg.copilot ul:last-child { margin-bottom: 0; }
@@ -359,12 +371,18 @@ label.pill { cursor: pointer; }
 .toc a { color: var(--muted); text-decoration: none; }
 .toc a:hover { color: var(--text); }
 
+/* a wide window: the sidebar stays in place, so the AI in use is always in view (D-79) */
+@media (min-width: 840px) {
+  .sidebar { position: sticky; top: 0; align-self: flex-start; height: 100vh; box-sizing: border-box; }
+  .side-list { overflow-y: auto; margin: 0 -4px; padding: 2px 4px; }
+}
+
 /* a narrow window: the experiment list folds under its button (D-74) */
 @media (max-width: 760px) {
   .sidebar { max-width: none; flex-basis: 100%; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   .side-top { padding: 2px 10px 4px; }
   .sidebar .side-toggle { display: inline-flex; margin-left: auto; min-height: 32px; }
-  .sidebar:not(.open) .side-list, .sidebar:not(.open) .side-foot { display: none; }
+  .sidebar:not(.open) .side-list, .sidebar:not(.open) .side-foot, .sidebar:not(.open) #llm { display: none; }
   .topbar { padding: 8px 16px 0; }
   .start, .chat, .analysis, .dashboard, .document, .flow-view { padding-left: 16px; padding-right: 16px; }
   .composer-wrap { padding: 0 16px 12px; }

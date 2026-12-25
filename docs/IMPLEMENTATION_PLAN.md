@@ -1,6 +1,6 @@
 # Experiment Copilot — 구현 계획
 
-> **문서 성격: 구현 계획 (살아 있는 문서)** · 대상 버전: v0.1 MVP · 최종 갱신: 2026-11-24
+> **문서 성격: 구현 계획 (살아 있는 문서)** · 대상 버전: v0.1 MVP · 최종 갱신: 2026-12-25
 > 관련 문서: [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) (기준 문서: 목표·범위·원칙) · [CLAUDE.md](../CLAUDE.md) (작업 규칙과 문서 지도)
 >
 > 구현 방법(공식, 기본값, 임계값, 판단 규칙, 명령 인터페이스, 일정)의 기준이다. 구현하면서 계속 고친다.
@@ -140,6 +140,8 @@
 | D-76 | 효용 미리 보기 (v0.12, 기준 문서 1.14) | 출시 후 대상 수 = `inputs.daily_eligible()` × `DAYS_PER_MONTH`(30, 대상 전체, `traffic_fraction`은 곱하지 않음). 설계 단계: Primary 효과가 MDE만큼일 때 30일 동안 늘어나는 양(`plan.absolute_effect` × 대상 수, 0/1 지표는 전환 수, 연속형은 지표 합계, 비율 지표는 계산하지 않음). 분석 뒤: 판단이 `LAUNCH_CANDIDATE`일 때만(A/B/n은 후보인 처리군마다) Primary `abs_ci` × 대상 수를 범위로, 가운데 값은 `abs_diff` × 대상 수. 다른 판단은 계산하지 않고 이유. 금액: 사용자가 Primary 1건(1단위)의 가치를 말하면 `record_inputs`로 인용과 함께 기록하는 선택 입력(필드 이름과 통화 표기는 구현 때 이 표에 먼저 적는다: `unit_value`, 통화 표기 없이 숫자와 인용), 있으면 금액 범위도(§6.12). 설계서(표본 크기와 기간 다음), 리포트(결론과 따로), 대시보드 저장된 보기에 "효용 추정 (가정, 판단에 쓰지 않음)"과 가정. LLM payload에 넣지 않는다 | 사용자가 결과로 얻을 효용을 미리 보기를 원했다(2026-11-17). 2026-11-18 사용자 결정: 출시 검토 후보일 때만, 금액은 선택 입력으로 함께, Primary만, 30일. 판단 보류·무효 결과의 숫자가 출시 근거처럼 읽히지 않게 후보일 때만 보여 준다 |
 | D-77 | 흐름 보기와 다음 행동 버튼 (2026-11-23 사용자 결정) | 로컬 화면의 실험 보기 맨 앞에 "흐름" 탭을 두고, 대화 중이 아닌 실험은 흐름으로 연다. 다섯 단계(설계, 데이터, 품질 검사, 타당성, 판단)의 상태와 사실 문장을 `spec.json`과 `analysis.json`(없으면 `data/`)에서 코드(`flow.py`)가 정하고, 끝나지 않은 첫 단계(모두 끝났으면 판단) 하나만 펼쳐 저장된 다음 행동 문장(§6.7.5, `analysis.json` 그대로), 출시 전 확인 목록, 버튼을 보여 준다. 버튼은 저장된 상태로 코드가 고르고(§4.5 표) 기존 보기·흐름을 열기만 한다. 권장 기간 전(`checks.too_early`)에 데이터 받기·다시 분석을 누르면 peeking 경고를 먼저 보여 준다. 새 동작 둘: (1) **같은 설계로 새 실험:** 확정된 설계를 새 폴더(`<오늘 날짜>-<원래 id의 날짜 뒤 이름>`, 있으면 `-2`, `-3` …)에 확정 상태로 복사한다. 오늘의 설계 검증(§7)에 ERROR가 있으면 만들지 않는다(409, 설계 이어 가기로 고친다). 설계 대화의 확인 카드와 같은 문장(`confirm_event`)을 먼저 보여 주고 사용자가 "확정"을 누를 때만 만든다. spec(제목 뒤 "(재실험)", 만든·고친·확정 시각은 지금)과 `design.md`, 기록(`conversation.md`·`conversation.jsonl`: 복사 출처, 확인 카드, 확정 답)만 쓰고 데이터·쿼리·분석은 복사하지 않는다(쿼리에는 이전 실험의 조건이 있을 수 있어 그대로 실행하면 이전 데이터를 가져온다). (2) **후속 실험 설계 시작:** 새 실험 입력창 위에 이전 실험을 표시하고, 사용자가 요청을 보내면 새 설계 대화의 모델에 이전 실험의 설계 JSON(설계 대화가 받는 것과 같은 필드)과, 분석이 있으면 결과 요약(해석 payload의 결과 부분: 계획 표본, SRM, 지표별 집계 결과, 타당성, 판단. 원시 행·`user_id`·열 이름 없음)을 시스템 메시지 하나로 보낸다. 이전 실험의 숫자는 이번 대화의 사용자 말이 아니므로 evidence가 되지 않는다(§5.3 그대로). 보낸 글은 `conversation.jsonl`의 `follows` 이벤트로 남기고 이어 갈 때 다시 보낸다 | 2026-11-17 시안 세 개를 보고 사용자가 흐름과 버튼부터 만들기로 했다(2026-11-23). 같은 날 결정: 복사는 확인 후 확정(설계 확정은 AI 대화 안에서만 되므로, 초안으로 복사하면 다시 확정할 때 API 키가 필요하다), 후속 실험은 이전 설계와 결과 요약까지 AI에 보냄(제목만 넘기는 안과 비교), 처음 탭은 흐름. 집계 통계와 설계 텍스트만 보내므로 기준 문서 §8.4 그대로다. 출시·Feature Flag·트래픽 변경, 자동으로 다시 가져와 분석하기는 넣지 않는다(§16). 시작 화면의 실험 카드는 그대로 후보다 |
 | D-78 | 데모 화면 (2026-11-24 소유자 승인, 기준 문서 1.15 §8.15) | 설치하지 않은 사람이 휴대폰이나 다른 컴퓨터에서 로컬 화면을 둘러보는 읽기 전용 정적 페이지를 `demo/build.py`로 만든다. 예제(`examples/`)의 실험마다(시나리오가 여럿이면 시나리오마다, 좁은 목록에서도 구분되게 제목 앞에 시나리오 이름) 로컬 화면의 실험 폴더 모양으로 임시 폴더에 모으고, 서버가 GET에 돌려주는 응답(화면 문구, 실험 목록, 실험 보기, 저장된 대시보드)을 같은 함수(`cli_ui_experiments`, `cli_ui_dashboard`)로 미리 만들어 `data/`에 JSON으로 쓴다. 화면 스크립트(`web/`)는 그대로 쓰고, 서버 대신 `demo/demo.js`가 GET을 그 파일로 답하고 나머지(설계 대화, 분석, DB 가져오기, 다시 계산, 복사)는 "데모에서는 할 수 없다"는 오류로 답한다. 대시보드는 다시 계산할 수 있는 실험이면 그 이유 자리에 데모 안내를 넣는다. 처음에는 한국어 예제 `trial_ko`를 연다. 만든 파일에 내 컴퓨터의 절대 경로가 들어가면 만들지 않는다 | 사용자가 휴대폰과 다른 사람에게 보여 줄 방법을 물었다. 서버 배포(기준 문서 §8.3, 원칙 5)와 저장소 공개·초대와 비교해 제안했고 소유자가 데모를 골랐다("그럼 데모화면 만들어줘"). 서버가 없어 데이터·API 키를 받을 곳이 없고, 숫자와 판단은 모두 코드가 미리 계산한 것이다. 화면 문구는 기본 한국어(`--lang`), 예제 글은 예제의 요청 언어 그대로다(영어 예제는 영어). 올리는 곳은 claude.ai 아티팩트 비공개 링크로 시작한다(GitHub Pages는 저장소가 비공개라 지금은 안 된다) |
+| D-79 | ChatGPT 요금제로 로그인 (v0.14, 2026-12-25 소유자 승인, 기준 문서 1.16 §8.16) | OpenAI의 "Sign in with ChatGPT" 토큰 공유(오픈소스·로컬 개인 도구용)를 쓴다. `expcopilot login`·`logout`과 로컬 화면의 버튼. 브라우저 로그인(OAuth 2.0 인증 코드 + PKCE, `127.0.0.1` 콜백)으로 받은 토큰을 `~/.expcopilot/chatgpt.json`에 두고 자동으로 갱신한다. LLM 호출은 Responses API(`store: false`, 스트리밍)로 하고, 함수 도구는 이름공간 하나로 묶는다(§5.7). 로그인되어 있으면 요금제를, 아니면 `OPENAI_API_KEY`를 쓴다. 한도가 차도 API 키로 자동으로 바꾸지 않고 `logout`을 안내한다. 모델은 `--model`·`EXPCOPILOT_MODEL`, 없으면 그 계정이 쓸 수 있는 목록에 `DEFAULT_MODEL`이 있으면 그것, 없으면 목록의 첫 번째. 새 의존성은 없다(OAuth와 ID 토큰의 RS256 서명 확인을 표준 라이브러리와, `openai`가 함께 설치하는 `httpx2`로 한다) | 사용자가 API 키 없이 구독으로 쓰고 싶다고 했다. 2026-12-25 OpenAI 문서로 확인: 오픈소스 도구와 로컬 개인 프로젝트는 등록 승인 없이 쓸 수 있고, 이 경로는 Responses API만 되며 시스템 메시지·`max_output_tokens`는 받지 않는다. 말없이 과금 방식을 바꾸지 않는 것은 OpenAI 안내와 같다. D-34(Chat Completions 유지)는 API 키 경로에 그대로다. Claude 구독 로그인은 Anthropic이 외부 앱에 허용하지 않아 만들지 않는다 |
+| D-80 | AI 도우미에서 부르기: MCP 서버 (v0.14, 2026-12-25 소유자 승인, 기준 문서 1.16 §8.16) | `expcopilot mcp`가 표준 입출력으로 도는 MCP 서버를 연다(Claude Code·Codex가 자기 프로세스로 실행). 설계 도구 다섯(`update_experiment`, `set_metrics`, `record_inputs`, `mde_tradeoff`, `feasibility`)은 설계 대화와 같은 코드(`tools.execute`)를 쓰고, `start_design`·`list_experiments`·`open_design`·`confirm_design`·`read_report`를 더한다(§4.7). 사용자의 말은 AI가 `user_messages`로 그대로 넘기고, 그 말과 숫자를 대조한다. 그 숫자의 인용에는 "AI 도우미가 전한 말"을 붙이고, 전한 말은 화면의 설계 대화(D-70)에서 evidence로 쓰지 않는다. 확정은 (1) 클라이언트가 사용자 입력 창(elicitation)을 지원하면 코드가 띄운 창에서 사용자가 직접 답할 때, (2) 아니면 터미널의 `validate --confirm`으로만 한다. 분석은 하지 않는다. 프로토콜은 `initialize`를 쓰는 판(2025-11-25까지)을 표준 라이브러리로 직접 구현한다 | 공식 Python SDK는 Starlette·Uvicorn 같은 웹 프레임워크를 함께 설치한다(기준 문서 §8.3). 필요한 것은 한 줄 JSON 메시지 몇 가지뿐이다. Claude Code는 새 판(2026-07-28)을 모르는 서버에 `initialize`를 쓴다. AI가 사용자 대신 확정하거나 확인 질문(U01~)에 답하지 못하게, 확정은 코드가 사용자에게 직접 묻고 분석은 CLI·화면에 둔다 |
 
 ### 0.2 사용자 확인이 필요한 결정
 
@@ -260,10 +262,13 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── flow.py               # 실험의 다섯 단계 상태와 다음 행동 버튼, 저장된 파일에서 (D-77)
 │   ├── cli_ui_strings.py     # 화면 문구 (cli_ui.py가 400줄을 넘어 나눔)
 │   ├── markdown_html.py      # 설계서·대화 기록 Markdown → 안전한 HTML (D-51)
-│   ├── web/                  # 로컬 화면의 index.html, app.js, style.css (D-51), 리포트 스크립트 report.js (D-66), analysis.js, dashboard.js (D-75), flow.js (D-77)
+│   ├── web/                  # 로컬 화면의 index.html, app.js, style.css (D-51), 리포트 스크립트 report.js (D-66), analysis.js, dashboard.js (D-75), flow.js (D-77), llm.js (D-79)
 │   ├── cli_analyze.py        # analyze 명령
 │   ├── cli_baseline.py       # baseline 명령: 과거 데이터로 기준값 (D-57)
 │   ├── cli_fetch.py          # fetch 명령: DB에서 결과·과거 데이터 가져오기 (D-61)
+│   ├── cli_login.py          # login·logout 명령과 화면의 AI 연결 API (D-79)
+│   ├── cli_mcp.py            # mcp 명령: AI 도우미에 여는 도구 (D-80)
+│   ├── mcp_stdio.py          # MCP 메시지 주고받기: 표준 입출력의 JSON-RPC (D-80)
 │   ├── config.py
 │   ├── models.py
 │   ├── analysis_models.py    # 분석 결과 모델 (§3.3, D-64에서 models.py가 400줄을 넘어 나눔)
@@ -311,7 +316,9 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 │   ├── text_ko.py            # 한국어 사전: 영어 문장 → 한국어 문장
 │   └── agent/
 │       ├── __init__.py
-│       ├── client.py
+│       ├── client.py         # OpenAIClient(API 키), ChatGPTClient(요금제, D-79)
+│       ├── chatgpt_auth.py   # ChatGPT 계정과 토큰: 저장·갱신·해제 (D-79)
+│       ├── chatgpt_login.py  # 브라우저 로그인: 콜백 받기, 토큰 교환, ID 토큰 확인 (D-79, 400줄을 넘어 나눔)
 │       ├── prompts.py
 │       ├── tools.py
 │       ├── tool_types.py     # 도구 인자 모델과 ToolOutcome (2026-11-10 tools.py에서 나눔)
@@ -382,6 +389,9 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `cli_baseline.py` | `baseline` 명령: 초안 spec만 받고, 계산 결과를 "코드 계산" 표로 보여 주고, `spec.json`·`design.md`를 저장 | 계산 |
 | `fetch.py` | DB에서 가져오기(D-61): 기본 SQL 위치(`default_sql`), 연결 URL 읽기·가리기(`database_url`, `redacted`), SQL 파일을 한 번 실행해 행을 조금씩 CSV 사본에 쓰고 `.fetch.json`을 남기기(`fetch`), peeking 경고(`early_warning`). SQLAlchemy는 실행할 때만 불러온다 | 품질 검사, 분석, LLM |
 | `cli_fetch.py` | `fetch` 명령: 옵션을 읽고, 저장한 행 수·위치, peeking 경고, 다음 명령(`analyze`·`baseline`)을 출력 | 계산 |
+| `cli_login.py` | `login`·`logout` 명령, 지금 쓰는 AI 연결을 알리는 문장, 화면의 AI 연결 API(상태, 로그인 시작, 연결 해제) (D-79, §4.6) | 토큰 다루기 |
+| `mcp_stdio.py` | 표준 입출력의 MCP 메시지(D-80): 한 줄 JSON 읽기·쓰기, `initialize`·`ping`·`tools/list`·`tools/call`, 사용자 입력 창 요청(`elicitation/create`)과 취소 | 도구의 내용, `agent/` import |
+| `cli_mcp.py` | `mcp` 명령과 MCP 도구(D-80, §4.7): 실험 찾기, 전한 말 기록과 표시, `tools.execute` 호출, 사용자 확정, 리포트 읽기 | 계산, 판단 |
 | `analysis_report.py` | `report.md` 렌더링, 표현 규칙(§10.4) | 계산, LLM |
 | `report_results.py` | `report.md`의 통계 결과 섹션: 그룹 크기와 배정 비율 검사 문장, 역할별 지표 표, 가정한 기준 비율 비교(D-50). `analysis_report.py`가 458줄이 되어 2026-11-10에 나눴다 | 계산, LLM |
 | `report_treatments.py` | 처리군이 여럿일 때(D-68) `report.md`에서 달라지는 부분: 머리 표의 판단 칸, 요약(처리군마다 판단·Primary·현재까지의 방향, 후보가 여럿이면 그 문장), 처리군마다의 의사결정 가이드, 어느 처리군의 것인지 적은 다음 행동, 방법 절의 Bonferroni 줄 | 계산, 판단, LLM |
@@ -396,7 +406,9 @@ experiment-copilot/           # 저장소 루트 (GitHub 저장소 이름, D-28)
 | `storage.py` | 실험 디렉터리 경로, JSON·MD 읽기/쓰기, 입력 파일 SHA-256 | 데이터 해석 |
 | `text.py` | 출력 언어 정하기(`language`: 요청에 한글이 있으면 `ko`, `env_language`: `EXPCOPILOT_LANG`), `tr(lang, 문장, **값)`(D-41) | 문구 내용, 언어 감지 라이브러리 |
 | `text_ko.py` | 한국어 사전 `KO`(영어 문장 → 한국어 문장, 자리표시자는 같게) | 로직 |
-| `agent/client.py` | OpenAI SDK 얇은 래퍼 `complete(messages, tools, tool_choice)`, 응답을 내부 타입으로 변환, API 오류 매핑 | 프로바이더 추상화 계층 |
+| `agent/client.py` | OpenAI SDK 얇은 래퍼 `complete(messages, tools, tool_choice)`: API 키로 Chat Completions를 부르는 `OpenAIClient`와, ChatGPT 요금제로 Responses API를 부르는 `ChatGPTClient`(D-79, 대화 기록을 그 형식으로 바꾸고 스트림을 모은다, §5.7). 응답을 내부 타입으로 변환, API 오류 매핑 | 프로바이더 추상화 계층, 로그인 |
+| `agent/chatgpt_auth.py` | 연결된 ChatGPT 계정과 토큰(D-79): `~/.expcopilot/chatgpt.json` 저장, 만료 전 갱신, 연결 해제, OpenAI 인증 서버로 요청(`httpx2`) | LLM 호출, 화면 출력 |
+| `agent/chatgpt_login.py` | 브라우저 로그인 한 번(D-79, `SignIn`): 로그인 주소, `127.0.0.1` 콜백, 토큰 교환, ID 토큰 확인 | LLM 호출, 브라우저 열기 |
 | `agent/prompts.py` | 설계·해석 시스템 프롬프트 문자열 | 로직 |
 | `agent/tools.py` | 도구 목록과 JSON Schema(인자 모델에서 생성), `execute`, spec을 바꾸는 도구와 `finalize_design`·`pause_design` 핸들러 | 대화 흐름 제어 |
 | `agent/tool_types.py` | 도구 인자 모델(Pydantic, 알 수 없는 필드 거부)과 도구 반환값 `ToolOutcome`. `tools.py`가 515줄이 되어 2026-11-10에 나눴다 | 도구 실행 |
@@ -415,7 +427,7 @@ Core 안의 import 방향은 `design` → `validation`·`validation_guardrails` 
 
 1. `stats.py`는 프로젝트 모듈 중 `models.py`·`analysis_models.py`와 `config.py`만, `stats_means.py`와 `stats_noninferiority.py`(D-63)는 거기에 `stats.py`만 더해 import한다. `stats_peeking.py`(D-64)는 `config.py`만 쓰고, `stats_multiple.py`(D-68)는 프로젝트 모듈을 쓰지 않으며, `stats_segments.py`(D-69)는 `analysis_models.py`만 쓴다.
 2. `openai`는 `agent/client.py`에서만 import한다.
-3. Core 모듈(`models`, `analysis_models`, `report_charts`, `report_html`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `stats_peeking`, `stats_multiple`, `stats_segments`, `segments`, `report_segments`, `period`, `report_period`, `history`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
+3. Core 모듈(`models`, `analysis_models`, `report_charts`, `report_html`, `config`, `stats`, `stats_means`, `stats_noninferiority`, `stats_peeking`, `stats_multiple`, `stats_segments`, `segments`, `report_segments`, `period`, `report_period`, `history`, `design`, `validation`, `validation_guardrails`, `data`, `analysis`, `decision`, `checks`, `report`, `design_report`, `analysis_report`, `report_results`, `interim`, `markdown_html`, `mcp_stdio`, `storage`, `text`, `text_ko`)은 `agent/`를 import하지 않는다.
 4. 테스트용 가짜 LLM은 `tests/fakes.py`에 둔다. 제품 코드에는 `complete()` 함수 하나의 경계만 둔다(테스트 seam이지 프로바이더 추상화가 아니다).
 5. 모듈이 약 400줄을 넘으면 그때 나눈다. 미리 쪼개지 않는다.
 
@@ -808,7 +820,7 @@ experiments/20261024-signup-button/
 ├── spec.json        # 정본
 ├── design.md        # spec 렌더링
 ├── conversation.md  # design 대화 기록, 사람이 읽는 용도 (D-37)
-├── conversation.jsonl  # 같은 대화의 이벤트, 이어 갈 때 화면과 모델이 읽음 (D-70)
+├── conversation.jsonl  # 같은 대화의 이벤트, 이어 갈 때 화면과 모델이 읽음 (D-70). MCP로 전한 말은 relayed (D-80)
 ├── analysis.json    # 마지막 분석 결과 (다시 분석하면 덮어씀)
 ├── report.md
 ├── report.html      # 차트를 더한 리포트, 파일 하나 (D-65)
@@ -839,6 +851,8 @@ experiments/20261024-signup-button/
 | `expcopilot fetch --spec SPEC [--sql FILE]` | 불필요 | DB에서 SQL을 실행해 결과(확정)나 과거 데이터(초안)를 `data/`에 CSV 사본으로 (v0.4, D-61) |
 | `expcopilot baseline PAST_DATA --spec SPEC` | 불필요 | 과거 데이터로 초안 설계의 기준값 계산 → `spec.json`, `design.md` (D-57, §8.4) |
 | `expcopilot ui` | 설계 대화에 필요, 해석은 선택 | 로컬 화면(브라우저)에서 실험 목록, 설계 대화, 설계서 보기, 결과 분석과 리포트 보기 (v0.2, D-51, D-52) |
+| `expcopilot login` / `logout` | 불필요 | ChatGPT 요금제로 로그인 / 연결 해제 (v0.14, D-79, §4.6) |
+| `expcopilot mcp` | 부르는 AI 도우미가 LLM | Claude Code·Codex가 실행하는 MCP 서버 (v0.14, D-80, §4.7) |
 | `expcopilot --version` | 불필요 | 버전 출력 |
 
 ### 4.2 명령 상세
@@ -964,14 +978,14 @@ expcopilot fetch --spec SPEC [--sql FILE]
 
 | 변수 | 용도 | 필요 시점 |
 |---|---|---|
-| `OPENAI_API_KEY` | OpenAI 인증 (SDK가 직접 읽음) | `design`, LLM 해석 |
+| `OPENAI_API_KEY` | OpenAI 인증 (SDK가 직접 읽음). ChatGPT 요금제로 로그인되어 있으면(D-79) 쓰지 않는다 | `design`, LLM 해석. 로그인하면 없어도 된다 |
 | `OPENAI_BASE_URL` | OpenAI 호환 엔드포인트 (SDK가 직접 읽음, best-effort) | 선택 |
 | `EXPCOPILOT_MODEL` | 사용할 모델 이름 | 선택. 기본 `gpt-6-luna`(D-34). Chat Completions에서 tool calling을 지원하는 모델이어야 한다 |
 | `EXPCOPILOT_DB_URL` | `expcopilot fetch`와 화면의 "DB에서 가져오기"가 접속할 SQLAlchemy 연결 URL(예: `postgresql+psycopg://user:pass@host/db`). 저장하거나 출력하지 않고, 메시지에는 비밀번호를 가린다 | 선택 (D-61) |
 | `EXPCOPILOT_LANG` | 실험이 없는 출력(도움말, `sample-size`, spec을 읽기 전 오류)의 언어. `ko`로 시작하면 한국어, 그 밖에는 영어 | 선택. 기본 `en`(`DEFAULT_LANGUAGE`, D-41). 실험이 있는 출력은 요청 언어를 따르고 이 값을 보지 않는다. 도움말은 프로그램이 시작할 때 읽는다 |
 
 - 요청에는 항상 `reasoning_effort: "none"`(D-34)과 `max_completion_tokens`(D-36)를 보낸다. OpenAI 호환 서버는 이 값들을 받아들여야 한다(best-effort, D-01).
-- `agent/client.py`는 키가 없으면 요청 전에 `MissingApiKeyError`를 낸다. `design`은 이때 LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내하고(W2-5, W3-8), `analyze`는 해석 없이 리포트를 만든다.
+- `agent/client.py`는 키가 없으면 요청 전에 `MissingApiKeyError`를 낸다. `design`은 이때 `expcopilot login`(D-79)과 LLM 없이 쓸 수 있는 명령(`sample-size`, `validate`, `analyze --no-llm`)을 안내하고(W2-5, W3-8), `analyze`는 해석 없이 리포트를 만든다.
 
 `.env` 파일 자동 로딩은 하지 않는다(의존성 추가 없음).
 
@@ -1007,6 +1021,8 @@ API (JSON, 화면 전용. 다른 프로그램이 쓰는 공개 API가 아니다)
 |---|---|
 | `GET /` , `GET /static/<file>` | `web/`의 정적 파일 |
 | `GET /api/strings` | 화면 문구(영어 문장 → 화면 언어 문장)와 화면 언어 |
+| `GET /api/llm` | AI 연결 상태(D-79, §4.6): `kind`(`chatgpt`·`api_key`·`none`), `email`, 로그인 진행 중이면 `signing_in`과 로그인 주소 `url`, 마지막 로그인의 오류 `error` |
+| `POST /api/llm/login`, `POST /api/llm/logout` | `{}`. ChatGPT 로그인 시작(상태와 주소를 돌려주고, `--no-browser`가 아니면 서버가 시스템 브라우저를 연다. 진행 중이면 그 로그인을 버리고 새로 시작) / 연결 해제(D-79) |
 | `GET /api/experiments` | `--out` 아래 각 폴더의 `spec.json`에서 id, 제목, 상태, 수정 시각. 읽을 수 없는 spec은 `error`와 함께 표시한다 |
 | `GET /api/experiments/<id>` | 제목, 상태, 분석할 수 있는지(`analyzable`: 확정되고 계획이 있다), 과거 데이터로 기준값을 넣을 수 있는지(`baseline`: 초안이고 Primary가 분석 가능한 유형, D-57), DB에서 가져오기의 쿼리(`query`: 실험 폴더 기준 SQL 파일 위치 `path`, 내용 `sql`(없으면 빈 글), 비밀번호를 가린 연결 정보 `database`(URL이 없으면 빈 글), D-61), `design.md`·`conversation.md`·`report.md`의 HTML(`markdown_html`, 파일이 없으면 빈 글. 설계서는 없으면 spec에서 만든다), 이 실험의 대화를 말풍선으로 다시 그릴 이벤트(`conversation_events`: 이어 가기의 이전 대화와 같은 이벤트, 마지막 "여기서 이어서" 없이, D-70), 흐름(`flow`, 아래, D-77) |
 | `GET /api/experiments/<id>/copy` | 같은 설계로 새 실험의 확인 카드(D-77): 만들 spec의 제목과 `confirm_event`의 문장(`facts`)·경고(요청 언어). 확정되지 않았거나 계획이 없으면, 오늘의 검증에 ERROR가 있으면 409 |
@@ -1056,6 +1072,61 @@ API (JSON, 화면 전용. 다른 프로그램이 쓰는 공개 API가 아니다)
 - 모양(D-74): 글자 크기는 `--text-xs`(12px)·`--text-sm`(13)·`--text-ui`(14)·`--text-body`(16)·`--text-lg`(18)·`--text-xl`(28) 여섯 단계다. 상태색 `--good`·`--neutral`·`--warn`·`--bad`는 리포트의 `--rp-*`와 같은 값이고(테스트로 맞춘다), 밝은·어두운 화면 모두 화면 바탕과 선택된 목록 바탕에서 글자 대비 4.5:1 이상이다. 강조색 `--accent`는 포커스 테두리, 지금 보기 밑줄, 코드 계산 표시, "대화 중"에 쓴다. 상단은 제목 줄과 보기 탭 줄이고, 지금 보기는 `aria-current="page"`다. 760px 이하에서는 실험 목록과 아래 주소 줄을 "실험" 버튼(`aria-expanded`)으로 접는다.
 - 사본 이름은 원래 파일 이름에서 글자·숫자·`.`·`-`·`_`만 남긴다(나머지는 `_`, 비면 `results`). 분석 요청의 `file`은 `data/` 바로 아래 이름만 받는다.
 - 보안: `Host`가 `127.0.0.1:<port>`·`localhost:<port>`가 아니면 403, POST의 `Content-Type`이 `application/json`(데이터 받기는 `application/octet-stream`)이 아니면 415. 둘 다 CORS 단순 요청 형식이 아니어서 다른 사이트의 요청은 브라우저의 사전 요청에서 막힌다(서버는 CORS 헤더를 보내지 않는다). POST는 거절하더라도 본문을 먼저 다 읽고 응답한다(읽지 않은 데이터를 남기고 닫으면 응답 전에 연결이 끊길 수 있다). 데이터 받기는 본문을 `UPLOAD_CHUNK_BYTES`씩 읽어 임시 파일에 쓰거나, 거절할 때는 읽어 버린다. 다른 사이트가 브라우저를 통해 이 서버에 요청하는 것(CSRF, DNS rebinding)을 막는다. 화면 HTML에 넣는 글은 모두 이스케이프한다.
+
+### 4.6 ChatGPT 요금제 로그인 (`expcopilot login`, D-79)
+
+```text
+expcopilot login [--no-browser]
+expcopilot logout
+```
+
+- `login`: `127.0.0.1`의 빈 포트에 콜백(`/auth/callback`)을 연 뒤 시스템 브라우저로 OpenAI 로그인 주소를 연다(`--no-browser`면 주소만 출력). 사용자가 `LOGIN_WAIT_SECONDS` 안에 로그인하고 요금제 사용을 허락하면 이메일, "ChatGPT 요금제를 사용합니다", 사용량 관리 주소를 출력하고 종료 코드 0. 거절, 시간 초과, 토큰 교환 실패, 요금제 사용 권한이 빠짐은 이유와 함께 종료 코드 1이고 저장하지 않는다. Ctrl+C는 130.
+- `logout`: OpenAI에 갱신 토큰 폐기를 요청하고, 내 컴퓨터의 토큰과 계정 정보를 지운다(호스트 id만 남긴다). 폐기를 확인하지 못하면 지운 뒤 그렇게 알린다. 로그인되어 있지 않으면 그렇다고 알린다. 모두 종료 코드 0.
+- 저장 위치는 `~/.expcopilot/chatgpt.json`이다(Windows도 홈 폴더). 임시 파일에 쓰고 바꿔치기하며 Unix에서는 `0600`이다. 토큰은 출력·로그·오류 문장에 넣지 않는다.
+- 로그인되어 있으면 `design`·`analyze`·`ui`가 요금제를 쓴다. `design`은 시작할 때, `analyze`는 해석을 요청하기 전에 "ChatGPT 요금제 사용 중 (이메일, 모델)"과 사용량 관리 주소(`https://chatgpt.com/settings/usage`)를 한 줄로 알린다. API 키로 돌아가려면 `logout`한다.
+- 화면: 왼쪽 목록 아래에 AI 연결 상태(요금제와 이메일, API 키, 연결 안 됨)와 "ChatGPT로 계속하기" 또는 "사용량 관리"·"연결 해제". 연결이 없으면 새 실험 화면에도 로그인 버튼을 둔다. 요금제를 쓰는 동안 입력창 아래에 "ChatGPT 요금제 사용 중 · 사용량 관리"를 보인다. 로그인에 성공하면 한 번 "ChatGPT 요금제를 사용하고 있습니다" 안내(알겠습니다)를 보인다(OpenAI UI 안내). 로그인 중에는 화면이 2초마다 상태를 읽고, 브라우저가 열리지 않을 때 쓸 로그인 링크를 함께 보인다. 데모 화면에는 이 부분이 없다(D-78).
+
+로그인 규격 (OpenAI 문서 `developers.openai.com/siwc/token-sharing-open-source`, 2026-12-25 확인):
+
+- 인증 주소 `https://auth.openai.com/api/accounts/authorize`: `client_id`, `ext_agent_host_id`(이 컴퓨터의 `urn:uuid:<uuid4>`, 한 번 만들어 계속 씀), `response_type=code`, `redirect_uri`, `scope`(`openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`), `resource=https://api.openai.com/v1`, 매번 새로 만드는 `state`·`nonce`·PKCE(`S256`). 처음에는 `client_id=dynamic_agent_client`와 `agent_name_hint=Experiment Copilot`이고, 콜백의 `client_id`(발급된 id)를 저장해 다시 로그인할 때 쓴다(`login_hint`에 이메일).
+- 콜백: `state`가 다르면 400으로 답하고 계속 기다린다. `iss`가 있으면 `https://auth.openai.com`이어야 한다. `error`면 코드를 바꾸지 않는다. 새 등록인데 `client_id`가 없거나 아직 `dynamic_agent_client`면(등록이 끝나지 않음), 또는 다시 로그인인데 다른 `client_id`면 실패다.
+- 토큰 교환이 `invalid_grant`면 그 코드를 버리고, 발급받은 `client_id`로 새 인증(새 `state`·`nonce`·PKCE, `agent_name_hint` 없음)을 한 번만 다시 한다(OpenAI 문서의 복구 방법). 콜백이 브라우저를 새 인증 주소로 바로 보낸다. 두 번째도 거절되면 실패다.
+- 토큰 교환·갱신: `POST https://auth.openai.com/api/accounts/oauth/token`(form). 응답의 `scope`에 `chatgpt.tokens.use.direct`가 없으면 요금제를 쓸 수 없으므로 실패다.
+- ID 토큰: 서명(RS256, `https://auth.openai.com/.well-known/jwks.json`에서 `kid`로 고른 키), `iss`, `aud`(발급된 id), `exp`(여유 5초), `nonce`, `sub`를 확인한다. 다시 로그인한 계정(`sub`)이 저장된 계정과 다르면 실패하고 `logout` 뒤 로그인하라고 안내한다.
+- 갱신: 접근 토큰이 `TOKEN_REFRESH_SECONDS` 안에 끝나면 갱신하고, 새 갱신 토큰·만료·범위를 함께 저장한다. 갱신은 한 번에 하나만 한다(프로세스 안은 잠금, 프로세스 사이는 잠금 파일. 잠금을 얻으면 파일을 다시 읽어 이미 갱신됐으면 그것을 쓴다). 갱신 토큰을 더 쓸 수 없다는 오류(`invalid_grant` 등)면 토큰을 지우고 다시 로그인하라고 알린다. 네트워크 오류는 지우지 않는다.
+- 연결 해제: `POST https://auth.openai.com/api/accounts/oauth/revoke`(`token`, `token_type_hint=refresh_token`, `client_id`).
+- 저장된 계정을 `logout` 때 지우는 것은 OpenAI 안내(계정 정보는 남기기를 권함)와 다르다. 다른 계정으로 바꾸거나 꼬였을 때 늘 처음부터 다시 할 수 있게 하기 위해서다.
+
+### 4.7 MCP 서버 (`expcopilot mcp`, D-80)
+
+```text
+expcopilot mcp [--out experiments]
+claude mcp add --scope user expcopilot -- uv run --directory <저장소> expcopilot mcp
+codex mcp add expcopilot -- uv run --directory <저장소> expcopilot mcp
+```
+
+- 표준 입력에서 한 줄에 하나씩 JSON-RPC 메시지(UTF-8)를 읽고 표준 출력에 답한다. 표준 출력에는 메시지만 쓴다(그 밖의 출력은 표준 오류로). 입력이 끝나면 종료 코드 0.
+- 프로토콜: `initialize`(클라이언트가 요청한 판이 `2024-11-05`·`2025-06-18`·`2025-11-25`면 그대로, 아니면 `2025-11-25`. `2025-03-26`은 묶음 메시지를 받아야 해서 뺀다), `ping`, `tools/list`, `tools/call`. 모르는 요청은 `-32601`, 잘못된 JSON은 `-32700`, 메시지가 아닌 것은 `-32600`, 없는 도구는 `-32602`. 잘못된 인자와 도구가 할 수 없는 일(없는 실험 등)은 AI가 고칠 수 있게 `isError: true`와 이유다(2025-11-25 규격). 한 번에 하나씩 처리하고, 사용자의 답을 기다리는 동안 온 호출은 그 뒤에 한다. 기다리던 호출을 클라이언트가 취소하면 확정하지 않는다.
+- 서버 안내(`instructions`)와 `start_design`·`open_design`이 돌려주는 `guide`(설계 대화의 시스템 프롬프트와 MCP에서 다른 점)로 진행 방법을 알린다.
+
+| 도구 | 인자 | 동작 |
+|---|---|---|
+| `start_design` | `request`, `title`, `slug` | 사용자의 요청(그대로)으로 초안을 만들고 폴더를 정한다. `experiment`(폴더 이름), `guide`, 상태를 돌려준다 |
+| `list_experiments` | 없음 | 실험 폴더, 제목, 상태, 리포트가 있는지 |
+| `open_design` | `experiment` | 이어 하기: 설계 JSON, 지금까지의 대화(`RESUME_MAX_CHARS`까지), `guide`, 상태 |
+| `update_experiment`, `set_metrics`, `record_inputs` | `experiment`, `user_messages?`, 설계 대화의 인자(§5.2) | 같은 도구를 같은 검사로. slug는 이미 정해져 바꿀 수 없다 |
+| `mde_tradeoff`, `feasibility` | `experiment`, `user_messages?` | 같은 계산 표 |
+| `confirm_design` | `experiment` | 검증에 ERROR가 없으면 사용자에게 직접 확정을 묻는다 |
+| `read_report` | `experiment` | 저장된 `report.md`(집계 통계만)와 해석 규칙 |
+
+- `user_messages`: 앞 호출 뒤에 사용자가 한 말을 그대로, 메시지 하나씩. 이미 받은 것과 똑같은 말은 다시 기록하지 않는다(한 번에 여러 도구를 부르며 같은 말을 넘기기 때문). 앞에 넘긴 말, 사용자가 CLI·화면에서 직접 한 말과 함께 evidence(§5.3), 자유 글의 숫자 검사, 데이터 출처 검사(D-59)에 쓴다. `conversation.md`에는 "나 (AI 도우미가 전함)"로, `conversation.jsonl`에는 `{"type": "user", "relayed": true}`로 남긴다. 화면은 그 말풍선에 "AI 도우미가 전한 말"을 붙이고, 화면·CLI의 설계 대화는 이 말을 읽기는 하지만 evidence로 인정하지 않는다.
+- `record_inputs`가 기록한 값의 `evidence`는 `AI 도우미가 전한 말: <인용>`이 되어 설계서와 확정 화면에 그대로 보인다. 사용자가 CLI·화면(또는 확정 창)에서 직접 한 말로도 확인되는 값에는 붙이지 않는다. `source`는 `user`(가정이면 `assumed`) 그대로다.
+- 코드가 계산한 표(D-45)는 결과의 `show_user`에 Markdown으로 담고, 숫자를 바꾸지 말고 그대로 보여 주라고 안내한다.
+- 확정된 설계는 `user_messages`가 있는 호출에서만 바꾸고(D-71), 바꾸면 초안으로 돌아간다.
+- `confirm_design`: 클라이언트가 `elicitation`을 알렸으면 `elicitation/create`로 결정·배정 단위·측정 기간·계획·모든 입력값과 인용·경고를 보여 주고 "이 설계를 확정할까요?"(예·아니요)와 바꿀 점을 받는다. 예면 확정해 저장하고, 아니면 바꿀 점(사용자가 직접 쓴 말)을 돌려준다. Claude Code는 본문의 앞 세 줄만, 창 너비에서 잘라 보여 주고 항목의 제목과 설명은 한 줄씩 다 보여 준다(2026-12-25에 2.1.289와 2.1.358에서 확인). 그래서 사용자가 말한 입력값(`user`·`assumed`)마다 체크 항목을 하나씩 두어 제목에 값, 설명에 출처와 인용을 넣고(처음에 체크됨), 본문 앞에는 계획, 경고, 설계서 위치를 차례로 적는다. 체크를 하나라도 풀면 확정하지 않고 그 이름을 `not_right`로 돌려준다. 창을 닫았거나 거절했거나 지원하지 않으면(대화 창이 없는 실행은 자동으로 거절한다) 사용자의 답으로 기록하지 않고, 터미널에서 할 `expcopilot validate <spec> --confirm`을 돌려준다. 창이 열린 동안 설계가 바뀌었으면 확정하지 않는다. AI가 답을 넘기는 인자는 없다.
+- 한계: AI 도우미는 셸로 `validate --confirm --yes`나 파일을 직접 고칠 수도 있다. 이 서버가 막을 수 없으므로 안내에 하지 말라고 적고, 막는 것은 그 도우미의 권한 확인에 맡긴다.
+
+---
 
 ## 5. LLM Agent
 
@@ -1239,6 +1310,16 @@ P4에서 더한 원칙(2026-11-09):
 - A/B/n (D-68): payload의 `decision` 대신 `decisions`(처리군마다 `treatment`, 판단, 표시 문구)를 보낸다. 도구의 `decision_echo`는 처리군 순서대로 판단 코드의 목록이고, 다르면 버린다. 프롬프트에 "처리군은 각각 대조군과만 비교했다. 처리군의 순위를 매기거나 하나가 낫다고 하거나 하나를 고르지 않는다. 후보가 여럿이면 고르는 것은 사용자다"를 더한다. 처리군이 하나이면 payload와 프롬프트가 그대로다.
 - 배정 기간(D-72)의 날짜와 참고는 payload에 넣지 않는다. 타당성 항목 V04의 문장에는 일수만 있다.
 - 세그먼트 분석(D-69)은 payload에 넣지 않는다. 탐색용이라 해석이 그 결과로 판단을 강화하지 않게 한다.
+
+### 5.7 ChatGPT 요금제로 호출 (`ChatGPTClient`, D-79)
+
+- `POST https://api.openai.com/v1/responses`(주소 고정: `OPENAI_BASE_URL`이 있어도 토큰을 다른 서버로 보내지 않는다. `OPENAI_ORG_ID`·`OPENAI_PROJECT_ID`도 쓰지 않는다). `store: false`, `stream: true`. SDK의 자동 재시도는 끈다(OpenAI 예제와 같다). 요청 시간 제한은 `LLM_TIMEOUT_SECONDS`다.
+- 보내지 않는 것: `max_output_tokens`(이 경로가 받지 않음), 추론 강도(모델 기본값).
+- 설계 대화와 해석은 Chat Completions 형식의 기록을 그대로 두고, 이 클라이언트가 요청마다 바꾼다: `system` → `developer` 메시지, 도구 호출 → `function_call`, 도구 결과 → `function_call_output`.
+- 함수 도구는 이름공간 `expcopilot` 하나로 묶어 보낸다(이 경로의 규칙). `tool_choice`로 도구 하나를 지정하면 `required`로 보낸다(그때는 도구를 하나만 준다).
+- 응답은 `response.output_item.done`의 글과 함수 호출을 모으고, `response.completed`가 와야 성공이다. `response.failed`·`response.incomplete`·`error`와 끊긴 스트림은 오류다.
+- 모델은 `GET https://api.openai.com/v1/models`의 `models`에서 `visibility`가 `list`인 것 중에 고른다(D-79). 지정한 모델이 목록에 없으면 쓸 수 있는 모델을 알려 주고 멈춘다.
+- 오류: 한도 초과(`subscription_sharing_usage_limit_exceeded`) → 사용량 관리 주소와 `logout`으로 API 키를 쓰는 방법, 쓸 수 없는 계정(`subscription_sharing_user_not_eligible`) → 그 이유, 로그인 만료·해제 → `expcopilot login`, 그 밖은 §5.5와 같다. draft는 저장되어 있다.
 
 ---
 
@@ -1707,6 +1788,8 @@ Z_k = B(t_k) / √t_k (B는 브라운 운동),  c = z_{1−α/2}
 | `TREND_MAX_DAYS` | 366 | 시간 열의 첫 날부터 마지막 날까지가 이보다 길면 시간 추이를 만들지 않는다 (D-66) |
 | `TRANSCRIPT_WIDTH` | 100 | `conversation.md`에 확정 단계 설계 화면을 적을 때의 폭(문자 칸, D-37) |
 | `RESUME_MAX_CHARS` | 20000 | 설계를 이어 갈 때 모델에 보내는 이전 대화의 최대 글자 수. 메시지 단위로 최근 것부터 담는다(D-70) |
+| `LOGIN_WAIT_SECONDS` | 300 | ChatGPT 로그인을 브라우저에서 마칠 때까지 기다리는 시간(초, D-79) |
+| `TOKEN_REFRESH_SECONDS` | 300 | 접근 토큰이 이보다 적게 남으면 요청 전에 갱신한다(초, D-79) |
 
 ---
 
@@ -1930,6 +2013,9 @@ u00002,12500
 | 리포트 표현 | `report` | 사용자 진술·확인 불가 항목 표시 규칙, 단정 표현 금지 (§9.5, §10.4) | 기본 |
 | 출력 언어 | `text`, 렌더링·CLI | 사전의 키와 자리표시자 일치, 코드의 모든 `tr()` 문장과 문구 상수가 사전에 있음(AST 검사), 한국어 golden(`design_signup_ko.md`, `report_scenario_b_ko.md`), 한국어 단정 표현 금지, 한국어 요청의 CLI 출력, `EXPCOPILOT_LANG` (D-41, `tests/test_text.py`) | 기본 |
 | Agent 도구 | `agent/tools` | §5.3 evidence 규칙(통과 예시와 우회 시도), 도구별 동작, 잘못된 호출, 순수성, 스키마 (`tests/test_agent_tools.py`) | 기본 |
+| ChatGPT 로그인 | `agent/chatgpt_auth`, `agent/chatgpt_login`, `cli_login` | 가짜 인증 서버(`127.0.0.1`)와 시험용 RSA 키로 로그인 전체: 요청 값, PKCE, 콜백 검사(`state`·`iss`·`client_id`·거절), ID 토큰의 서명·`aud`·`nonce`·만료, 권한 빠짐, 저장·권한, 갱신과 순환, 동시에 갱신, 해제, 다시 로그인. 토큰이 출력과 오류에 없는지. 테스트는 실제 홈 폴더의 로그인을 보지 않는다(`conftest.py`) (`tests/test_chatgpt_login.py`) | 기본 |
+| ChatGPT 요금제 호출 | `agent/client.ChatGPTClient` | 형식 변환(시스템·도구 호출·결과), 이름공간, 스트림 모으기, 오류 문장, 모델 고르기, 다른 주소로 토큰을 보내지 않음, 회원가입 설계 대화 완주 (`tests/test_chatgpt_client.py`) | 기본 |
+| MCP 서버 | `mcp_stdio`, `cli_mcp` | 메시지 규격, 한국어 UTF-8, 실제 프로세스로 설계부터 확정까지, 전한 말의 대조와 표시, AI가 확정할 수 없음(창 없음·거절·닫힘), 확정된 설계 보호, 돌려주는 글에 `user_id`가 없음 (`tests/test_mcp.py`) | 기본 |
 | Agent 스크립트 | `agent` | `FakeLLMClient`로 도구 호출 순서 재생: 누락 정보 질문, 근거 없는 수치 거부(인용 없음·인용 불일치·단위 혼동·범위 밖), ERROR 시 확정 거부, 한도 초과 시 draft 저장, 해석의 판단 불일치·숫자 포함 시 폐기 (`tests/test_design_agent.py`, 수치 거부 규칙은 `tests/test_agent_tools.py`) | 기본 |
 | 개인정보 | `agent/interpret` | LLM에 보내는 payload에 `user_id`와 원시 행이 없음을 확인 (`tests/test_interpret.py`) | 기본 |
 | 해석 검사 | `agent/interpret` | `FakeLLMClient`로 판단 불일치 폐기, 숫자·형식 오류 재요청과 폐기, API 오류 처리 (`tests/test_interpret.py`) | 기본 |
@@ -2331,7 +2417,7 @@ u00002,12500
   - **W4-4:** README(빠른 시작, 단계별 사용법, API 키 없이 쓰기, 통계 방법, v0.1의 한계, 설정), `README.ko.md`(Should), `CONTRIBUTING.md`, `CHANGELOG.md`.
   - **W4-5 (일부):** 버전을 `0.1.0`으로 올렸다. 로컬 저장소 clone에 커밋 전 변경을 덮어써 README 빠른 시작을 재현했다. `uv sync` 포함 2분 23초였고(목표 5분, 이 컴퓨터가 평소보다 크게 느린 상태), 같은 clone에서 테스트 581개가 통과했다. Linux·macOS는 CI(Ubuntu)로만 확인한다.
   - **CI 실패 (커밋 `03154b8`, 사용자 보고):** 로그는 직접 보지 못했다. 원인으로 확인한 것은 예제 산출물의 입력 경로가 OS 경로 형식으로 기록된 점이다. Windows에서 만든 `examples\signup\...`가 Ubuntu에서 다시 만든 `examples/signup/...`와 달랐다. 경로를 `/`로 기록하게 고치고 예제를 다시 만들었다. 같은 문제를 잡는 테스트를 추가했고(이전 파일로는 실패함을 확인), OS 수학 라이브러리의 마지막 자리 차이로 실패하지 않도록 예제 JSON의 실수는 상대 1e-12까지 같게 본다. 수정한 커밋 `4b0ff39`의 CI(#20)는 Ubuntu·Windows 모두 통과했다(2026-11-07, 사용자가 Actions에서 확인).
-  - **저장소 공개:** 보류한다(사용자 결정, 2026-11-07). 기준 문서 §9의 "공개 저장소" 기준은 공개할 때 채운다. 태그와 릴리스는 비공개 저장소에서도 만들 수 있다.
+  - **저장소 공개:** 보류한다(사용자 결정, 2026-11-07). 기준 문서 §9의 "공개 저장소" 기준은 공개할 때 채운다. 2026-12-25 사용자가 다른 사람도 쓸 수 있게 공개하기로 했다. 전환은 커밋 기록까지 점검한 뒤 소유자가 GitHub 설정에서 직접 한다. 태그와 릴리스는 비공개 저장소에서도 만들 수 있다.
   - **실제 LLM 완주 (수동):** 사용자가 VS Code 터미널에서 장바구니 무료배송 배너 실험을 대화로 설계(그룹당 903명, 7일)하고, 연습용 합성 CSV로 분석까지 마쳤다. 분석 결과는 U02에 "아니요"로 답해 판단 보류였고, AI 해석은 검사를 통과했다. 사용자 결정으로 §14.2의 완주 항목을 이것으로 인정했다.
   - **남은 것:** GitHub에서 받은 clone 재확인, `v0.1.0` 태그와 GitHub Release(외부 공개 작업이라 사용자 확인 후).
   - 로컬에서 일반 조건과 `GITHUB_ACTIONS=true` 조건 모두 통과했다. CI 결과는 아직 확인하지 않았다.
@@ -2685,6 +2771,25 @@ NX-1보다 먼저 한다(2026-11-13 사용자 결정).
   - 진행 메모 (2026-11-24): 내장 브라우저에서 `dist/demo`를 로컬 정적 서버로 열어 확인했다: 처음에 `trial_ko`의 흐름, 데모 안내 줄, 실험 12개 모두의 흐름·설계서·대화 기록·리포트·대시보드가 375px 폭(어두운 화면)에서 가로로 넘치지 않음, 콘솔 오류 없음, 같은 설계로 새 실험·새 실험 요청이 데모 안내로 답함, 대시보드의 데모 안내. claude.ai 아티팩트(비공개)로 올렸고 파일 34개가 모두 올라갔다. 그 주소의 화면은 내장 브라우저가 claude.ai에 로그인되어 있지 않아 아직 보지 못했다(사용자 확인 대기). 색은 로컬 화면처럼 기기의 밝은·어두운 설정을 따르고, claude.ai의 테마 선택(`data-theme`)은 따르지 않는다(리포트 CSS의 어두운 화면 규칙이 여러 곳이라 그대로 두었다).
 - 완료 조건: 데모의 숫자·판단·글이 같은 예제로 로컬 화면이 보여 주는 것과 같다(테스트). 데모는 아무것도 받거나 보내지 않고, 할 수 없는 동작은 안내 문장으로 답한다. 만든 파일에 내 컴퓨터의 경로가 없다.
 
+### 12.24 v0.14 구독으로 쓰기 (기준 문서 1.16, D-79, D-80)
+
+2026-12-25 사용자가 API 키 없이 Claude Code나 Codex 구독으로 쓸 수 있는지 물었다. OpenAI와 Anthropic의 문서를 확인해 두 길을 약점과 함께 제안했고 "둘다"를 골랐다.
+
+- [x] **SB-1 ChatGPT 로그인:** `agent/chatgpt_auth.py`, `agent/chatgpt_login.py`, `login`·`logout`.
+  - 진행 메모 (2026-12-25): 로그인 요청은 `urllib`이 아니라 `openai`가 이미 설치하는 `httpx2`로 보낸다. 이 PC의 Windows 인증서 저장소에 만료된 인증서가 있어 `urllib`은 `auth.openai.com`에 연결하지 못했다. 서버 인증서 확인은 끄지 않는다. 실제 서버에는 가짜 값으로만 확인했다(토큰·해제 주소가 `invalid_client`로 답함, 공개 키 형식). 테스트의 서명은 openssl로 만든 기준값과 비교한다.
+- [x] **SB-2 요금제로 호출:** `ChatGPTClient`, `cli._llm_client`의 선택, 오류 문장.
+  - 진행 메모 (2026-12-25): 실제 `openai` 라이브러리로 127.0.0.1의 가짜 서버(`tests/fake_openai.py`)에 보내 확인했다: 요청 모양, 스트림 모으기, 끊긴 답, 오류별 안내, 토큰 갱신, `OPENAI_BASE_URL`·조직·프로젝트 설정을 쓰지 않음, 설계 대화와 해석 전체. 실제 요금제 서버가 이 모양을 받는지는 SB-6에서 확인한다.
+- [x] **SB-3 화면:** AI 연결 상태, 로그인 버튼, 사용 중 표시와 한 번 안내, 데모에서 숨김.
+  - 진행 메모 (2026-12-25): 가짜 서버를 붙인 화면에서 로그인, 대화, 한도 초과를 확인했다(밝은·어두운 화면, 375px 폭, 콘솔 오류 없음). 긴 화면에서 연결 상태가 맨 아래로 밀려, 넓은 창(840px 이상)에서는 왼쪽 칸을 고정하고 목록만 스크롤한다. 좁은 창에서는 목록처럼 접는다. 데모에서는 보이지 않는다.
+- [x] **SB-4 MCP 서버:** `mcp_stdio.py`, `cli_mcp.py`, 전한 말의 표시, 사용자 확정.
+  - 진행 메모 (2026-12-25): 계획과 달라진 것은 §4.7에 고쳐 적었다(인자 오류는 `isError`, `2025-03-26` 제외, 전한 말의 표시 형식, 거절도 터미널 안내). AI 도우미의 답은 넘겨받지 않으므로 대화 기록에는 사용자의 말, 계산 표, 확정만 남는다. 실제 Claude Code 2.1.289가 임시 설정으로 이 서버에 연결됨(`claude mcp list`)을 확인했다.
+- [x] **SB-5 안내:** README(설치·연결·한계), CHANGELOG.
+- [ ] **SB-6 실제로 확인:** 사용자의 ChatGPT 계정으로 로그인하고 설계 대화(도구 호출 포함)와 해석을 한 번씩, 실제 Claude Code에서 MCP로 초안과 확정을 한 번. 로그인은 사용자가 직접 한다.
+  - 진행 메모 (2026-12-25): 사용자가 자기 계정으로 로그인해 확인했다. 첫 로그인은 토큰 교환이 `invalid_grant`로 거절됐고 두 번째는 한 번에 됐다. 첫 거절의 원인은 모른다(문서에도 없다). 문서의 복구 방법(발급받은 id로 한 번 더 인증)을 넣었지만, 두 번째 로그인에서는 쓰이지 않아 실제 서버에서는 확인하지 못했다. 요금제 서버는 §5.7의 요청 모양을 모두 받았다: `developer` 메시지, 도구 묶음, `tool_choice` `auto`·`required`, 도구 결과. `design`으로 회원가입 시나리오를 확정까지(호출 15번, 가장 긴 것 5초), `analyze`로 한국어·영어 해석을 한 번씩, 로컬 화면에서 대화 한 번을 임시 폴더에서 했다. `analyze`가 요금제를 쓴다고 알리지 않던 것을 고쳤다.
+  - 실제 Claude Code(2.1.289, 2.1.358, 사용자의 Claude 구독)에서도 임시 폴더로 확인했다. 회원가입 시나리오를 요청부터 확정 요청까지 했고, 확정·바꿀 점 적기·창 닫기·숫자 체크 풀기, 리포트 설명을 했다(답은 시험 프로그램이 넣었다). 터미널에 뜬 확정 창은 본문의 앞 세 줄만 보여 줘서, 처음 모양으로는 사용자가 숫자를 보지 못하고 확정하게 됐다. 숫자마다 체크 항목을 두는 모양으로 고치고(§4.7) 다시 띄워 확인했다.
+  - 남은 것: 실제 토큰 갱신, 터미널의 확정 창에 사람이 직접 답하기, Codex(이 PC에 없음).
+- 완료 조건: API 키 없이 ChatGPT 로그인으로 설계 대화와 해석이 된다. Claude Code에서 설계 초안을 만들고, AI의 답으로는 확정되지 않는다. 토큰은 내 컴퓨터의 파일과 OpenAI 말고는 어디에도 나가지 않는다. API 키로 쓰던 동작은 그대로다.
+
 ## 13. 기술적 위험과 대응
 
 | ID | 위험 | 가능성 | 영향 | 대응 | 조기 신호 |
@@ -2702,6 +2807,8 @@ NX-1보다 먼저 한다(2026-11-13 사용자 결정).
 | R11 | 개인정보 노출 | 낮음 | 높음 | LLM에 집계값만 전송, payload 검사 테스트, 교차 배정 예시 ID는 터미널에만 표시 | — |
 | R12 | 사용자 확인 질문에 확인 없이 "예"로 답함 | 중간 | 중간 | 답을 "사용자 진술"로만 기록하고 검증으로 표시하지 않음(§10.4), 질문을 구체적으로 작성, `design.md`에 미리 공개해 실험 전에 준비하게 함 | — |
 | R13 | 판단이 보수적이라 `HOLD`가 잦아 쓸모없게 느껴짐 | 중간 | 중간 | `HOLD` 이유와 해결 방법을 항목별로 안내(§6.7.5), 분석 조건을 `design.md`에 미리 공개, 통계 결과는 참고용으로 계속 제공 | 사용 테스트 피드백 |
+| R14 | ChatGPT 요금제 경로(D-79)는 미리 보기 단계라 규칙·모델·한도가 바뀔 수 있다 | 높음 | 중간 | API 키 경로를 그대로 두고, 오류 코드마다 할 일을 알리고, 규격을 §4.6·§5.7에 확인 날짜와 함께 적는다 | 로그인이나 요청이 400·403으로 거절됨 |
+| R15 | MCP의 AI 도우미가 사용자의 말을 잘못 전하거나 원시 데이터를 읽는다 | 중간 | 높음 | "전한 말" 표시, 사용자가 코드의 창이나 터미널에서 숫자를 보고 직접 확정, 분석은 CLI·화면에서만, 한계를 문서에 적음 | 확정 창의 인용이 실제 말과 다름 |
 
 ---
 
@@ -2739,7 +2846,7 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 | 런타임 | `typer` | CLI (0.27부터 click에 의존하지 않는다) |
 | 런타임 | `rich` | 표 출력 (Typer와 함께 설치되지만 직접 쓰므로 명시) |
 | 런타임 | `pydantic` (v2) | 데이터 모델, 도구 스키마 |
-| 런타임 | `openai` | LLM 호출 (3.x, HTTP 라이브러리 `httpx2`를 함께 설치한다) |
+| 런타임 | `openai` | LLM 호출 (3.x, HTTP 라이브러리 `httpx2`를 함께 설치한다. `agent/client.py`가 스트림 도중의 연결 오류를 잡고 `agent/chatgpt_auth.py`가 로그인 요청에 쓴다, D-79) |
 | 런타임 | `numpy`, `scipy` | 통계 계산 (`numpy`는 W3-1 시뮬레이션 테스트에서 처음 직접 써서 그때 `pyproject.toml`에 명시했다) |
 | 런타임 | `pandas` | CSV 로딩·집계 (W3-3에서 `pyproject.toml`에 명시. 분석할 때만 불러온다) |
 | 개발 | `pytest` | 테스트 |
@@ -2748,7 +2855,7 @@ W1-1에서 `uv.lock`으로 고정한다. 최소 버전은 `pyproject.toml`에 �
 | 개발 | `statsmodels` | 교차 검증 |
 | 개발 | `sqlalchemy` | `fetch` 테스트(표준 라이브러리 SQLite로, 네트워크 없음) |
 
-추가하지 않는 것: 템플릿 엔진(Jinja 등), `python-dotenv`, LangChain·LangGraph, 웹 프레임워크, ORM 모델(SQLAlchemy는 SQL 실행에만 쓴다), DB 드라이버(사용자가 설치), 속성 기반 테스트 라이브러리. 로컬 화면(D-51)은 표준 라이브러리(`http.server`, `threading`, `queue`, `webbrowser`)와 직접 쓴 HTML·JS만 쓴다(외부 스크립트·CDN 없음). 새 의존성이 필요하면 이 표와 §0을 먼저 고친다.
+추가하지 않는 것: 템플릿 엔진(Jinja 등), `python-dotenv`, LangChain·LangGraph, 웹 프레임워크, ORM 모델(SQLAlchemy는 SQL 실행에만 쓴다), DB 드라이버(사용자가 설치), 속성 기반 테스트 라이브러리. 로컬 화면(D-51)은 표준 라이브러리(`http.server`, `threading`, `queue`, `webbrowser`)와 직접 쓴 HTML·JS만 쓴다(외부 스크립트·CDN 없음). ChatGPT 로그인(D-79)도 표준 라이브러리(`http.server`, `hashlib`, `secrets`)와 `openai`가 설치하는 `httpx2`로 하고(서명은 확인만 하므로 암호 라이브러리를 더하지 않는다. `urllib`은 Windows 인증서 저장소의 만료된 인증서 때문에 `auth.openai.com`을 거절하는 컴퓨터가 있어 쓰지 않는다, 2026-12-25 확인), MCP(D-80)는 공식 SDK가 웹 프레임워크를 함께 설치해 쓰지 않는다. 새 의존성이 필요하면 이 표와 §0을 먼저 고친다.
 
 ---
 
@@ -2762,7 +2869,8 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 - 순차 검정, CUPED, Bayesian A/B 테스트
 - 세그먼트 분석, 이질적 효과 분석 — 2026-11-13 순서를 정했다(§12.14 NX-3, O-9).
 - 세션·클러스터 단위 배정
-- OpenAI 외 LLM 공식 지원
+- OpenAI 외 LLM 공식 지원 (Claude Code가 이 도구를 부르는 것은 v0.14의 MCP로 된다, D-80)
+- MCP의 새 판(2026-07-28, `initialize` 없음) 지원, MCP에서 분석 실행: 확인 질문(U01~)을 코드가 사용자에게 직접 묻는 방법이 있어야 한다
 - ~~차트, HTML 리포트~~: 2026-11-13 기준 문서 1.7로 분석 리포트의 차트와 HTML을 v0.6 범위에 넣었다(§12.13, D-65). 설계서의 차트와 PDF 같은 다른 형식은 그대로 후속이다. 한국어 리포트는 D-41로 이미 나온다.
 - ~~분석 실행 이력과 peeking 경고 강화~~: 2026-11-12 사용자 요청으로 진행했다(§12.12, D-64).
 - PyPI 배포, `init` 명령
@@ -2817,6 +2925,7 @@ v0.1 범위가 아니다. 작업 중 떠오른 요구는 여기에 적고 v0.1�
 | 2026-11-07 | `v0.1.0` 태그(커밋 `6ba7541`). §12.6에 v0.1.0 이후 보완 후보(사용자 피드백) 추가 |
 | 2026-11-14 | 확정된 그대로 끝난 설계 대화의 안내 문장(§4.2). `cli_design.py`가 400줄을 넘어 `cli_design_files.py`로 나눔(§2) |
 | 2026-11-24 | 기준 문서 1.15(v0.13 데모 화면, 소유자 승인). D-78, §2 `demo/`, §4.5 데모 화면, §9.1, §12.23 |
+| 2026-12-25 | 기준 문서 1.16(v0.14 구독으로 쓰기, 소유자 승인). D-79 ChatGPT 요금제 로그인, D-80 MCP 서버, §2, §4.1, §4.3, §4.5 AI 연결 API, §4.6·§4.7·§5.7 신설, §6.8, §9.1, §12.24, §13 R14·R15, §15, §16. 저장소 공개 결정(§12.4) |
 | 2026-11-23 | D-77 흐름 보기와 다음 행동 버튼(사용자 결정: 흐름과 버튼부터, 복사는 확인 후 확정, 후속 실험은 이전 설계와 결과 요약까지, 처음 탭은 흐름). §2 `flow.py`·`cli_ui_flow.py`·`web/flow.js`·`cli_ui_experiments.py`(400줄 넘어 나눔), `MISSING_LABELS`를 `design.py`로, §3.5 `follows`·`copied` 이벤트, §4.5 흐름·복사 API와 버튼 규칙, §5.1, §5.4, §9.1, §12.22, §16 |
 | 2026-11-18 | 기준 문서 1.14(효용 미리 보기, 소유자 승인). D-76, §12.21, §16 |
 | 2026-11-17 | 기준 문서 1.13(결과 대시보드와 탐색, 소유자 승인). D-75, §2 `dashboard.py`·`dashboard_html.py`·`cli_ui_dashboard.py`, §3.3 `InputInfo`의 열 이름, §3.5 `explorations.jsonl`, §4.5 대시보드 API, §6.11, §9.1, §12.20, §16 |

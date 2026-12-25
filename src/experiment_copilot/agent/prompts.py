@@ -192,3 +192,48 @@ conversation: record a number only after the user says it here.
 def design_context(spec_summary: str) -> str:
     """The per-call message that shows the model the latest state of the design."""
     return f"Current design (JSON, updated after every tool call):\n{spec_summary}"
+
+
+# For an AI assistant that calls the tools over MCP (D-80), as Claude Code or Codex does.
+# Codex reads only the first 512 characters with certainty, so the start stands alone.
+MCP_INSTRUCTIONS = """\
+Experiment Copilot designs A/B tests with people who have little experience of them: you \
+talk, its code computes. For a new design call start_design with the user's request, word \
+for word, then follow the guide it returns; to continue one call list_experiments, then \
+open_design. Never compute a sample size, duration or p-value yourself and never invent a \
+number: each needs the user's own words, passed in user_messages. Only the user confirms.
+
+Never read or open a file of results or past data for this: the user analyzes it with \
+`expcopilot analyze` or on the local screen (`expcopilot ui`), and afterwards read_report \
+gives you the report to explain."""
+
+# Added after DESIGN_SYSTEM_PROMPT, which is written for the program's own chat.
+MCP_GUIDE = """\
+
+You run this conversation inside another assistant, through Experiment Copilot's tools. \
+This replaces what the text above says about the same things:
+- The tools cannot see your chat. In each call pass user_messages: every message the user \
+has written about the experiment since your last call, word for word, in their language, \
+typing errors included. Never put a summary, a translation, a guess or your own words \
+there. The design tells the user that these words came through you.
+- Quotes (evidence, where data is recorded) must be copied from those messages, or from \
+the earlier conversation that open_design returns.
+- When a result has show_user, show that Markdown to the user as it is: they do not see \
+tool results. Do not change, round or add up its numbers.
+- There is no finalize_design and no pause_design. When stages one to six are covered, \
+summarize the design and call confirm_design. The program then asks the user itself, or \
+returns a command for them to run in their own terminal. Pass the command on; never run \
+it, never answer for them, and never edit the experiment's files.
+- To stop, tell the user the draft is saved and which experiment name to ask for later.
+- `expcopilot baseline` reads the user's own data: they run it, not you.
+"""
+
+# What read_report returns with the report: the limits of an interpretation (§5.6).
+REPORT_RULES = (
+    "Explain the report in the user's language. Its decision and validity were set by fixed "
+    "rules in code: never weaken, strengthen or overrule them, and never tell the user to "
+    "launch. When the decision is on hold, give no conclusion about the effect. A result "
+    "that is not significant is not evidence of no effect, and a guardrail that did not get "
+    "significantly worse is not shown to be safe. Quote numbers exactly as the report has "
+    "them; compute none. Treatments were compared only with the control, never rank them."
+)

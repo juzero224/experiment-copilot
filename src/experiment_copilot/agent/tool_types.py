@@ -9,7 +9,7 @@ the spec. Split from tools.py when it passed 400 lines (§2.3).
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from experiment_copilot import design
 from experiment_copilot.agent import tables
@@ -146,6 +146,14 @@ class ToolOutcome:
 
 def error_result(message: str) -> dict:
     return {"ok": False, "error": message}
+
+
+def invalid_arguments(error: ValidationError) -> str:
+    """What to fix in a tool call whose arguments do not fit the tool."""
+    problems = "; ".join(
+        f"{'.'.join(str(p) for p in e['loc']) or 'arguments'}: {e['msg']}" for e in error.errors()
+    )
+    return f"Invalid arguments. {problems}"
 
 
 def state(spec: ExperimentSpec) -> dict:

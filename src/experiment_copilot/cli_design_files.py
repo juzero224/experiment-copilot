@@ -66,6 +66,14 @@ class DesignFiles:
         t = text.translator(self.lang)
         self.record(f"\n**{t('You')}:** {message}\n", {"type": "user", "text": message})
 
+    def relayed(self, message: str) -> None:
+        """The user's words as an AI assistant passed them on over MCP (D-80)."""
+        t = text.translator(self.lang)
+        self.record(
+            f"\n**{t('You (relayed by an AI assistant)')}:** {message}\n",
+            {"type": "user", "relayed": True, "text": message},
+        )
+
     def copilot(self, reply: str) -> None:
         self.record(f"\n**Copilot:** {reply}\n", {"type": "copilot", "text": reply})
 

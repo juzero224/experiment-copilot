@@ -18,10 +18,12 @@
         <span data-t="New experiment">New experiment</span>
       </button>
       <div id="experiments" class="side-list"></div>
+      <div id="llm" class="side-llm" hidden></div>
       <p class="side-foot" data-t="Open on 127.0.0.1 only">Open on 127.0.0.1 only</p>
     </nav>
 
     <main class="main">
+      <div id="llm-notice" class="llm-notice" role="status" hidden></div>
       <header id="topbar" class="topbar" hidden>
         <div class="topbar-row">
           <span id="view-title" class="title"></span>
@@ -59,12 +61,14 @@
             </button>
           </div>
         </form>
+        <div id="start-llm" class="start-llm" hidden></div>
         <div class="examples">
           <button type="button" class="example" data-t="Will calling studios that have not opened a class ten days after joining the platform raise openings?">Will calling studios that have not opened a class ten days after joining the platform raise openings?</button>
           <button type="button" class="example" data-t="Will a new signup button design raise signups?">Will a new signup button design raise signups?</button>
         </div>
         <p id="start-error" class="error" hidden></p>
         <p class="disclaimer" data-t="Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.">Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.</p>
+        <p class="llm-note disclaimer" hidden></p>
       </section>
 
       <section id="chat" class="chat" hidden>
@@ -88,6 +92,7 @@
           </div>
         </form>
         <p class="disclaimer" data-t="Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.">Numbers are computed by code. Only the conversation and design text go to OpenAI, never your result data.</p>
+        <p class="llm-note disclaimer" hidden></p>
       </div>
 
       <section id="analysis" class="analysis" hidden>
@@ -116,5 +121,6 @@
   <script src="/static/analysis.js"></script>
   <script src="/static/dashboard.js"></script>
   <script src="/static/flow.js"></script>
+  <script src="/static/llm.js"></script>
 </body>
 </html>

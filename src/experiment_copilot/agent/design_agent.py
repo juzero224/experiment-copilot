@@ -72,12 +72,16 @@ class _State:
         self.heard = False  # whether the user has written or answered in this run (D-71)
 
     def change(self, spec: ExperimentSpec, **updates) -> None:
-        """Save a changed spec. A confirmed design that changes goes back to draft."""
-        if spec.status == "designed" and "status" not in updates:
-            updates |= {"status": "draft", "confirmed_at": None}
-        updates["updated_at"] = datetime.now(UTC)
-        self.spec = self.session.save(spec.model_copy(update=updates))
+        self.spec = self.session.save(edited(spec, **updates))
         self.slug_locked = True  # the folder now exists, so its name is fixed
+
+
+def edited(spec: ExperimentSpec, **updates) -> ExperimentSpec:
+    """A changed spec, ready to be saved. A confirmed design that changes goes back to
+    draft, here and in calls over MCP (D-80)."""
+    if spec.status == "designed" and "status" not in updates:
+        updates |= {"status": "draft", "confirmed_at": None}
+    return spec.model_copy(update=updates | {"updated_at": datetime.now(UTC)})
 
 
 def run(

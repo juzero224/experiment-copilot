@@ -838,10 +838,12 @@ KO: dict[str, str] = {
     "LLM model (default: EXPCOPILOT_MODEL or {model}).": (
         "LLM 모델 (기본: EXPCOPILOT_MODEL, 없으면 {model})."
     ),
-    "OPENAI_API_KEY is not set, so the design conversation cannot start. Without a key "
-    "you can still use `expcopilot sample-size`, `expcopilot validate` on a spec.json "
+    "OPENAI_API_KEY is not set, so the design conversation cannot start. You can sign in with "
+    "your ChatGPT plan instead: `expcopilot login`, or the button on the local screen. Without "
+    "either you can still use `expcopilot sample-size`, `expcopilot validate` on a spec.json "
     "you write yourself, and `expcopilot analyze --no-llm`.": (
-        "OPENAI_API_KEY가 설정되어 있지 않아 설계 대화를 시작할 수 없습니다. 키 없이도 "
+        "OPENAI_API_KEY가 설정되어 있지 않아 설계 대화를 시작할 수 없습니다. 대신 ChatGPT "
+        "요금제로 로그인할 수 있습니다: `expcopilot login` 또는 로컬 화면의 버튼. 둘 다 없어도 "
         "`expcopilot sample-size`, 직접 작성한 spec.json에 대한 `expcopilot validate`, "
         "`expcopilot analyze --no-llm`은 쓸 수 있습니다."
     ),
@@ -938,9 +940,10 @@ KO: dict[str, str] = {
         "입력이 끝났습니다. 남은 질문은 모름으로 기록합니다."
     ),
     "Please answer y, n or ?.": "y, n, ? 중 하나로 답하세요.",
-    "OPENAI_API_KEY is not set, so the report has no AI interpretation. Use --no-llm to skip it.": (
-        "OPENAI_API_KEY가 없어 리포트에 AI 해석을 넣지 않았습니다. 해석 없이 진행하려면 "
-        "--no-llm을 쓰세요."
+    "OPENAI_API_KEY is not set, so the report has no AI interpretation. Sign in with your "
+    "ChatGPT plan (`expcopilot login`) to get one, or use --no-llm to skip it.": (
+        "OPENAI_API_KEY가 없어 리포트에 AI 해석을 넣지 않았습니다. 해석을 넣으려면 ChatGPT "
+        "요금제로 로그인하고(`expcopilot login`), 해석 없이 진행하려면 --no-llm을 쓰세요."
     ),
     "Data quality checks failed, so nothing was computed and no questions were asked:": (
         "데이터 품질 검사가 실패해서 아무것도 계산하지 않았고 질문도 하지 않았습니다:"
@@ -989,6 +992,153 @@ KO: dict[str, str] = {
         "Chat Completions에서 tool calling을 지원하는 모델을 쓰세요."
     ),
     "OpenAI API error {status}: {detail}": "OpenAI API 오류 {status}: {detail}",
+    # On a ChatGPT plan (D-79)
+    "Your ChatGPT plan lists no model this program can use.": (
+        "이 ChatGPT 요금제에는 이 프로그램이 쓸 수 있는 모델이 없습니다."
+    ),
+    "Your ChatGPT plan does not offer the model '{model}'. Choose one of these with --model "
+    "or EXPCOPILOT_MODEL: {offered}": (
+        "이 ChatGPT 요금제에서는 쓸 수 없는 모델입니다: '{model}'. --model이나 "
+        "EXPCOPILOT_MODEL로 다음 중에서 고르세요: {offered}"
+    ),
+    "OpenAI's answer was cut off. Try again in a moment.": (
+        "OpenAI의 답이 도중에 끊겼습니다. 잠시 뒤 다시 시도하세요."
+    ),
+    "You have reached your ChatGPT plan's usage limit. See when it resets at {url}. To use "
+    "OPENAI_API_KEY instead, disconnect ChatGPT (`expcopilot logout`).": (
+        "ChatGPT 요금제의 사용 한도에 닿았습니다. 언제 다시 쓸 수 있는지는 {url} 에서 볼 수 "
+        "있습니다. 대신 OPENAI_API_KEY를 쓰려면 ChatGPT 연결을 해제하세요(`expcopilot logout`)."
+    ),
+    "OpenAI cannot serve ChatGPT plans right now. Try again in a moment.": (
+        "지금은 OpenAI가 ChatGPT 요금제 요청을 처리하지 못합니다. 잠시 뒤 다시 시도하세요."
+    ),
+    "This ChatGPT account cannot use its plan in this program: the plan or its workspace does "
+    "not allow it. To use OPENAI_API_KEY instead, disconnect ChatGPT (`expcopilot logout`).": (
+        "이 ChatGPT 계정은 이 프로그램에서 요금제를 쓸 수 없습니다. 요금제나 소속 워크스페이스가 "
+        "허용하지 않습니다. 대신 OPENAI_API_KEY를 쓰려면 ChatGPT 연결을 해제하세요"
+        "(`expcopilot logout`)."
+    ),
+    "OpenAI no longer accepts the ChatGPT sign-in. Sign in again (`expcopilot login`, or the "
+    "button on the local screen).": (
+        "OpenAI가 이 ChatGPT 로그인을 더 받지 않습니다. 다시 로그인하세요(`expcopilot login` "
+        "또는 로컬 화면의 버튼)."
+    ),
+    "OpenAI could not answer on your ChatGPT plan: {detail}": (
+        "OpenAI가 ChatGPT 요금제로 답하지 못했습니다: {detail}"
+    ),
+    "OpenAI did not answer within {seconds} seconds. Try again in a moment.": (
+        "OpenAI가 {seconds}초 안에 답하지 않았습니다. 잠시 뒤 다시 시도하세요."
+    ),
+    "Could not reach the OpenAI API. Check your network.": (
+        "OpenAI API에 연결할 수 없습니다. 네트워크를 확인하세요."
+    ),
+    # --- ChatGPT sign-in (agent/chatgpt_auth.py, agent/chatgpt_login.py, D-79) ---------------
+    "No ChatGPT account is connected. Sign in with `expcopilot login`.": (
+        "연결된 ChatGPT 계정이 없습니다. `expcopilot login`으로 로그인하세요."
+    ),
+    "The ChatGPT sign-in has ended. Sign in again (`expcopilot login`, or the button on the "
+    "local screen), or disconnect it (`expcopilot logout`) to use OPENAI_API_KEY.": (
+        "ChatGPT 로그인이 끝났습니다. 다시 로그인하거나(`expcopilot login` 또는 로컬 화면의 "
+        "버튼), 연결을 해제하고(`expcopilot logout`) OPENAI_API_KEY를 쓰세요."
+    ),
+    "OpenAI did not renew the ChatGPT sign-in ({code}). Try again in a moment; if it keeps "
+    "failing, disconnect (`expcopilot logout`) and sign in again.": (
+        "OpenAI가 ChatGPT 로그인을 연장하지 않았습니다({code}). 잠시 뒤 다시 시도하고, 계속 "
+        "안 되면 연결을 해제한 뒤(`expcopilot logout`) 다시 로그인하세요."
+    ),
+    "This sign-in does not allow using your ChatGPT plan, so nothing was saved. Sign in again "
+    "and allow it; the plan or its workspace may also not offer it.": (
+        "이 로그인에는 ChatGPT 요금제를 쓰는 권한이 없어 저장하지 않았습니다. 다시 로그인해 "
+        "허용하세요. 요금제나 소속 워크스페이스가 지원하지 않을 수도 있습니다."
+    ),
+    "OpenAI did not complete the sign-in ({code}).": (
+        "OpenAI가 로그인을 마치지 않았습니다({code})."
+    ),
+    "Could not reach OpenAI for the ChatGPT sign-in. Check your network and try again.": (
+        "ChatGPT 로그인을 위해 OpenAI에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요."
+    ),
+    "The ChatGPT sign-in saved in {path} cannot be read. Run `expcopilot logout`, then sign in "
+    "again.": (
+        "저장된 ChatGPT 로그인을 읽을 수 없습니다: {path}. `expcopilot logout`을 실행한 뒤 다시 "
+        "로그인하세요."
+    ),
+    "Could not save the ChatGPT sign-in to {path}: {reason}": (
+        "ChatGPT 로그인을 저장할 수 없습니다: {path} ({reason})"
+    ),
+    "Another expcopilot is using the ChatGPT sign-in. Try again in a moment.": (
+        "다른 expcopilot이 ChatGPT 로그인 정보를 쓰고 있습니다. 잠시 뒤 다시 시도하세요."
+    ),
+    "The sign-in was not completed in the browser in time.": (
+        "브라우저에서 시간 안에 로그인을 마치지 않았습니다."
+    ),
+    "This is not the sign-in expcopilot is waiting for.": (
+        "expcopilot이 기다리는 로그인이 아닙니다."
+    ),
+    "You are signed in. Close this tab and go back to Experiment Copilot.": (
+        "로그인했습니다. 이 탭을 닫고 Experiment Copilot으로 돌아가세요."
+    ),
+    "The answer did not come from OpenAI. Nothing was saved.": (
+        "OpenAI에서 온 답이 아닙니다. 아무것도 저장하지 않았습니다."
+    ),
+    "The sign-in was declined. Nothing was saved.": (
+        "로그인을 허용하지 않았습니다. 아무것도 저장하지 않았습니다."
+    ),
+    "This is a different ChatGPT account from the connected one. Disconnect that one first "
+    "(`expcopilot logout`), then sign in.": (
+        "연결된 것과 다른 ChatGPT 계정입니다. 먼저 연결을 해제한 뒤(`expcopilot logout`) "
+        "로그인하세요."
+    ),
+    "The sign-in could not be checked as OpenAI's. Nothing was saved.": (
+        "OpenAI의 로그인인지 확인할 수 없습니다. 아무것도 저장하지 않았습니다."
+    ),
+    # login, logout and the screen's AI connection (cli_login.py)
+    "Use your ChatGPT plan instead of an API key: sign in with ChatGPT in the browser.": (
+        "API 키 대신 ChatGPT 요금제를 씁니다. 브라우저에서 ChatGPT로 로그인합니다."
+    ),
+    "Sign in to ChatGPT in the browser of this computer and allow Experiment Copilot to use "
+    "your plan. The address, if no page opens:": (
+        "이 컴퓨터의 브라우저에서 ChatGPT에 로그인하고 Experiment Copilot이 요금제를 쓰도록 "
+        "허용하세요. 창이 열리지 않으면 이 주소를 여세요:"
+    ),
+    "Stopped. The sign-in was not completed.": "멈췄습니다. 로그인을 마치지 않았습니다.",
+    "Signed in as {email}. The design conversation and the AI interpretation now use your "
+    "ChatGPT plan.": (
+        "로그인했습니다: {email}. 이제 설계 대화와 AI 해석이 ChatGPT 요금제를 사용합니다."
+    ),
+    "Manage usage: {url}": "사용량 관리: {url}",
+    "Disconnect the ChatGPT account from this computer.": (
+        "이 컴퓨터에서 ChatGPT 계정 연결을 해제합니다."
+    ),
+    "No ChatGPT account is connected.": "연결된 ChatGPT 계정이 없습니다.",
+    "The ChatGPT account is disconnected.": "ChatGPT 계정 연결을 해제했습니다.",
+    "The ChatGPT account is removed from this computer, but OpenAI did not confirm that the "
+    "session ended. You can end it in ChatGPT's settings.": (
+        "이 컴퓨터에서 ChatGPT 계정을 지웠지만, OpenAI가 로그인이 끝났다고 확인하지 "
+        "않았습니다. ChatGPT 설정에서 직접 끝낼 수 있습니다."
+    ),
+    "Continue with ChatGPT": "ChatGPT로 계속하기",
+    "Manage usage": "사용량 관리",
+    "Sign in to ChatGPT in the page that opened.": "새로 열린 창에서 ChatGPT에 로그인하세요.",
+    "Open it again": "다시 열기",
+    "Using ChatGPT plan": "ChatGPT 요금제 사용 중",
+    "ChatGPT plan": "ChatGPT 요금제",
+    "OpenAI API key": "OpenAI API 키",
+    "No AI connected": "AI가 연결되지 않음",
+    "The sign-in has ended. Sign in again.": "로그인이 끝났습니다. 다시 로그인하세요.",
+    "Disconnect": "연결 해제",
+    "The design conversation needs an AI. Use your ChatGPT plan, or set OPENAI_API_KEY and "
+    "restart.": (
+        "설계 대화에는 AI가 필요합니다. ChatGPT 요금제로 로그인하거나, OPENAI_API_KEY를 "
+        "설정하고 다시 시작하세요."
+    ),
+    "You're using your ChatGPT plan. The conversation and the AI interpretation count toward "
+    "its usage.": (
+        "ChatGPT 요금제를 사용하고 있습니다. 설계 대화와 AI 해석이 요금제 사용량에 포함됩니다."
+    ),
+    "Got it": "알겠습니다",
+    "Using your ChatGPT plan ({email}, {model}). Manage usage: {url}": (
+        "ChatGPT 요금제 사용 중 ({email}, {model}). 사용량 관리: {url}"
+    ),
     "OpenAI API error: {detail}": "OpenAI API 오류: {detail}",
     # How to read design.md (D-48)
     "How to read this design": "이 설계서를 읽는 법",
@@ -2088,4 +2238,20 @@ KO: dict[str, str] = {
     "with this conversation.": (
         "이전 실험 `{id}`({title})의 설계와 결과 요약을 이 대화와 함께 AI에 보냈습니다."
     ),
+    # Called by an AI assistant over MCP (D-80)
+    "Let Claude Code or Codex design experiments with these tools (an MCP server they start).": (
+        "Claude Code나 Codex가 이 도구로 실험을 설계하게 합니다(그쪽이 실행하는 MCP 서버)."
+    ),
+    "Folder with the experiments.": "실험이 있는 폴더.",
+    "Claude Code or Codex starts this command itself; see the README. Ctrl+C ends.": (
+        "이 명령은 Claude Code나 Codex가 직접 실행합니다. README를 참고하세요. 끝내려면 Ctrl+C."
+    ),
+    "You (relayed by an AI assistant)": "나 (AI 도우미가 전함)",
+    "Relayed by an AI assistant": "AI 도우미가 전한 말",
+    "Relayed by an AI assistant: {quote}": "AI 도우미가 전한 말: {quote}",
+    "What should change? (leave empty to confirm)": "바꿀 점 (확정하려면 비워 두세요)",
+    "{input}: {value}, right?": "{input}: {value}, 맞나요?",
+    "Not right: {names}.": "맞지 않는 값: {names}.",
+    "Warnings ({n}): {all}": "경고 ({n}개): {all}",
+    "The whole design: {path}": "설계 전체: {path}",
 }

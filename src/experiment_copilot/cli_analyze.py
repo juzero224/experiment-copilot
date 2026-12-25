@@ -5,6 +5,7 @@ questions, and writes analysis.json and report.md, in the request's language (D-
 """
 
 import shlex
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -28,7 +29,7 @@ from experiment_copilot import (
     text,
 )
 from experiment_copilot.agent import interpret
-from experiment_copilot.agent.client import MissingApiKeyError
+from experiment_copilot.agent.client import LLMError, MissingApiKeyError
 from experiment_copilot.analysis_models import AnalysisHistory, AnalysisResult
 from experiment_copilot.models import ExperimentSpec
 
@@ -152,7 +153,9 @@ def analyze_command(
 
         result = analysis.analyze(spec, loaded, quality, answers, datetime.now(UTC), earlier)
         if not no_llm:
-            result, warning = interpreted(result, spec, lang)
+            result, warning = interpreted(
+                result, spec, lang, say=lambda line: console.print(Text(line))
+            )
             if warning is not None:
                 console.print(Text(t("Note: {warning}", warning=warning)))
     except KeyboardInterrupt:
@@ -209,17 +212,28 @@ def questions(
 
 
 def interpreted(
-    result: AnalysisResult, spec: ExperimentSpec, lang: str, model: str | None = None
+    result: AnalysisResult,
+    spec: ExperimentSpec,
+    lang: str,
+    model: str | None = None,
+    say: Callable[[str], None] | None = None,
 ) -> tuple[AnalysisResult, str | None]:
-    """The result with the checked interpretation, or without one and the reason (§5.6)."""
+    """The result with the checked interpretation, or without one and the reason (§5.6).
+    `say` shows that the ChatGPT plan is used; the local screen shows it all the time."""
     try:
         client = cli._llm_client(model)
     except MissingApiKeyError:
         return result, text.tr(
             lang,
-            "OPENAI_API_KEY is not set, so the report has no AI interpretation. "
-            "Use --no-llm to skip it.",
+            "OPENAI_API_KEY is not set, so the report has no AI interpretation. Sign in with "
+            "your ChatGPT plan (`expcopilot login`) to get one, or use --no-llm to skip it.",
         )
+    except LLMError as error:  # the connected ChatGPT account cannot be used
+        reason = text.tr(lang, error.template, **error.values)
+        return result, text.tr(lang, "The AI interpretation was left out: {reason}", reason=reason)
+    using_plan = cli._plan_notice(client, lang)
+    if say is not None and using_plan:
+        say(using_plan)
     note, warning = interpret.interpret(client, result, spec)
     return result.model_copy(update={"interpretation": note}), warning
 

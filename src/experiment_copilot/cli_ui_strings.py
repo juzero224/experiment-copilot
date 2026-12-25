@@ -137,6 +137,23 @@ STRINGS = (
     "Remove",
     "The buttons only open views of this tool. Launching, feature flags and traffic changes "
     "are up to you and your experiment platform.",
+    # The AI connection (D-79)
+    "Continue with ChatGPT",
+    "Manage usage",
+    "Sign in to ChatGPT in the page that opened.",
+    "Open it again",
+    "Using ChatGPT plan",
+    "ChatGPT plan",
+    "OpenAI API key",
+    "No AI connected",
+    "The sign-in has ended. Sign in again.",
+    "Disconnect",
+    "The design conversation needs an AI. Use your ChatGPT plan, or set OPENAI_API_KEY and "
+    "restart.",
+    "You're using your ChatGPT plan. The conversation and the AI interpretation count toward "
+    "its usage.",
+    "Got it",
+    "Relayed by an AI assistant",  # the user's words over MCP (D-80)
     DEMO_TITLE,
     DEMO_FOOT,
     DEMO_BANNER,

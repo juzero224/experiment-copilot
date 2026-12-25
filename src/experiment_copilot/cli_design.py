@@ -14,15 +14,23 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from experiment_copilot import cli, config, conversation_log, design, storage, text
+from experiment_copilot import (
+    cli,
+    config,
+    conversation_log,
+    design,
+    storage,
+    text,
+)
 from experiment_copilot.agent import design_agent, tables
 from experiment_copilot.agent.client import LLMError, MissingApiKeyError
 from experiment_copilot.cli_design_files import DesignFiles
 from experiment_copilot.models import ExperimentSpec
 
 NO_API_KEY_HELP = (
-    "OPENAI_API_KEY is not set, so the design conversation cannot start. Without a key "
-    "you can still use `expcopilot sample-size`, `expcopilot validate` on a spec.json "
+    "OPENAI_API_KEY is not set, so the design conversation cannot start. You can sign in with "
+    "your ChatGPT plan instead: `expcopilot login`, or the button on the local screen. Without "
+    "either you can still use `expcopilot sample-size`, `expcopilot validate` on a spec.json "
     "you write yourself, and `expcopilot analyze --no-llm`."
 )
 HELP = cli.HELP
@@ -63,8 +71,12 @@ def design_command(
         client = cli._llm_client(model)
     except MissingApiKeyError:
         cli._fail(text.tr(lang, NO_API_KEY_HELP), lang)
+    except LLMError as error:  # the connected ChatGPT account cannot be used
+        cli._fail(text.tr(lang, error.template, **error.values), lang)
 
     console = Console()
+    if using_plan := cli._plan_notice(client, lang):
+        console.print(Text(using_plan))
     if saved is not None:
         spec = saved
         first_message = request

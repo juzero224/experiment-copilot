@@ -281,6 +281,7 @@ function showNew(followUp = null) {
   showView("start");
   $("request").focus();
   loadExperiments();
+  loadLlm(); // llm.js (D-79)
 }
 
 async function startConversation(body) {
@@ -330,6 +331,7 @@ function show(event, dim = true) {
   const messages = $("messages");
   const before = messages.childElementCount;
   if (event.type === "user") {
+    if (event.relayed) messages.append(element("p", "relayed", t("Relayed by an AI assistant")));
     messages.append(element("div", "msg user", event.text));
   } else if (event.type === "copilot") {
     const reply = element("div", "msg copilot");
@@ -353,6 +355,8 @@ function show(event, dim = true) {
     if (first) loadExperiments();
   } else if (event.type === "ended") {
     messages.append(element("p", "system ended", event.message));
+    // The plan's limit was reached: where to see it comes first (llm.js, D-79).
+    if (llm.data && event.message.includes(llm.data.usage)) messages.append(usageLink("pill dark usage"));
     if (event.spec_id) state.chatId = event.spec_id;
     if (event.spec_id && state.experimentId === null) state.experimentId = event.spec_id;
   } else if (event.type === "note") {
@@ -471,6 +475,7 @@ function finish() {
   showView(state.view);
   refreshExperiment();
   loadExperiments();
+  loadLlm(); // it may have ended because the sign-in did
 }
 
 async function continueDesign() {
@@ -544,6 +549,7 @@ async function init() {
   });
 
   await loadExperiments();
+  loadLlm(); // llm.js (D-79)
   // The demo screen (demo/build.py, D-78) cannot start a design: it opens an example.
   if (data.demo) {
     await openExperiment(data.demo.open);

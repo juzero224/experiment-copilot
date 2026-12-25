@@ -21,6 +21,7 @@ import typer
 from experiment_copilot import (
     cli,
     cli_design,
+    cli_login,
     cli_ui_analysis,
     cli_ui_dashboard,
     cli_ui_experiments,
@@ -29,7 +30,7 @@ from experiment_copilot import (
     design,
     text,
 )
-from experiment_copilot.agent.client import MissingApiKeyError
+from experiment_copilot.agent.client import LLMError, MissingApiKeyError
 from experiment_copilot.cli_ui_design import ApiError, Conversation
 from experiment_copilot.cli_ui_strings import STRINGS
 from experiment_copilot.models import ExperimentSpec
@@ -42,6 +43,7 @@ STATIC = {
     "analysis.js": "text/javascript; charset=utf-8",
     "dashboard.js": "text/javascript; charset=utf-8",
     "flow.js": "text/javascript; charset=utf-8",
+    "llm.js": "text/javascript; charset=utf-8",
     "report.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
 }
@@ -80,7 +82,7 @@ def ui_command(
 ) -> None:
     lang = config.env_language()
     try:
-        server = LocalServer(port, out, model, lang)
+        server = LocalServer(port, out, model, lang, browser)
     except OSError as error:
         cli._fail(
             text.tr(lang, "Cannot open port {port}: {error}", port=port, error=cli._reason(error)),
@@ -103,8 +105,11 @@ class LocalServer(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, port: int, out: Path, model: str | None, lang: str) -> None:
+    def __init__(
+        self, port: int, out: Path, model: str | None, lang: str, browser: bool = False
+    ) -> None:
         super().__init__(("127.0.0.1", port), _Handler)
+        self.llm = cli_login.Connection(lang, browser)
         self.out = out
         self.model = model
         self.lang = lang
@@ -194,6 +199,9 @@ class LocalServer(ThreadingHTTPServer):
             raise ApiError(
                 HTTPStatus.BAD_REQUEST, text.tr(lang, cli_design.NO_API_KEY_HELP)
             ) from None
+        except LLMError as error:  # the connected ChatGPT account cannot be used
+            message = text.tr(lang, error.template, **error.values)
+            raise ApiError(HTTPStatus.BAD_REQUEST, message) from None
         with self._lock:
             cid = str(next(self._ids))
             conversation = Conversation(self.out, spec_path, spec, first, lang, client, follows)
@@ -265,6 +273,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._static(path.removeprefix("/static/"))
             elif path == "/api/strings":
                 self._json(self.server.strings())
+            elif path == "/api/llm":
+                self._json(self.server.llm.state())
             elif path == "/api/experiments":
                 self._json(self.server.experiments())
             elif path == "/api/conversations":
@@ -309,6 +319,10 @@ class _Handler(BaseHTTPRequestHandler):
             path = url.path
             if path == "/api/conversations":
                 self._json(self.server.start(body))
+            elif path == "/api/llm/login":
+                self._json(self.server.llm.login())
+            elif path == "/api/llm/logout":
+                self._json(self.server.llm.logout())
             elif match := re.fullmatch(r"/api/experiments/([^/]+)/analyze", path):
                 self._json(self.server.analyze(match.group(1), body))
             elif match := re.fullmatch(r"/api/experiments/([^/]+)/fetch", path):

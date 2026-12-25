@@ -30,6 +30,7 @@ from experiment_copilot.agent.tool_types import (
     UpdateExperimentArgs,
     changed,
     error_result,
+    invalid_arguments,
     state,
 )
 from experiment_copilot.models import (
@@ -75,11 +76,7 @@ def execute(
     try:
         args = tool.args.model_validate_json(arguments or "{}")
     except ValidationError as error:
-        problems = "; ".join(
-            f"{'.'.join(str(p) for p in e['loc']) or 'arguments'}: {e['msg']}"
-            for e in error.errors()
-        )
-        return ToolOutcome(spec, error_result(f"Invalid arguments. {problems}"), invalid_call=True)
+        return ToolOutcome(spec, error_result(invalid_arguments(error)), invalid_call=True)
 
     if not (slug_locked and getattr(args, "slug", None) is not None):
         return tool.run(spec, args, user_messages)

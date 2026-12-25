@@ -25,7 +25,7 @@ from experiment_copilot import (
     text,
     validation_guardrails,
 )
-from experiment_copilot.agent.client import OpenAIClient
+from experiment_copilot.agent.client import USAGE_URL, ChatGPTClient, OpenAIClient, connect
 from experiment_copilot.design_guardrails import baseline_fields, margin_text
 from experiment_copilot.models import (
     DesignInputs,
@@ -132,9 +132,23 @@ def validate_command(
     console.print(t("Confirmed. Saved {spec} and {design}.", spec=spec_path, design=design_path))
 
 
-def _llm_client(model: str | None) -> OpenAIClient:
+def _llm_client(model: str | None) -> ChatGPTClient | OpenAIClient:
     """The LLM client for `design` and `analyze`; tests replace this with a fake."""
-    return OpenAIClient(model)
+    return connect(model)
+
+
+def _plan_notice(client: object, lang: str) -> str | None:
+    """That a command runs on the ChatGPT plan, said before it does (D-79); None with an
+    API key."""
+    if not isinstance(client, ChatGPTClient):
+        return None
+    return text.tr(
+        lang,
+        "Using your ChatGPT plan ({email}, {model}). Manage usage: {url}",
+        email=client.email or "ChatGPT",
+        model=client.model,
+        url=USAGE_URL,
+    )
 
 
 def _design_inputs_table(spec: ExperimentSpec) -> Table:
@@ -379,5 +393,7 @@ from experiment_copilot import (  # noqa: E402, F401
     cli_baseline,
     cli_design,
     cli_fetch,
+    cli_login,
+    cli_mcp,
     cli_ui,
 )

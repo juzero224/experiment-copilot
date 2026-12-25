@@ -237,7 +237,7 @@ def earlier_events(
             at = entry["at"]
             shown.append({"type": "divider", "text": t("Earlier conversation · {at} UTC", at=at)})
         elif entry["type"] == "user":
-            shown.append({"type": "user", "text": entry["text"], "earlier": True})
+            shown.append(dict(entry, earlier=True))
         elif entry["type"] == "copilot":
             html = markdown_html.render(entry["text"])
             shown.append({"type": "copilot", "text": entry["text"], "html": html, "earlier": True})
