@@ -565,4 +565,6 @@ async function init() {
   else openConversation(last.conversation, last.title);
 }
 
-init();
+// The scripts after this one (flow.js, llm.js, ...) are needed too, and over a slow line the
+// data can arrive before them: start once the whole page is in.
+document.addEventListener("DOMContentLoaded", init);

@@ -8,6 +8,8 @@ checked by hand in a browser.
 import contextlib
 import importlib.util
 import json
+import subprocess
+import sys
 import threading
 import urllib.request
 from pathlib import Path
@@ -209,6 +211,13 @@ def test_building_again_gives_the_same_files_and_replaces_the_earlier_demo(built
     demo.build(site, "ko")
 
     assert tree(site) == first
+
+
+def test_the_script_starts_on_its_own():
+    # In a new Python: in this one the modules are loaded, which hides a circular import.
+    script = [sys.executable, str(ROOT / "demo" / "build.py"), "--help"]
+    ran = subprocess.run(script, capture_output=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr.decode(errors="replace")
 
 
 def test_a_folder_that_holds_something_else_is_refused_before_building(tmp_path, capsys):

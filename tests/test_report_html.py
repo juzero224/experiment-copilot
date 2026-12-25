@@ -204,7 +204,7 @@ def test_analyze_writes_report_html_and_keeps_it_in_the_history(tmp_path, spec_d
         app,
         ["analyze", str(data), "--spec", str(spec_path), "--no-llm"],
         input="y\ny\ny\ny\n",
-        env={"COLUMNS": "300"},
+        env={"COLUMNS": "2000"},  # the line names three paths: no wrap, however long they are
     )
 
     assert result.exit_code == 0, result.output

@@ -23,6 +23,7 @@ from experiment_copilot import (
     __version__,
     cli,
     cli_design,
+    cli_ui,
     cli_ui_experiments,
     config,
     conversation_log,
@@ -35,7 +36,6 @@ from experiment_copilot.agent import design_agent, prompts, tools
 from experiment_copilot.agent.evidence import evidence_problem
 from experiment_copilot.agent.tool_types import NoArgs, ToolArgs, invalid_arguments, state
 from experiment_copilot.cli_design_files import DesignFiles, confirm_event, markdown_table
-from experiment_copilot.cli_ui import FOLDER
 from experiment_copilot.mcp_stdio import Tool, ToolError
 from experiment_copilot.models import ExperimentSpec
 
@@ -295,7 +295,7 @@ class Experiments:
 
     def _load(self, experiment: str) -> tuple[ExperimentSpec, Path]:
         path = self.out / experiment / "spec.json"
-        if not FOLDER.fullmatch(experiment) or not path.is_file():
+        if not cli_ui.FOLDER.fullmatch(experiment) or not path.is_file():
             raise ToolError(f"No experiment named '{experiment}'. Call list_experiments.")
         try:
             return design.recompute(storage.load_spec(path)), path
