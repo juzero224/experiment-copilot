@@ -124,6 +124,33 @@ def test_text_and_tool_calls_are_collected_from_the_stream(plan):
     assert plan.sent("/responses")[-1]["body"]["tool_choice"] == "required"
 
 
+def said(phase, words):
+    content = [{"type": "output_text", "text": words, "annotations": []}]
+    item = {"type": "message", "id": "m", "role": "assistant", "phase": phase, "content": content}
+    return {"type": "response.output_item.done", "output_index": 0, "item": item}
+
+
+def test_a_note_that_repeats_the_answer_is_not_shown(plan):
+    note, final = said("commentary", "Who gets the mail?"), said("final_answer", "Who gets mail?")
+    done = streamed(text("x"))[-1]
+
+    assert answer(plan, note, final, done).text == "Who gets mail?"
+    assert answer(plan, note, done).text == "Who gets the mail?"  # nothing else was said
+    assert answer(plan, note, said("final_answer", ""), done).text == "Who gets the mail?"
+
+
+def test_a_note_with_tool_calls_is_shown_and_its_label_goes_back(plan):
+    _, called, done = streamed(calls(("feasibility", {})))
+    reply = answer(plan, said("commentary", "I will check."), called, done)
+    assert reply.text == "I will check." and len(reply.tool_calls) == 1
+
+    plan.streams.append(streamed(text("Fine.")))
+    connect().complete([*HELLO, reply.as_message()])
+
+    sent = plan.sent("/responses")[-1]["body"]["input"]
+    assert sent[1] == {"role": "assistant", "content": "I will check.", "phase": "commentary"}
+
+
 def test_a_long_conversation_renews_its_token(plan):
     client = connect()
     plan.streams += [streamed(text("one")), streamed(text("two"))]

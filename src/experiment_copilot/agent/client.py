@@ -50,10 +50,13 @@ class ToolCall:
 class Reply:
     text: str | None
     tool_calls: tuple[ToolCall, ...] = ()
+    phase: str | None = None  # the plan's label of the text, sent back with it (§5.7)
 
     def as_message(self) -> dict:
         """The assistant message to append to the conversation before any tool results."""
         message: dict = {"role": "assistant", "content": self.text}
+        if self.phase:
+            message["phase"] = self.phase
         if self.tool_calls:
             message["tool_calls"] = [
                 {
@@ -228,7 +231,8 @@ def _input_items(messages: list[dict]) -> list[dict]:
             continue
         if message.get("content"):
             sent_as = "developer" if role == "system" else role
-            items.append({"role": sent_as, "content": message["content"]})
+            phase = {"phase": message["phase"]} if "phase" in message else {}
+            items.append({"role": sent_as, "content": message["content"]} | phase)
         items += [
             {
                 "type": "function_call",
@@ -254,18 +258,25 @@ def _namespace(tools: list[dict]) -> dict:
 
 
 def _collected(events) -> Reply:
-    """The whole answer of a stream; only response.completed makes it one."""
-    texts: list[str] = []
+    """The whole answer of a stream; only response.completed makes it one.
+
+    The model can write a note while it works ("commentary") and then the answer, saying
+    nearly the same thing twice: a note is shown only when no answer came with it."""
+    said: dict[str | None, list[str]] = {}  # by phase
     calls: list[ToolCall] = []
     for event in events:
         if event.type == "response.output_item.done":
             item = event.item
             if item.type == "message":
-                texts += [part.text for part in item.content if part.type == "output_text"]
+                for part in item.content:
+                    if part.type == "output_text" and part.text.strip():  # it can be empty
+                        said.setdefault(item.phase, []).append(part.text)
             elif item.type == "function_call":
                 calls.append(ToolCall(id=item.call_id, name=item.name, arguments=item.arguments))
         elif event.type == "response.completed":
-            return Reply(text="\n\n".join(texts) or None, tool_calls=tuple(calls))
+            phase = FINAL if FINAL in said else next(iter(said), None)
+            text = "\n\n".join(said.get(phase, ())) or None
+            return Reply(text=text, tool_calls=tuple(calls), phase=phase)
         elif event.type == "response.failed":
             failed = event.response.error
             raise _plan_failure(failed and failed.code, failed and failed.message)
@@ -277,6 +288,7 @@ def _collected(events) -> Reply:
     raise LLMError(CUT_OFF)
 
 
+FINAL = "final_answer"
 CUT_OFF = "OpenAI's answer was cut off. Try again in a moment."
 # What to do about the plan's own error codes, whether they come as a status or in a stream.
 PLAN_LIMIT = (
