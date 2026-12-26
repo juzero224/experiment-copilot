@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from experiment_copilot import cli, design_report, report, storage, text
+from experiment_copilot import cli, design_html, report, storage, text
 
 HELP = cli.HELP
 LABELS = {
@@ -81,7 +81,7 @@ def baseline_command(
     updated, replaced = past_data.record(spec, summary, loaded.info, datetime.now(UTC))
     try:
         storage.save_spec(updated, spec_path)
-        storage.save_text(spec_path.with_name("design.md"), design_report.render_design(updated))
+        design_html.save(updated, spec_path)
     except OSError as error:
         cli._save_failed(spec_path.parent, error, lang)
 

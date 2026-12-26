@@ -23,7 +23,7 @@ from experiment_copilot import (
     cli_analyze,
     cli_baseline,
     config,
-    design_report,
+    design_html,
     fetch,
     history,
     markdown_html,
@@ -155,7 +155,7 @@ def _recorded(spec_path: Path, spec: ExperimentSpec, loaded, summary) -> dict:
     updated, replaced = past_data.record(spec, summary, loaded.info, datetime.now(UTC))
     try:
         storage.save_spec(updated, spec_path)
-        storage.save_text(spec_path.with_name("design.md"), design_report.render_design(updated))
+        design_html.save(updated, spec_path)
     except OSError as error:
         raise _save_failed(spec_path.parent, error, lang) from None
     lines = cli_baseline.summary_lines(summary, Path(loaded.info.path).name, t)

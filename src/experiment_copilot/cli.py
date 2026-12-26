@@ -5,7 +5,6 @@ included, follows EXPCOPILOT_LANG (D-41). Help text is read once, when the progr
 """
 
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -19,7 +18,6 @@ from experiment_copilot import (
     __version__,
     config,
     design,
-    design_report,
     report,
     storage,
     text,
@@ -75,61 +73,9 @@ def _replace_unencodable_output() -> None:
             reconfigure(errors="replace")
 
 
-# sample-size lives in its own module (§2.2); importing it here registers it first, so
-# help lists the commands in the order they are used.
-from experiment_copilot import cli_sample_size  # noqa: E402, F401
-
-
-@app.command(
-    "validate",
-    help=HELP("Check a design and recompute its derived values; --confirm also saves it."),
-)
-def validate_command(
-    spec_path: Annotated[Path, typer.Argument(help=HELP("Path to spec.json."))],
-    confirm: Annotated[
-        bool,
-        typer.Option(
-            "--confirm", help=HELP("Mark the design as confirmed; save spec.json and design.md.")
-        ),
-    ] = False,
-    yes: Annotated[
-        bool, typer.Option("--yes", help=HELP("Skip the confirmation prompt (with --confirm)."))
-    ] = False,
-) -> None:
-    if yes and not confirm:
-        raise typer.BadParameter(
-            text.tr(config.env_language(), "--yes only works together with --confirm.")
-        )
-
-    spec = design.recompute(_load_spec(spec_path))
-    lang = text.language(spec.request)
-    t = text.translator(lang)
-    console = Console()
-    _print_design(console, spec)
-
-    if any(issue.severity == "error" for issue in spec.validation):
-        if confirm:
-            console.print(t("Cannot confirm: fix the errors above first. No files were changed."))
-        raise typer.Exit(1)
-    if not confirm:
-        return
-
-    console.print(_design_inputs_table(spec))
-    if not yes and not typer.confirm(t("Confirm this design?"), default=False):
-        console.print(t("Not confirmed. No files were changed."))
-        return
-
-    now = datetime.now(UTC)
-    confirmed = spec.model_copy(
-        update={"status": "designed", "confirmed_at": now, "updated_at": now}
-    )
-    design_path = spec_path.with_name("design.md")
-    try:
-        storage.save_spec(confirmed, spec_path)
-        storage.save_text(design_path, design_report.render_design(confirmed))
-    except OSError as error:
-        _save_failed(spec_path.parent, error, lang)
-    console.print(t("Confirmed. Saved {spec} and {design}.", spec=spec_path, design=design_path))
+# sample-size and validate live in their own modules (§2.2); importing them here registers
+# them first, so help lists the commands in the order they are used.
+from experiment_copilot import cli_sample_size, cli_validate  # noqa: E402, F401
 
 
 def _llm_client(model: str | None) -> ChatGPTClient | OpenAIClient:

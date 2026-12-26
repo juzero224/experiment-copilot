@@ -9,6 +9,7 @@ from experiment_copilot import (
     cli_ui_dashboard,
     cli_ui_flow,
     design,
+    design_html,
     design_report,
     markdown_html,
     text,
@@ -68,6 +69,8 @@ def detail(path: Path, spec: ExperimentSpec, lang: str) -> dict:
         "flow": cli_ui_flow.view(path, spec, baseline),  # D-77
         "query": cli_ui_analysis.query_view(path, spec),  # D-61
         "design_html": markdown_html.render(written),
+        "design_md": written,  # both to download (D-84)
+        "design_page": design_html.document(written, text.language(spec.request)),
         "conversation_html": markdown_html.render(record) if record else "",
         "report_html": cli_ui_analysis.saved_report(path, spec),  # with charts (D-65)
         "dashboard": cli_ui_dashboard.stamp(path),  # D-75

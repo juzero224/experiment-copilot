@@ -11,7 +11,7 @@ from pathlib import Path
 
 from rich.console import Console
 
-from experiment_copilot import cli, config, conversation_log, design_report, report, storage, text
+from experiment_copilot import cli, config, conversation_log, design_html, report, storage, text
 from experiment_copilot.agent import choices, tables
 from experiment_copilot.agent.tool_types import OfferChoicesArgs
 from experiment_copilot.models import ExperimentSpec
@@ -57,9 +57,7 @@ class DesignFiles:
             updated = updated.model_copy(update={"id": folder.name})
             self.spec_path = folder / "spec.json"
         storage.save_spec(updated, self.spec_path)
-        storage.save_text(
-            self.spec_path.with_name("design.md"), design_report.render_design(updated)
-        )
+        design_html.save(updated, self.spec_path)
         self.record()  # the folder may be new: write what the conversation held so far
         return updated
 

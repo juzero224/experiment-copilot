@@ -132,13 +132,13 @@ h1+p{margin-top:0;color:var(--ink-2)}
 h2{font-size:1.4em;line-height:1.3;margin:2.2em 0 .6em;padding-bottom:6px;
 border-bottom:1px solid var(--rule)}
 h3{font-size:1.12em;margin:1.6em 0 .5em}h4{font-size:1em;margin:1.2em 0 .4em}
-ul{padding-left:1.3em}li{margin:.2em 0}p,li{overflow-wrap:anywhere}
+ul{padding-left:1.3em}li{margin:.2em 0}h1,h3,p,li{overflow-wrap:anywhere}
 table{border-collapse:collapse;display:block;overflow-x:auto;margin:10px 0;font-size:.92em;
 font-variant-numeric:tabular-nums}
 th,td{border-bottom:1px solid var(--rule);padding:6px 10px;text-align:left;vertical-align:top}
 th{background:var(--code);font-weight:600;border-top:1px solid var(--rule);word-break:keep-all}
 code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.92em;
-overflow-wrap:anywhere}
+overflow-wrap:anywhere}td code{overflow-wrap:normal}.long{overflow-wrap:anywhere}
 blockquote{margin:12px 0;padding:6px 14px;border-left:3px solid var(--rule);color:var(--ink-2)}
 a{color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rp-toc{margin:0 0 8px;padding:12px 18px;border:1px solid var(--rule);border-radius:12px;
@@ -147,9 +147,30 @@ background:var(--surface)}.rp-toc>p{margin:0;font-weight:600}
 .rp-toc li{margin:0;line-height:1.9}.rp-toc a{color:var(--ink);text-decoration:none}
 .rp-toc a:hover{text-decoration:underline}
 @media (max-width:560px){main{padding:24px 16px 48px}main .rp-verdict{padding:14px 16px 6px}}
-@media print{body{background:#fff;color:#000}main{max-width:none;padding:0}
-.rp-toc,.viz-picker{display:none}}
 """
+
+# On paper (§10.2.1, D-84), for report.html and design.html. "main" outranks the styles that
+# come with the report's fragment, later in the page. Each :has() rule stands alone: a
+# browser without it drops only that rule. A sort button is laid out as plain text, or Edge
+# leaves the headings blank where a table goes on to the next page.
+PRINT_STYLE = """
+@page{margin:16mm 14mm}
+@media print{:root{color-scheme:light;--ink-2:#3d3c38;--rule:#c9c8c0;--code:#f1f0ec}
+body{background:#fff;color:#000;font-size:10.5pt;line-height:1.5}main{max-width:none;padding:0}
+.rp-toc,main .viz-picker{display:none}main .viz-sort{display:contents}h2{margin-top:1.6em}
+table{display:table;width:100%;font-size:.9em}thead{display:table-header-group}
+main .viz-figure{overflow:visible}main .viz-figure table{width:auto}
+h1,h2,h3,summary,figcaption,.viz-sub,.viz-legend{break-after:avoid}
+p:has(+pre),p:has(+.table-wrap){break-after:avoid}
+tr,pre,blockquote,.facts,.viz-svg{break-inside:avoid}
+.viz-figure:not(:has(table)){break-inside:avoid}
+th,code,pre,.viz-swatch{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+"""
+PAGE_STYLE += PRINT_STYLE
+
+NO_HEADINGS = "<table><thead><tr><th></th><th></th></tr></thead>"  # "| | |" in Markdown
+CELL = re.compile(r"<td>.*?</td>", re.DOTALL)
+LONG_WORD = re.compile(r"[^\s_]{25,}")  # such as a web address
 
 TONE = {
     "LAUNCH_CANDIDATE": "good",
@@ -297,7 +318,7 @@ def document(result: AnalysisResult, spec: ExperimentSpec, report_md: str) -> st
         f'<!doctype html>\n<html lang="{lang}">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{title}</title>\n<style>{PAGE_STYLE}</style>\n</head>\n<body>\n<main>\n"
-        f"{_contents(fragment(result, spec, report_md), lang)}\n</main>\n"
+        f"{_contents(for_paper(fragment(result, spec, report_md)), lang)}\n</main>\n"
         f"<script>\n{script()}\nexpcopilotReport(document.querySelector('main'));\n</script>\n"
         "</body>\n</html>\n"
     )
@@ -318,6 +339,19 @@ def _contents(html: str, lang: str) -> str:
     )
     end = html.find("</section>", html.find('class="rp-verdict'))
     return html if end < 0 else html[: end + len("</section>")] + nav + html[end + 10 :]
+
+
+def for_paper(html: str) -> str:
+    """What the print rules need in a page's tables: no line for headings that are empty, and
+    where a word may break. A name breaks after "_" and only a very long word anywhere, so
+    that no table is wider than the paper and no short word is cut in two."""
+    html = html.replace(NO_HEADINGS, '<table class="facts">')
+    return CELL.sub(lambda cell: re.sub(r"(?<=>)[^<]+", _breakable, cell.group()), html)
+
+
+def _breakable(words: re.Match) -> str:
+    marked = LONG_WORD.sub(r'<span class="long">\g<0></span>', words.group())
+    return re.sub(r"_(?=\w)", "_<wbr>", marked)
 
 
 def script() -> str:

@@ -813,6 +813,15 @@ KO: dict[str, str] = {
     "The design as shown for confirmation:": "확정 전에 보여 준 설계:",
     "Not confirmed. No files were changed.": "확정하지 않았습니다. 파일은 바뀌지 않았습니다.",
     "Confirmed. Saved {spec} and {design}.": "확정했습니다. {spec}, {design}에 저장했습니다.",
+    "Also save the design document as design.html, one file to print or share.": (
+        "설계서를 인쇄하거나 나눠 볼 수 있는 파일 하나(design.html)로도 저장합니다."
+    ),
+    "Saved {page}. Open it in a browser to print it.": (
+        "{page}에 저장했습니다. 브라우저에서 열어 인쇄하면 됩니다."
+    ),
+    "For one HTML file to print or share: expcopilot validate {spec} --html": (
+        "인쇄하거나 나눠 볼 HTML 파일이 필요하면: expcopilot validate {spec} --html"
+    ),
     "primary metric '{name}'": "Primary 지표 '{name}'",
     "{title} ({id}), status: {status}": "{title} ({id}), 상태: {status}",
     "Decision: {decision}": "결정: {decision}",
@@ -1497,6 +1506,10 @@ KO: dict[str, str] = {
     "Stop": "멈추기",
     "Conversation": "대화",
     "Design document": "설계서",
+    "Download Markdown": "마크다운 받기",
+    "Download HTML": "HTML 받기",
+    "The HTML file has a print button.": "HTML 파일에는 인쇄 버튼이 있습니다.",
+    "Print": "인쇄",
     "Conversation record": "대화 기록",
     "Continue this design": "이 설계 이어 가기",
     "Confirm": "확정",

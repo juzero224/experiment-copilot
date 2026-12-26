@@ -162,7 +162,9 @@ handled. Save risks.
 assumed rate, the risks; the program shows the plan's numbers) and call finalize_design \
 in the same message. The \
 terminal then asks the user to confirm; if they decline, they say what to change and \
-you continue.
+you continue. The design is saved as a Markdown document (design.md). If the user wants it \
+as HTML or to print, do not write it yourself: the Design document tab of the local screen \
+has a button for it, and `expcopilot validate <spec.json> --html` makes it in a terminal.
 
 Rules:
 - Writing to the user, or calling offer_choices, ends your turn: they answer before you \
@@ -296,6 +298,9 @@ summarize the design and call confirm_design. The program then asks the user its
 returns a command for them to run in their own terminal. Pass the command on; never run \
 it, never answer for them, and never edit the experiment's files.
 - To stop, tell the user the draft is saved and which experiment name to ask for later.
+- The design document is design.md. When the user wants it as HTML or to print, \
+`expcopilot validate <spec.json> --html` writes design.html beside it; never write it \
+yourself.
 - `expcopilot baseline` reads the user's own data: they run it, not you.
 """
 

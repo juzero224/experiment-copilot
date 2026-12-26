@@ -110,8 +110,9 @@ function showDocument(view) {
   if (!data) return;
   const html = data[HTML_OF[view]];
   if (html) doc.innerHTML = html; // built and escaped by markdown_html on the server
-  if (html && view === "report") window.expcopilotReport?.(doc); // report.js (D-66)
   else doc.append(element("p", "empty", t("Nothing recorded yet.")));
+  if (html && view === "report") window.expcopilotReport?.(doc); // report.js (D-66)
+  if (html && view === "design") doc.prepend(designFiles(data));
   const headings = view === "record" ? [] : [...doc.querySelectorAll("h2")];
   headings.forEach((heading, index) => {
     heading.id = `section-${index}`;
@@ -122,6 +123,29 @@ function showDocument(view) {
     $("toc-list").append(item);
   });
   $("toc").hidden = headings.length < 2;
+}
+
+// The document as a file: Markdown, or one HTML file made for printing (D-84).
+function designFiles(data) {
+  const row = element("div", "doc-files");
+  const files = [
+    ["Download Markdown", "md", data.design_md, "text/markdown"],
+    ["Download HTML", "html", data.design_page, "text/html"],
+  ];
+  for (const [label, ending, content, type] of files) {
+    const button = element("button", "pill", t(label));
+    button.type = "button";
+    button.addEventListener("click", () => {
+      const link = element("a");
+      link.href = URL.createObjectURL(new Blob([content], { type: `${type};charset=utf-8` }));
+      link.download = `${data.id}-design.${ending}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    });
+    row.append(button);
+  }
+  row.append(element("span", "", t("The HTML file has a print button.")));
+  return row;
 }
 
 function showHeader(title, status, label) {

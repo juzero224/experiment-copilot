@@ -19,6 +19,7 @@ from experiment_copilot import (
     config,
     conversation_log,
     design,
+    design_html,
     storage,
     text,
 )
@@ -191,6 +192,8 @@ def design_command(
         files.paused(so_far)
     files.ended(result.ended)
     console.print(ending_message(result.ended, files.spec_path, lang))
+    if result.ended == "confirmed":
+        console.print(t(design_html.HINT, spec=files.spec_path))
 
 
 def new_spec(request: str) -> ExperimentSpec:

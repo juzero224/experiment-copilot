@@ -18,13 +18,13 @@ h1+p{margin-top:0;color:var(--ink-2)}
 h2{font-size:1.4em;line-height:1.3;margin:2.2em 0 .6em;padding-bottom:6px;
 border-bottom:1px solid var(--rule)}
 h3{font-size:1.12em;margin:1.6em 0 .5em}h4{font-size:1em;margin:1.2em 0 .4em}
-ul{padding-left:1.3em}li{margin:.2em 0}p,li{overflow-wrap:anywhere}
+ul{padding-left:1.3em}li{margin:.2em 0}h1,h3,p,li{overflow-wrap:anywhere}
 table{border-collapse:collapse;display:block;overflow-x:auto;margin:10px 0;font-size:.92em;
 font-variant-numeric:tabular-nums}
 th,td{border-bottom:1px solid var(--rule);padding:6px 10px;text-align:left;vertical-align:top}
 th{background:var(--code);font-weight:600;border-top:1px solid var(--rule);word-break:keep-all}
 code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.92em;
-overflow-wrap:anywhere}
+overflow-wrap:anywhere}td code{overflow-wrap:normal}.long{overflow-wrap:anywhere}
 blockquote{margin:12px 0;padding:6px 14px;border-left:3px solid var(--rule);color:var(--ink-2)}
 a{color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rp-toc{margin:0 0 8px;padding:12px 18px;border:1px solid var(--rule);border-radius:12px;
@@ -33,8 +33,18 @@ background:var(--surface)}.rp-toc>p{margin:0;font-weight:600}
 .rp-toc li{margin:0;line-height:1.9}.rp-toc a{color:var(--ink);text-decoration:none}
 .rp-toc a:hover{text-decoration:underline}
 @media (max-width:560px){main{padding:24px 16px 48px}main .rp-verdict{padding:14px 16px 6px}}
-@media print{body{background:#fff;color:#000}main{max-width:none;padding:0}
-.rp-toc,.viz-picker{display:none}}
+
+@page{margin:16mm 14mm}
+@media print{:root{color-scheme:light;--ink-2:#3d3c38;--rule:#c9c8c0;--code:#f1f0ec}
+body{background:#fff;color:#000;font-size:10.5pt;line-height:1.5}main{max-width:none;padding:0}
+.rp-toc,main .viz-picker{display:none}main .viz-sort{display:contents}h2{margin-top:1.6em}
+table{display:table;width:100%;font-size:.9em}thead{display:table-header-group}
+main .viz-figure{overflow:visible}main .viz-figure table{width:auto}
+h1,h2,h3,summary,figcaption,.viz-sub,.viz-legend{break-after:avoid}
+p:has(+pre),p:has(+.table-wrap){break-after:avoid}
+tr,pre,blockquote,.facts,.viz-svg{break-inside:avoid}
+.viz-figure:not(:has(table)){break-inside:avoid}
+th,code,pre,.viz-swatch{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 </style>
 </head>
 <body>
@@ -144,7 +154,7 @@ pointer-events:none;box-shadow:0 2px 8px rgb(0 0 0 / .2)}
 <h3>Guardrail metrics</h3>
 <p>Not significant does not mean safe: the sample size was planned for the primary metric, so guardrails have little power to detect harm. The worst case is the end of the confidence interval on the harmful side; whether you can accept it is your call.</p>
 <p>2 guardrail comparisons (each guardrail for each of the 2 treatments) were each tested at 0.05 without correction, so the chance of at least one false alarm can reach 0.1.</p>
-<div class="table-wrap"><table><thead><tr><th>Metric</th><th>Variant</th><th>Control</th><th>Treatment</th><th>Difference (CI)</th><th>Relative (CI)</th><th>p-value</th><th>Result</th><th>Worst case</th></tr></thead><tbody><tr><td><code>had_error</code></td><td><code>B</code></td><td>1.23% (58 / 4,700)</td><td>1.09% (51 / 4,700)</td><td>-0.15 pp (-0.58 pp to +0.28 pp)</td><td>-12.1% (-39.5% to +27.8%)</td><td>0.5</td><td>no significant difference</td><td>+0.28 pp</td></tr><tr><td><code>had_error</code></td><td><code>C</code></td><td>1.23% (58 / 4,700)</td><td>1.00% (47 / 4,700)</td><td>-0.23 pp (-0.66 pp to +0.19 pp)</td><td>-19.0% (-44.7% to +18.8%)</td><td>0.28</td><td>no significant difference</td><td>+0.19 pp</td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Metric</th><th>Variant</th><th>Control</th><th>Treatment</th><th>Difference (CI)</th><th>Relative (CI)</th><th>p-value</th><th>Result</th><th>Worst case</th></tr></thead><tbody><tr><td><code>had_<wbr>error</code></td><td><code>B</code></td><td>1.23% (58 / 4,700)</td><td>1.09% (51 / 4,700)</td><td>-0.15 pp (-0.58 pp to +0.28 pp)</td><td>-12.1% (-39.5% to +27.8%)</td><td>0.5</td><td>no significant difference</td><td>+0.28 pp</td></tr><tr><td><code>had_<wbr>error</code></td><td><code>C</code></td><td>1.23% (58 / 4,700)</td><td>1.00% (47 / 4,700)</td><td>-0.23 pp (-0.66 pp to +0.19 pp)</td><td>-19.0% (-44.7% to +18.8%)</td><td>0.28</td><td>no significant difference</td><td>+0.19 pp</td></tr></tbody></table></div>
 <h3>Secondary metrics (exploratory, no multiple-comparison correction)</h3>
 <p>None.</p>
 <h3>Metrics not analyzed</h3>
@@ -152,16 +162,16 @@ pointer-events:none;box-shadow:0 2px 8px rgb(0 0 0 / .2)}
 <h2 id="rp-3">Impact estimate (assumptions, not used for decisions)</h2>
 <h3>Variant <code>B</code></h3>
 <p>From the 97.5% confidence interval of the difference, over 30 days after a launch: <strong><code>signup</code>: +272 to +1,170 conversions</strong> (middle +721).</p>
-<div class="table-wrap"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td>Difference (97.5% CI)</td><td>+2.40 pp (+0.91 pp to +3.90 pp)</td></tr><tr><td>Eligible units over 30 days</td><td>30,000 (1,000 a day × 30 days)</td></tr><tr><td>Change over 30 days</td><td>+272 to +1,170 (middle +721)</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="facts"><tbody><tr><td>Difference (97.5% CI)</td><td>+2.40 pp (+0.91 pp to +3.90 pp)</td></tr><tr><td>Eligible units over 30 days</td><td>30,000 (1,000 a day × 30 days)</td></tr><tr><td>Change over 30 days</td><td>+272 to +1,170 (middle +721)</td></tr></tbody></table></div>
 <ul><li>The impact can be anywhere in this range; do not read the middle as a promise.</li><li>Assumptions: everyone eligible gets the change after a launch, the effect lasts, and the number of new eligible units is the user&#x27;s statement.</li></ul>
 <h3>Variant <code>C</code></h3>
 <p>From the 97.5% confidence interval of the difference, over 30 days after a launch: <strong><code>signup</code>: +198 to +1,092 conversions</strong> (middle +645).</p>
-<div class="table-wrap"><table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td>Difference (97.5% CI)</td><td>+2.15 pp (+0.66 pp to +3.64 pp)</td></tr><tr><td>Eligible units over 30 days</td><td>30,000 (1,000 a day × 30 days)</td></tr><tr><td>Change over 30 days</td><td>+198 to +1,092 (middle +645)</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="facts"><tbody><tr><td>Difference (97.5% CI)</td><td>+2.15 pp (+0.66 pp to +3.64 pp)</td></tr><tr><td>Eligible units over 30 days</td><td>30,000 (1,000 a day × 30 days)</td></tr><tr><td>Change over 30 days</td><td>+198 to +1,092 (middle +645)</td></tr></tbody></table></div>
 <ul><li>The impact can be anywhere in this range; do not read the middle as a promise.</li><li>Assumptions: everyone eligible gets the change after a launch, the effect lasts, and the number of new eligible units is the user&#x27;s statement.</li></ul>
 <h2 id="rp-4">Experiment validity</h2>
 <p><strong>valid.</strong> Every data check passed and you answered yes to every question. The items this analysis could not check are still open.</p>
 <details class="rp-fold"><summary><h3>Checked from the data<span class="rp-count">9 passed, 1 not run</span></h3></summary>
-<div class="table-wrap"><table><thead><tr><th>Code</th><th>Check</th><th>Result</th></tr></thead><tbody><tr><td>Q01</td><td>The results CSV has the id, variant and metric columns.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q02</td><td>No id, variant or metric value is missing.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q03</td><td>Every variant value is one defined in this design.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q04</td><td>Metric values are 0/1 (or true/false).</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q05</td><td>No id appears twice in the same group.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q06</td><td>No id appears in more than one group.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q07</td><td>Every group has at least one row.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>V01</td><td>The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001).</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>V02</td><td>Every group reached the planned sample size.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>V04</td><td>The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_at. The results CSV has no assigned_at column. Question U01 asks instead.</td><td><span class="rp-chip rp-neutral">not run</span></td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Code</th><th>Check</th><th>Result</th></tr></thead><tbody><tr><td>Q01</td><td>The results CSV has the id, variant and metric columns.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q02</td><td>No id, variant or metric value is missing.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q03</td><td>Every variant value is one defined in this design.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q04</td><td>Metric values are 0/1 (or true/false).</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q05</td><td>No id appears twice in the same group.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q06</td><td>No id appears in more than one group.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>Q07</td><td>Every group has at least one row.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>V01</td><td>The group sizes fit the planned split (sample ratio mismatch if the chi-square p-value is below 0.001).</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>V02</td><td>Every group reached the planned sample size.</td><td><span class="rp-chip rp-good">passed</span></td></tr><tr><td>V04</td><td>The units were assigned over at least 14 days (the recommended duration), in whole weeks: from the first to the last day in assigned_<wbr>at. The results CSV has no assigned_<wbr>at column. Question U01 asks instead.</td><td><span class="rp-chip rp-neutral">not run</span></td></tr></tbody></table></div>
 </details><h3>Your statements (not verified by the data)</h3>
 <p>These are your answers, recorded as statements. The data cannot check them.</p>
 <div class="table-wrap"><table><thead><tr><th>Code</th><th>Question</th><th>Your statement</th></tr></thead><tbody><tr><td>U01</td><td>Did the experiment run for at least 14 days, in whole weeks?</td><td><span class="rp-chip rp-good">yes</span></td></tr><tr><td>U02</td><td>Did you avoid stopping the experiment or drawing conclusions because of results you saw before every group reached the planned sample size? (A stop for a reason unrelated to the results counts as &quot;yes&quot;.)</td><td><span class="rp-chip rp-good">yes</span></td></tr><tr><td>U03</td><td>Did the variants, the split between groups, and the eligibility rules stay the same for the whole experiment?</td><td><span class="rp-chip rp-good">yes</span></td></tr><tr><td>U04</td><td>Were the metric values in the CSV computed as defined in this design (behavior after exposure, one value per user)?</td><td><span class="rp-chip rp-good">yes</span></td></tr></tbody></table></div>

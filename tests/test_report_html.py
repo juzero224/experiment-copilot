@@ -183,6 +183,21 @@ def test_the_document_is_one_file_with_the_charts_under_the_results(tmp_path, sp
     assert page.count('<svg class="viz-svg"') == 5  # progress, two per metric (signup, had_error)
 
 
+def test_the_page_is_made_for_paper_and_says_the_same(tmp_path, spec_data):
+    # §10.2.1: only where words may break changes, and the screen's part is left alone.
+    result, spec, report = run(tmp_path, spec_data)
+    page, screen = document(result, spec, report), fragment(result, spec, report)
+
+    assert "<code>had_<wbr>error</code>" in page and "<wbr>" not in screen
+    assert report_html.NO_HEADINGS in screen and report_html.NO_HEADINGS not in page
+    assert "@media print" in page and "@media print" not in screen
+    cells = [
+        [re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td>(.*?)</td>", html, re.S)]
+        for html in (page, screen)
+    ]
+    assert cells[0] == cells[1] != []
+
+
 def test_a_korean_report_labels_its_charts_in_korean(tmp_path, spec_data_ko):
     result, spec, report = run(tmp_path, spec_data_ko)
 
