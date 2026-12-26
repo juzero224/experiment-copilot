@@ -6,6 +6,7 @@ openssl and is used nowhere else.
 """
 
 import base64
+import contextlib
 import hashlib
 import json
 import re
@@ -92,7 +93,7 @@ class FakeOpenAI(ThreadingHTTPServer):
         self.claims: dict = {}  # replaces claims of the ID token
         self.refusals: dict[str, tuple[int, object]] = {}
         self.models = [{"slug": "gpt-6-luna", "display_name": "Luna", "visibility": "list"}]
-        self.streams: list[list[dict]] = []
+        self.streams: list[list[dict] | None] = []  # None: signs of life, but no answer
         self.requests: list[dict] = []  # path, headers and form or JSON body of each
         self.stale_codes = 0  # how many codes are refused although they are right
         self.current = 0  # the refresh token that still works
@@ -191,7 +192,16 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             self._send(200, b"", "text/plain")  # revoke answers with an empty 200
 
-    def _stream(self, events: list[dict]) -> None:
+    def _stream(self, events: list[dict] | None) -> None:
+        if events is None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            with contextlib.suppress(OSError):  # until the program closes the connection
+                while True:
+                    self.wfile.write(b": still here\n\n")
+                    time.sleep(0.02)
+            return
         lines = [
             f"event: {e['type']}\ndata: {json.dumps(e | {'sequence_number': n})}\n\n"
             for n, e in enumerate(events)

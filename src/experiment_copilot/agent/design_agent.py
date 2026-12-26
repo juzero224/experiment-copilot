@@ -9,13 +9,13 @@ the loop runs the same way from the CLI, the local screen and tests.
 import json
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 
 from experiment_copilot import config, conversation_log, design, report, text
-from experiment_copilot.agent import prompts, tables, tools
-from experiment_copilot.agent.tool_types import ToolOutcome, error_result
+from experiment_copilot.agent import choices, prompts, tables, tools
+from experiment_copilot.agent.tool_types import OfferChoicesArgs, ToolOutcome, error_result
 from experiment_copilot.models import ExperimentSpec
 
 QUIT, SHOW = conversation_log.COMMANDS
@@ -54,6 +54,7 @@ class Session:
     ask: Callable[[], str]  # next user message; raises EOFError when input ends
     say: Callable[[str], None]  # show text to the user
     show: Callable[[tables.Shown], None]  # show a table computed by code (D-45)
+    offer: Callable[[OfferChoicesArgs], None]  # show options; ask() returns the pick (D-81)
     confirm: Callable[[ExperimentSpec], str | None]  # None if confirmed, else why not
     save: Callable[[ExperimentSpec], ExperimentSpec]  # store; may adjust the id (folder)
 
@@ -134,17 +135,23 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
 
     Text that comes with tool calls is shown too, and still ends the turn once the tools
     have run: the model has asked the user something and must not go on without an answer.
+    Beside offer_choices it is dropped: it asks the same thing a second time, and the model
+    must not take it for something the user has read (D-81).
     """
     tool_calls = invalid_in_a_row = 0
     while True:
         reply = _complete(client, state, history, user_messages)
+        if _offers(reply):
+            reply = replace(reply, text=None)
         history.append(reply.as_message())
-        if reply.text:
-            state.session.say(reply.text)
+        said = reply.text
+        if said:
+            state.session.say(said)
         if not reply.tool_calls:
             return None
 
         finalize = pause = False
+        asked = None
         for call in reply.tool_calls:
             outcome = tools.execute(
                 state.spec, call.name, call.arguments, user_messages, slug_locked=state.slug_locked
@@ -165,6 +172,7 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
             invalid_in_a_row = invalid_in_a_row + 1 if outcome.invalid_call else 0
             finalize = finalize or outcome.finalize
             pause = pause or outcome.pause
+            asked = outcome.asked or asked
         tool_calls += len(reply.tool_calls)
 
         if pause:
@@ -180,7 +188,10 @@ def _agent_turn(client, state: _State, history: list[dict], user_messages: list[
             history.append({"role": "user", "content": declined})
             if reason:
                 user_messages.append(reason)
-        elif reply.text:
+        elif asked:
+            state.session.offer(asked)
+            return None
+        elif said:
             return None  # the tool results go out with the user's answer
         if tool_calls >= config.AGENT_MAX_TOOL_CALLS_PER_TURN:
             return "tool_limit"
@@ -198,13 +209,29 @@ def _complete(client, state: _State, history: list[dict], user_messages: list[st
     written = [state.spec.request, *user_messages]
     lang = "ko" if any(text.language(message) == "ko" for message in written) else "en"
     for _ in range(config.LLM_OUTPUT_MAX_RETRIES):
-        foreign = foreign_characters(reply.text or "", lang, user_messages)
+        foreign = foreign_characters(_shown_text(reply), lang, user_messages)
         if not foreign:
             break
         note = FOREIGN_NOTE.format(characters=" ".join(foreign), language=LANGUAGE_NAMES[lang])
         retry = [*messages, {"role": "system", "content": note}]
         reply = client.complete(retry, tools=tools.TOOL_SCHEMAS)
     return reply
+
+
+def _offers(reply) -> bool:
+    return any(call.name == choices.NAME for call in reply.tool_calls)
+
+
+def _shown_text(reply) -> str:
+    """Everything in a reply that the user would read: its text, the options it offers, and
+    what its tools write into the design."""
+    written = [reply.text or ""]
+    for call in reply.tool_calls:
+        try:  # the JSON may hold escapes such as \uac00
+            written.append(json.dumps(json.loads(call.arguments), ensure_ascii=False))
+        except ValueError:
+            pass  # refused as malformed when it is run
+    return "\n".join(written)
 
 
 def foreign_characters(reply: str, lang: str, user_messages: list[str]) -> list[str]:

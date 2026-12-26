@@ -68,6 +68,8 @@ uv run expcopilot validate experiments/<폴더>/spec.json --confirm
 uv run expcopilot analyze results.csv --spec experiments/<폴더>/spec.json
 ```
 
+- 설계 대화는 정할 것을 선택지로 묻습니다. 선택지마다 무엇인지, 좋은 점, 아쉬운 점과 추천이 붙습니다. 번호(예: `1 4`)로 고르거나 직접 쓰면 됩니다. 현재 전환율 같은 사실은 짐작하지 않고 묻습니다.
+- 어떤 방법으로 시험할지 모르거나 생각한 방법이 맞는지 물으면, 상황을 먼저 묻고 방법 두세 가지를 견줘 줍니다. 방법마다 무엇을 측정하는지와 추천이 붙습니다. 전후 비교처럼 이 도구가 설계하지 않는 방법은 한계만 알려 줍니다.
 - 설계는 `experiments/<날짜>-<이름>/`에 저장됩니다. `design --spec experiments/<폴더>/spec.json`으로 이어 가면 AI가 이전 대화를 기억합니다.
 - 결과 CSV는 배정 단위 하나당 한 행(`user_id`, `variant`, 지표마다 0/1 또는 숫자)이고, 그룹별 합계도 됩니다. 필요한 열은 `design.md`의 "결과 데이터 준비"에 적혀 있습니다. 배정 날짜 열 `assigned_at`을 넣으면 실험 기간을 질문 대신 데이터로 확인합니다.
 - 그 밖의 명령: `baseline`(과거 데이터로 기준값 계산), `fetch`(실험 폴더의 SQL을 DB에서 실행). 옵션은 `uv run expcopilot --help`로 봅니다.

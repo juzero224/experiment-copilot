@@ -70,8 +70,14 @@ def mde_tradeoff(spec: ExperimentSpec, _args: NoArgs, _messages) -> ToolOutcome:
             "direction": primary.desired_direction,
             "rows": rows,
             "note": "Fixed candidates, already shown to the user as a table. Do not restate "
-            "or add up its numbers; point to a row, then ask the user to state the MDE they "
-            "choose in their own words, saying relative or absolute.",
+            "or add up its numbers; ask from what improvement on the change would be worth "
+            "it. Offer three or four rows spread over the whole table, not its first ones; "
+            "when some rows have exceeds_max_days false, offer mostly those. "
+            "Each answer you offer says its relative MDE in plain words ('worth it from a "
+            "relative 10% increase'), and your message says that the target rate or value in "
+            "that row of the table is where the metric would end up. If the user's reply "
+            "describes a different change than the row they name, say so and ask again before "
+            "recording it.",
         },
         shown=tables.tradeoff_table(spec, options),
     )

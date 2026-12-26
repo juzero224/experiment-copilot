@@ -460,7 +460,7 @@ def test_tools_do_not_modify_the_spec_they_are_given(spec_data):
     assert spec == before
 
 
-def test_tool_schemas_describe_seven_tools_and_computing_tools_take_no_arguments():
+def test_tool_schemas_describe_eight_tools_and_computing_tools_take_no_arguments():
     by_name = {schema["function"]["name"]: schema["function"] for schema in TOOL_SCHEMAS}
 
     assert list(by_name) == [
@@ -469,6 +469,7 @@ def test_tool_schemas_describe_seven_tools_and_computing_tools_take_no_arguments
         "record_inputs",
         "mde_tradeoff",
         "feasibility",
+        "offer_choices",
         "finalize_design",
         "pause_design",
     ]

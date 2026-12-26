@@ -22,8 +22,9 @@ from experiment_copilot import (
     storage,
     text,
 )
-from experiment_copilot.agent import design_agent, tables
+from experiment_copilot.agent import choices, design_agent, tables
 from experiment_copilot.agent.client import LLMError, MissingApiKeyError
+from experiment_copilot.agent.tool_types import OfferChoicesArgs
 from experiment_copilot.cli_design_files import DesignFiles
 from experiment_copilot.models import ExperimentSpec
 
@@ -97,8 +98,15 @@ def design_command(
     you = t("You")
     earlier = conversation_log.load(spec_path.parent) if spec_path else conversation_log.Earlier()
 
+    offered: list[OfferChoicesArgs] = []  # the options a typed number picks from (D-81)
+
     def ask() -> str:
         message = input(f"{you} > ")
+        if offered and (pick := choices.picked(offered[-1], message)):
+            message = pick
+            console.print(Text(f"{t('Picked')}: {pick.replace(chr(10), ' / ')}"))
+        if message.strip() and message.strip() != design_agent.SHOW:
+            offered.clear()
         if message.strip():
             files.user(message.strip())
         return message
@@ -106,6 +114,16 @@ def design_command(
     def say(reply: str) -> None:
         console.print(Text(f"Copilot > {reply}"))
         files.copilot(reply)
+
+    def offer(asked: OfferChoicesArgs) -> None:
+        console.print(Text(f"Copilot > {choices.written(asked, lang)}"))
+        second = f" {len(asked.questions[0].options) + 1}" if len(asked.questions) > 1 else ""
+        hint = t(
+            "Type the number you pick (e.g. {example}), or your own words.", example=f"1{second}"
+        )
+        console.print(Text(hint))
+        files.choices(asked)
+        offered.append(asked)
 
     def show(computed: tables.Shown) -> None:
         """A table the code computed, shown and recorded as it is (D-45)."""
@@ -136,7 +154,9 @@ def design_command(
 
     if first_message:
         files.user(first_message)
-    session = design_agent.Session(ask=ask, say=say, show=show, confirm=confirm, save=files.save)
+    session = design_agent.Session(
+        ask=ask, say=say, show=show, offer=offer, confirm=confirm, save=files.save
+    )
     if earlier.message_count():
         console.print(
             t(

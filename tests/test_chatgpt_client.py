@@ -130,13 +130,17 @@ def said(phase, words):
     return {"type": "response.output_item.done", "output_index": 0, "item": item}
 
 
-def test_a_note_that_repeats_the_answer_is_not_shown(plan):
-    note, final = said("commentary", "Who gets the mail?"), said("final_answer", "Who gets mail?")
-    done = streamed(text("x"))[-1]
+def test_of_a_note_and_an_answer_the_longer_is_shown(plan):
+    """They say nearly the same, but a real model often leaves the answer empty or writes
+    only a dash, with everything it had to say in the note."""
+    note, done = said("commentary", "Who gets the mail?"), streamed(text("x"))[-1]
+    whole = "Your plan fits. Who gets the mail?"
 
-    assert answer(plan, note, final, done).text == "Who gets mail?"
+    assert answer(plan, note, said("final_answer", whole), done).text == whole
     assert answer(plan, note, done).text == "Who gets the mail?"  # nothing else was said
-    assert answer(plan, note, said("final_answer", ""), done).text == "Who gets the mail?"
+    for nothing in ("", "\n", "—\n", "(no content)"):
+        final = said("final_answer", nothing)
+        assert answer(plan, note, final, done).text == "Who gets the mail?"
 
 
 def test_a_note_with_tool_calls_is_shown_and_its_label_goes_back(plan):
@@ -149,6 +153,48 @@ def test_a_note_with_tool_calls_is_shown_and_its_label_goes_back(plan):
 
     sent = plan.sent("/responses")[-1]["body"]["input"]
     assert sent[1] == {"role": "assistant", "content": "I will check.", "phase": "commentary"}
+
+
+def writing(*pieces):
+    return [
+        {"type": "response.function_call_arguments.delta", "item_id": "f", "delta": piece}
+        for piece in pieces
+    ]
+
+
+def test_an_answer_that_goes_on_in_blanks_is_cut_and_asked_again(plan):
+    """A real model once wrote nothing but line breaks for over a minute (D-83)."""
+    stuck = writing('{"message": "Saved.",', *["\n  \t"] * config.LLM_MAX_BLANKS)
+    client = connect()
+
+    plan.streams += [stuck, streamed(text("Here."))]
+    assert client.complete(HELLO).text == "Here."
+    first, second = plan.sent("/responses")
+    assert first["body"] == second["body"]
+
+    plan.streams += [stuck, stuck]
+    with pytest.raises(LLMError, match="cut off"):
+        client.complete(HELLO)
+
+
+def test_an_answer_that_never_ends_is_cut_and_asked_again(plan, monkeypatch):
+    """Something arrives all the time, so the library's own time limit never ends it."""
+    client = connect()
+    monkeypatch.setattr(config, "LLM_TIMEOUT_SECONDS", 0.5)
+
+    plan.streams += [None, streamed(text("Here."))]
+    assert client.complete(HELLO).text == "Here."
+
+    plan.streams += [None, None]
+    with pytest.raises(LLMError, match="cut off"):
+        client.complete(HELLO)
+    assert len(plan.sent("/responses")) == 4
+
+
+def test_blanks_between_words_do_not_cut_an_answer(plan):
+    indented = writing(*['{"a":', "\n    "] * config.LLM_MAX_BLANKS)
+
+    assert answer(plan, *indented, *streamed(text("Fine."))).text == "Fine."
 
 
 def test_a_long_conversation_renews_its_token(plan):

@@ -41,6 +41,7 @@ STATIC = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "analysis.js": "text/javascript; charset=utf-8",
+    "choices.js": "text/javascript; charset=utf-8",
     "dashboard.js": "text/javascript; charset=utf-8",
     "flow.js": "text/javascript; charset=utf-8",
     "llm.js": "text/javascript; charset=utf-8",

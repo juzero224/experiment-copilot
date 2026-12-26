@@ -48,12 +48,17 @@ PERIOD_MAX_EMPTY_DAYS = 10  # days without a new unit the report lists by date (
 AGENT_MAX_TURNS = 30
 AGENT_MAX_TOOL_CALLS_PER_TURN = 8
 AGENT_MAX_CONSECUTIVE_TOOL_ERRORS = 3
+CHOICES_MAX_QUESTIONS = 2  # questions one offer_choices call may ask (D-81)
+CHOICES_MIN_OPTIONS = 2
+CHOICES_MAX_OPTIONS = 4
+WINDOW_GRID_DAYS = (7, 14, 30, 60, 90)  # measurement windows an option may hold (D-81)
 LLM_OUTPUT_MAX_RETRIES = 1
 
 # Chat Completions supports tool calling for this model only without reasoning (D-34).
 DEFAULT_MODEL = "gpt-6-luna"
 LLM_REASONING_EFFORT = "none"
 LLM_TIMEOUT_SECONDS = 60
+LLM_MAX_BLANKS = 200  # an answer that goes on in blanks only is cut and asked again (D-83)
 LLM_MAX_OUTPUT_TOKENS = 4000
 # Signing in with a ChatGPT plan (D-79): how long to wait for the browser, and how long
 # before its end an access token is renewed.

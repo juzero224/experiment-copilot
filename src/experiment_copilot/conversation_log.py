@@ -177,7 +177,7 @@ def _message(event: dict) -> dict | None:
             return None
         content = RELAYED.format(words=said) if event.get("relayed") else said
         return {"role": "user", "content": content}
-    if event["type"] == "copilot":
+    if event["type"] in ("copilot", "choices"):  # choices: the options as text (D-81)
         return {"role": "assistant", "content": str(event.get("text", ""))}
     if event["type"] == "answer" and not event.get("confirmed"):
         reason = str(event.get("reason") or "")

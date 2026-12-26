@@ -12,7 +12,8 @@ from pathlib import Path
 from rich.console import Console
 
 from experiment_copilot import cli, config, conversation_log, design_report, report, storage, text
-from experiment_copilot.agent import tables
+from experiment_copilot.agent import choices, tables
+from experiment_copilot.agent.tool_types import OfferChoicesArgs
 from experiment_copilot.models import ExperimentSpec
 
 
@@ -76,6 +77,11 @@ class DesignFiles:
 
     def copilot(self, reply: str) -> None:
         self.record(f"\n**Copilot:** {reply}\n", {"type": "copilot", "text": reply})
+
+    def choices(self, asked: OfferChoicesArgs) -> None:
+        """A question with options to pick from (D-81); the pick is recorded by user()."""
+        event = choices.event(asked, self.lang)
+        self.record(f"\n**Copilot:** {event['text']}\n", event)
 
     def table(self, computed: tables.Shown) -> None:
         self.record(markdown_table(computed), table_event(computed))

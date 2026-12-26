@@ -154,6 +154,14 @@ STRINGS = (
     "its usage.",
     "Got it",
     "Relayed by an AI assistant",  # the user's words over MCP (D-80)
+    # Questions with options (D-81)
+    "Recommended",
+    "Measures",
+    "Good",
+    "Trade-off",
+    "Write my own answer",
+    "Answer with my picks",
+    "Add a note, or write your own answer",
     DEMO_TITLE,
     DEMO_FOOT,
     DEMO_BANNER,

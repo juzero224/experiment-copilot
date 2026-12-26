@@ -333,10 +333,15 @@ function show(event, dim = true) {
   if (event.type === "user") {
     if (event.relayed) messages.append(element("p", "relayed", t("Relayed by an AI assistant")));
     messages.append(element("div", "msg user", event.text));
+    settleChoices(event.text); // choices.js (D-81)
   } else if (event.type === "copilot") {
     const reply = element("div", "msg copilot");
     reply.innerHTML = event.html; // the model's Markdown, escaped by markdown_html
     messages.append(reply);
+  } else if (event.type === "choices") {
+    const reply = element("div", "msg copilot");
+    reply.innerHTML = event.html; // as above
+    messages.append(reply, choicesCard(event)); // choices.js (D-81)
   } else if (event.type === "table") {
     messages.append(computedTable(event));
   } else if (event.type === "confirm") {
@@ -354,6 +359,7 @@ function show(event, dim = true) {
     }
     if (first) loadExperiments();
   } else if (event.type === "ended") {
+    settleChoices();
     messages.append(element("p", "system ended", event.message));
     // The plan's limit was reached: where to see it comes first (llm.js, D-79).
     if (llm.data && event.message.includes(llm.data.usage)) messages.append(usageLink("pill dark usage"));
@@ -372,7 +378,10 @@ function show(event, dim = true) {
   if (dim && (event.earlier || event.type === "record")) {
     for (const node of [...messages.children].slice(before)) node.classList.add("earlier");
   }
-  if (state.view === "chat") messages.lastElementChild?.scrollIntoView({ block: "end" });
+  if (state.view !== "chat") return;
+  // Options can be taller than the window: start reading at the message above them (D-81).
+  if (event.type === "choices") messages.children[before].scrollIntoView({ block: "start" });
+  else messages.lastElementChild?.scrollIntoView({ block: "end" });
 }
 
 function computedTable(event) {
@@ -454,7 +463,7 @@ async function answer(confirmed, reason) {
 
 async function send(event) {
   event.preventDefault();
-  const text = $("input").value.trim();
+  const text = [...pickedLabels(), $("input").value.trim()].filter(Boolean).join("\n"); // choices.js
   if (!text) return;
   $("input").value = "";
   state.waiting = null;

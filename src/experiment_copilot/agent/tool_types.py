@@ -6,12 +6,13 @@ returns; `changed` builds it, with `state`, for the tools that change
 the spec. Split from tools.py when it passed 400 lines (§2.3).
 """
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from experiment_copilot import design
+from experiment_copilot import config, design
 from experiment_copilot.agent import tables
 from experiment_copilot.models import ExperimentSpec, Metric, SegmentSpec, Variant
 
@@ -134,6 +135,58 @@ class PauseArgs(ToolArgs):
     )
 
 
+class ChoiceOption(ToolArgs):
+    label: str = Field(
+        description="The answer in a few words, in the user's voice: it is sent as their "
+        "reply. Plain text on one line."
+    )
+    what: str = Field(
+        description="What it means in this experiment, in one sentence a beginner understands."
+    )
+    measures: str = Field(  # required, or the model leaves it out (D-82)
+        description="Only when the options are methods of testing: what this method measures, "
+        "that is the question its result answers and which groups are compared. In every "
+        "other question an empty string."
+    )
+    random_control: bool = Field(  # not shown: it lets the code refuse other methods (D-82)
+        description="True only for a method in which units are split at random into groups "
+        "that run at the same time and one of the groups stays as it is today. False for any "
+        "other method, and when the options are not methods."
+    )
+    good: str = Field(
+        description="Why it is good; for the one you recommend, why it fits this user."
+    )
+    catch: str = Field(description="What it costs or risks, honestly, in one sentence.")
+
+    @field_validator("label")
+    @classmethod
+    def _without_mark(cls, label: str) -> str:
+        """The code marks the recommended option; the model sometimes writes it there too."""
+        return re.sub(r"\s*\((?:추천|recommended)\)\s*$", "", label, flags=re.IGNORECASE)
+
+
+class ChoiceQuestion(ToolArgs):
+    question: str = Field(description="The full question, with why it matters if not obvious.")
+    options: list[ChoiceOption] = Field(
+        min_length=config.CHOICES_MIN_OPTIONS,
+        max_length=config.CHOICES_MAX_OPTIONS,
+        description="Different ways to go, the recommended one first. Never an option that "
+        "only says 'something else': the user can always write their own answer.",
+    )
+    recommended: int = Field(
+        description="The number of the option you recommend, counted from 1. 0 only when the "
+        "options are values the user has to choose, such as an MDE or a number of days."
+    )
+
+
+class OfferChoicesArgs(ToolArgs):
+    message: str = Field(
+        description="What you saved or learned since the last message, in one or two "
+        "sentences, or whether the user's own method fits and why. Not the questions."
+    )
+    questions: list[ChoiceQuestion] = Field(min_length=1, max_length=config.CHOICES_MAX_QUESTIONS)
+
+
 @dataclass(frozen=True)
 class ToolOutcome:
     spec: ExperimentSpec
@@ -142,6 +195,7 @@ class ToolOutcome:
     invalid_call: bool = False  # unknown tool or malformed arguments (§5.5 counts these)
     shown: tables.Shown | None = None  # computed by code, shown to the user as is (D-45)
     pause: bool = False  # pause_design: the conversation ends with a draft (D-47)
+    asked: OfferChoicesArgs | None = None  # shown to the user as options to pick (D-81)
 
 
 def error_result(message: str) -> dict:

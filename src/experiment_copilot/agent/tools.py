@@ -1,8 +1,8 @@
 """Design agent tools (docs/IMPLEMENTATION_PLAN.md §5.2): the tool list, execute(), and the
 tools that change the spec or end the conversation. Argument models, ToolOutcome and the
 shared result are in agent/tool_types.py, record_inputs in agent/input_tools.py, the
-tools that compute a table in agent/compute_tools.py, and evidence checks in
-agent/evidence.py (§5.3).
+tools that compute a table in agent/compute_tools.py, offer_choices in agent/choices.py,
+and evidence checks in agent/evidence.py (§5.3).
 
 Tools are pure: each takes the current spec and returns a recomputed spec plus the
 result sent back to the LLM, and sometimes a table the user is shown as it is (D-45).
@@ -17,11 +17,12 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from experiment_copilot import design, validation_guardrails
-from experiment_copilot.agent import compute_tools, input_tools
+from experiment_copilot import config, design, validation_guardrails
+from experiment_copilot.agent import choices, compute_tools, input_tools
 from experiment_copilot.agent.evidence import quotes, unsaid_reason
 from experiment_copilot.agent.tool_types import (
     NoArgs,
+    OfferChoicesArgs,
     PauseArgs,
     RecordInputsArgs,
     SetMetricsArgs,
@@ -284,6 +285,18 @@ _TOOLS = {
         "unknown, or to show whether this volume can support the experiment at all. Needs a "
         "primary metric and the number of new eligible units.",
         compute_tools.feasibility,
+    ),
+    choices.NAME: _Tool(
+        OfferChoicesArgs,
+        "Ask the user to decide something by picking an option. Use it for every decision "
+        "instead of an open question. It ends your turn: call it after the other tools, and "
+        "write no text beside it, since the user does not see that text. Every option says "
+        "what it means, why it is good and what it costs; recommend one. Never use it for a "
+        "fact only the user knows. Options may hold only numbers the user said, a percentage "
+        "from the first column of a table the tools showed, or a window of "
+        f"{', '.join(map(str, config.WINDOW_GRID_DAYS))} days; never recommend one of those "
+        "values.",
+        choices.offer_choices,
     ),
     "finalize_design": _Tool(
         NoArgs,

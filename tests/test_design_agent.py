@@ -39,6 +39,7 @@ class Recorder:
         self.inputs = list(inputs)
         self.confirm_answers = list(confirm_answers)
         self.said, self.saved, self.confirmed, self.shown = [], [], [], []
+        self.offered = []
 
     def ask(self):
         if not self.inputs:
@@ -53,6 +54,7 @@ class Recorder:
             ask=self.ask,
             say=self.said.append,
             show=self.shown.append,
+            offer=self.offered.append,
             confirm=lambda spec: self.confirmed.append(spec) or self.confirm_answers.pop(0),
             save=lambda spec: self.saved.append(spec) or spec,
         )
@@ -423,6 +425,19 @@ def test_a_second_reply_with_other_characters_is_shown_as_it_is():
 
     assert user.said == ["둘째 답 મ"]  # the code never edits the model's text
     assert len(fake.requests) == 2
+
+
+def test_what_the_tools_write_into_the_design_is_checked_too():
+    """A real model once saved the measurement window in Chinese."""
+    chinese = call("update_experiment", measurement_window="分配后")
+    korean = call("update_experiment", measurement_window="배정 후")
+    fake = FakeLLMClient([chinese, korean, text("저장했어요.")])
+    recorder = Recorder()
+
+    result = run(fake, new_spec(), REQUEST, recorder.session())
+
+    assert result.spec.measurement_window == "배정 후"
+    assert len(fake.requests) == 3
 
 
 def test_characters_the_user_typed_are_not_foreign():

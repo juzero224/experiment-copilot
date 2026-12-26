@@ -857,6 +857,15 @@ KO: dict[str, str] = {
     "Type /show to see the design so far, or /quit to save and stop.": (
         "/show로 지금까지의 설계를 보고, /quit으로 저장하고 멈춥니다."
     ),
+    # Questions with options (D-81)
+    "Recommended": "추천",
+    "Measures": "측정하는 것",
+    "Good": "좋은 점",
+    "Trade-off": "아쉬운 점",
+    "Picked": "고른 답",
+    "Type the number you pick (e.g. {example}), or your own words.": (
+        "번호로 고르거나(예: {example}) 직접 써 주세요."
+    ),
     "\n*Ended: error. {error}*\n": "\n*종료: 오류. {error}*\n",
     " Your draft is saved; continue with: expcopilot design --spec {path}": (
         " draft는 저장되어 있습니다. 이어서 하려면: expcopilot design --spec {path}"
@@ -1476,6 +1485,9 @@ KO: dict[str, str] = {
         "않습니다."
     ),
     "Reply to Copilot": "Copilot에게 답하기",
+    "Write my own answer": "직접 쓰기",
+    "Answer with my picks": "고른 대로 답하기",
+    "Add a note, or write your own answer": "덧붙일 말이나 다른 답을 직접 써도 됩니다",
     "On this page": "이 문서에서",
     "Show the full confirmation screen": "확인 화면 전체 보기",
     "Suggest changes": "고칠 점 적기",

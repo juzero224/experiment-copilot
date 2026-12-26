@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from experiment_copilot.agent import choices
 from experiment_copilot.agent.client import OpenAIClient
 from experiment_copilot.agent.design_agent import Session, run
 from experiment_copilot.design import recompute
@@ -107,7 +108,18 @@ def converse(request, scripted_answers):
             request=request,
         )
     )
-    session = Session(ask=ask, say=say, show=show, confirm=lambda spec: None, save=lambda s: s)
+
+    def offer(asked):  # the scripted answers are in words; what is offered counts as said
+        say(choices.written(asked, "ko"))
+
+    session = Session(
+        ask=ask,
+        say=say,
+        show=show,
+        offer=offer,
+        confirm=lambda spec: None,
+        save=lambda s: s,
+    )
 
     print(f"You > {request}")
     return run(LoggingClient(), spec, request, session), said

@@ -22,8 +22,9 @@ from experiment_copilot import (
     markdown_html,
     text,
 )
-from experiment_copilot.agent import design_agent, tables
+from experiment_copilot.agent import choices, design_agent, tables
 from experiment_copilot.agent.client import LLMError
+from experiment_copilot.agent.tool_types import OfferChoicesArgs
 from experiment_copilot.models import ExperimentSpec
 
 STOP = object()  # put in a conversation's inbox to end it
@@ -140,6 +141,10 @@ class Conversation:
         self.files.table(computed)
         self._emit(cli_design_files.table_event(computed))
 
+    def _offer(self, asked: OfferChoicesArgs) -> None:
+        self.files.choices(asked)
+        self._emit(choices_event(choices.event(asked, self.lang)))
+
     def _confirm(self, proposed: ExperimentSpec) -> str | None:
         self.files.confirmation(proposed)
         self._emit(
@@ -163,7 +168,12 @@ class Conversation:
     def _run(self) -> None:
         t = text.translator(self.lang)
         session = design_agent.Session(
-            ask=self._ask, say=self._say, show=self._show, confirm=self._confirm, save=self._save
+            ask=self._ask,
+            say=self._say,
+            show=self._show,
+            offer=self._offer,
+            confirm=self._confirm,
+            save=self._save,
         )
         ending, message = "error", ""
         earlier = list(self.earlier.messages)
@@ -215,6 +225,11 @@ class Conversation:
             self._changed.notify_all()
 
 
+def choices_event(event: dict) -> dict:
+    """A question with options as the screen gets it: the model's message as HTML (D-81)."""
+    return event | {"html": markdown_html.render(str(event.get("message", "")))}
+
+
 def history_events(folder: Path, lang: str) -> list[dict]:
     """An experiment's conversation as the screen draws it to be read (§4.5, D-70)."""
     return earlier_events(conversation_log.load(folder), lang, continued=False)
@@ -250,8 +265,10 @@ def earlier_events(
         if kind == "start":
             at = str(event.get("at", ""))[:16].replace("T", " ")
             shown.append({"type": "divider", "text": t("Earlier conversation · {at} UTC", at=at)})
-        elif kind in ("user", "copilot", "table", "confirm", "answer"):
+        elif kind in ("user", "copilot", "choices", "table", "confirm", "answer"):
             item = dict(event, earlier=True)
+            if kind == "choices":
+                item = choices_event(item)
             if kind == "copilot":
                 item["html"] = markdown_html.render(str(event.get("text", "")))
             shown.append(item)

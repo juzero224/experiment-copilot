@@ -7,6 +7,8 @@ plan, which OpenAI serves through the Responses API only (§5.7).
 """
 
 import os
+import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import httpx2  # openai's own HTTP library; it does not wrap an error in mid-stream
@@ -209,8 +211,14 @@ class ChatGPTClient:
             # One named tool is asked for only where it is the only one given.
             request["tool_choice"] = tool_choice if isinstance(tool_choice, str) else "required"
         try:
-            with self._api.responses.create(**request) as events:
-                return _collected(events)
+            for _ in range(1 + config.LLM_OUTPUT_MAX_RETRIES):
+                try:
+                    with self._api.responses.create(**request) as events:
+                        events.response.stream = _TimedStream(events.response.stream)
+                        return _collected(events)
+                except _EndlessError:
+                    pass
+            raise LLMError(CUT_OFF)
         except LoginError as error:
             raise LLMError(error.template, **error.values) from None
         except openai.APIError as error:
@@ -257,15 +265,43 @@ def _namespace(tools: list[dict]) -> dict:
     }
 
 
+class _EndlessError(Exception):
+    """An answer that does not come to an end by itself (D-83)."""
+
+
+class _TimedStream(httpx2.SyncByteStream):
+    """The bytes of one answer, for LLM_TIMEOUT_SECONDS in all: the library's own limit is
+    only for the time in which nothing arrives."""
+
+    def __init__(self, stream: httpx2.SyncByteStream) -> None:
+        self._stream = stream
+        self._deadline = time.monotonic() + config.LLM_TIMEOUT_SECONDS
+
+    def __iter__(self) -> Iterator[bytes]:
+        for received in self._stream:
+            if time.monotonic() > self._deadline:
+                raise _EndlessError
+            yield received
+
+    def close(self) -> None:
+        self._stream.close()
+
+
 def _collected(events) -> Reply:
     """The whole answer of a stream; only response.completed makes it one.
 
     The model can write a note while it works ("commentary") and then the answer, saying
-    nearly the same thing twice: a note is shown only when no answer came with it."""
+    nearly the same thing twice; or it writes all of it in the note and leaves the answer
+    empty, or a dash. So only the longer of the two is shown."""
     said: dict[str | None, list[str]] = {}  # by phase
     calls: list[ToolCall] = []
+    blanks = 0
     for event in events:
-        if event.type == "response.output_item.done":
+        if event.type.endswith(".delta"):
+            blanks = blanks + len(event.delta) if event.delta.isspace() else 0
+            if blanks > config.LLM_MAX_BLANKS:
+                raise _EndlessError
+        elif event.type == "response.output_item.done":
             item = event.item
             if item.type == "message":
                 for part in item.content:
@@ -274,7 +310,7 @@ def _collected(events) -> Reply:
             elif item.type == "function_call":
                 calls.append(ToolCall(id=item.call_id, name=item.name, arguments=item.arguments))
         elif event.type == "response.completed":
-            phase = FINAL if FINAL in said else next(iter(said), None)
+            phase = max(said, key=lambda p: sum(map(len, said[p])), default=None)
             text = "\n\n".join(said.get(phase, ())) or None
             return Reply(text=text, tool_calls=tuple(calls), phase=phase)
         elif event.type == "response.failed":
@@ -288,7 +324,6 @@ def _collected(events) -> Reply:
     raise LLMError(CUT_OFF)
 
 
-FINAL = "final_answer"
 CUT_OFF = "OpenAI's answer was cut off. Try again in a moment."
 # What to do about the plan's own error codes, whether they come as a status or in a stream.
 PLAN_LIMIT = (
